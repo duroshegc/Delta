@@ -5,7 +5,7 @@
  */
 import { ChatMessage, MatchHeader, MatchSummary } from './types';
 
-export const USE_FIXTURES = true;
+export const USE_FIXTURES = process.env.EXPO_PUBLIC_USE_FIXTURES === 'true';
 
 const now = Date.now();
 const minutesAgo = (n: number) => new Date(now - n * 60_000).toISOString();

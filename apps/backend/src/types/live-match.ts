@@ -53,6 +53,7 @@ export interface LiveSession {
   startedAt?: Date;
   endedAt?: Date;
   durationSeconds?: number;
+  endReason?: string;
   createdAt: Date;
   updatedAt: Date;
 }

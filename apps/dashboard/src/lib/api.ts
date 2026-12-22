@@ -1,6 +1,118 @@
 import type { AdminAccount, AdminDataset, AdminReport, AdminRole, AdminUser, Analytics, LiveSession } from "@/types/admin";
 import { mockAnalytics, mockDashboardData, mockReports, mockSessions, mockUsers } from "./mock-data";
 
+const emptyAnalytics: Analytics = {
+  growth: {
+    users: 0,
+    profiles: 0,
+    dau: 0,
+    wau: 0,
+    mau: 0,
+    signupsToday: 0,
+    signupsWeek: 0,
+    profileCompletionRate: 0,
+    verificationRate: 0,
+    retentionD1: 0,
+    retentionD7: 0,
+    retentionD30: 0,
+    churnRate: 0,
+    regions: [],
+  },
+  datingFunnel: {
+    profilesViewed: 0,
+    likes: 0,
+    matches: 0,
+    chatsStarted: 0,
+    replies: 0,
+    videoDateConversion: 0,
+    likeRate: 0,
+    matchRate: 0,
+    replyRate: 0,
+    dropoff: [],
+  },
+  liveMatchFunnel: {
+    tickets: 0,
+    poolEntries: 0,
+    sessions: 0,
+    activeSessions: 0,
+    averageWaitSeconds: 0,
+    matchSuccessRate: 0,
+    joinFailureRate: 0,
+    averageDurationSeconds: 0,
+    skipRate: 0,
+    postCallMatchRate: 0,
+    reportRate: 0,
+  },
+  revenue: {
+    today: 0,
+    week: 0,
+    month: 0,
+    year: 0,
+    completedTransactions: 0,
+    purchasedTokens: 0,
+    circulationIssued: 0,
+    circulationSpent: 0,
+    circulationReserved: 0,
+    purchaseConversionRate: 0,
+    refundRate: 0,
+    failedPaymentRate: 0,
+    chargebackRate: 0,
+    byRegion: [],
+    byPackage: [],
+    topSpenders: [],
+    usagePatterns: [],
+  },
+  safety: {
+    reports: 0,
+    openReports: 0,
+    safetyAlerts: 0,
+    reportsPerThousandUsers: 0,
+    reportsPerThousandSessions: 0,
+    repeatOffenders: 0,
+    banRate: 0,
+    falsePositiveRate: 0,
+    categoryBreakdown: [],
+    moderatorPerformance: [],
+  },
+  operational: {
+    apiLatencyP50: 0,
+    apiLatencyP95: 0,
+    apiLatencyP99: 0,
+    errorRate: 0,
+    workerLagSeconds: 0,
+    redisQueueDepth: 0,
+    mongoSlowQueries: 0,
+    liveKitRoomFailures: 0,
+    webhookRetryRate: 0,
+    endpointErrors: [],
+  },
+  topInterests: [],
+};
+
+const emptyDataset: AdminDataset = {
+  analytics: emptyAnalytics,
+  trends: [],
+  users: [],
+  reports: [],
+  cases: [],
+  sessions: [],
+  media: [],
+  trustScores: [],
+  wallets: [],
+  auditLogs: [],
+  adminAccounts: [],
+  monitoring: { poolDepths: [], workers: [], api: [], alerts: [] },
+  settings: {
+    featureFlags: [],
+    rateLimits: [],
+    tokenPricing: [],
+    moderationPolicies: [],
+    poolExpansionRules: [],
+    trustThresholds: [],
+    notificationTemplates: [],
+  },
+};
+
 type ApiEnvelope<T> = {
   success: boolean;
   data: T;
@@ -140,81 +252,119 @@ async function withFallback<T>(fetcher: () => Promise<T>, fallback: T) {
 }
 
 function mergeAnalytics(value: Partial<Analytics>): Analytics {
+  const base = USE_MOCKS ? mockAnalytics : emptyAnalytics;
   return {
-    ...mockAnalytics,
+    ...base,
     ...value,
-    growth: { ...mockAnalytics.growth, ...value.growth },
-    datingFunnel: { ...mockAnalytics.datingFunnel, ...value.datingFunnel },
-    liveMatchFunnel: { ...mockAnalytics.liveMatchFunnel, ...value.liveMatchFunnel },
-    revenue: { ...mockAnalytics.revenue, ...value.revenue },
-    safety: { ...mockAnalytics.safety, ...value.safety },
-    operational: { ...mockAnalytics.operational, ...value.operational },
-    topInterests: value.topInterests || mockAnalytics.topInterests,
+    growth: { ...base.growth, ...value.growth },
+    datingFunnel: { ...base.datingFunnel, ...value.datingFunnel },
+    liveMatchFunnel: { ...base.liveMatchFunnel, ...value.liveMatchFunnel },
+    revenue: { ...base.revenue, ...value.revenue },
+    safety: { ...base.safety, ...value.safety },
+    operational: { ...base.operational, ...value.operational },
+    topInterests: value.topInterests || base.topInterests,
   };
 }
 
-function normalizeUser(user: BackendUser, index: number): AdminUser {
-  const fallback = mockUsers[index % mockUsers.length];
+function normalizeUser(user: BackendUser): AdminUser {
   return {
-    ...fallback,
-    ...user,
     id: user.id,
     email: user.email,
-    phone: user.phone || fallback.phone,
-    name: user.name || user.email.split("@")[0],
-    emailVerified: user.emailVerified ?? fallback.emailVerified,
-    phoneVerified: user.phoneVerified ?? fallback.phoneVerified,
-    createdAt: user.createdAt || fallback.createdAt,
-    updatedAt: user.updatedAt || fallback.updatedAt,
-    profile: { ...fallback.profile, ...user.profile },
-    restrictions: { ...fallback.restrictions, ...user.restrictions },
-    wallet: { ...fallback.wallet, ...user.wallet },
-    reportsFiled: user.reportsFiled || fallback.reportsFiled,
-    reportsAgainst: user.reportsAgainst || fallback.reportsAgainst,
-    matches: user.matches || fallback.matches,
-    liveSessions: user.liveSessions || fallback.liveSessions,
-    blocks: user.blocks || fallback.blocks,
-    devices: user.devices || fallback.devices,
-    notes: user.notes || fallback.notes,
+    phone: user.phone || "",
+    name: user.name || user.email.split("@")[0] || "",
+    age: user.age || 0,
+    location: user.location || "",
+    region: user.region || "",
+    status: user.status || "active",
+    emailVerified: user.emailVerified ?? false,
+    phoneVerified: user.phoneVerified ?? false,
+    verificationStatus: user.verificationStatus || "none",
+    trustScore: user.trustScore || 0,
+    riskLevel: user.riskLevel || "new",
+    createdAt: user.createdAt || "",
+    updatedAt: user.updatedAt || user.createdAt || "",
+    lastLoginAt: user.lastLoginAt || "",
+    subscription: user.subscription || "free",
+    profile: {
+      bio: "",
+      intent: "",
+      interests: [],
+      media: [],
+      prompts: [],
+      ...user.profile,
+    },
+    restrictions: {
+      shadowRestricted: false,
+      canLiveMatch: true,
+      canMessage: true,
+      canLike: true,
+      requiresVerification: false,
+      ...user.restrictions,
+    },
+    wallet: {
+      balance: 0,
+      paidBalance: 0,
+      bonusBalance: 0,
+      reservedBalance: 0,
+      lifetimePurchased: 0,
+      lifetimeSpent: 0,
+      ...user.wallet,
+    },
+    reportsFiled: user.reportsFiled || [],
+    reportsAgainst: user.reportsAgainst || [],
+    matches: user.matches || [],
+    liveSessions: user.liveSessions || [],
+    blocks: user.blocks || [],
+    devices: user.devices || [],
+    notes: user.notes || [],
   };
 }
 
-function normalizeReport(report: BackendReport, index: number): AdminReport {
-  const fallback = mockReports[index % mockReports.length];
+function normalizeReport(report: BackendReport): AdminReport {
   return {
-    ...fallback,
-    ...report,
     id: report.id,
     reporterUserId: report.reporterUserId,
     reportedUserId: report.reportedUserId,
+    reporterName: report.reporterName || "",
+    reportedName: report.reportedName || "",
     category: report.category,
     severity: report.severity,
     status: report.status,
+    priority: report.priority || 0,
+    assignedTo: report.assignedTo || "",
+    description: report.description || "",
+    evidenceMediaIds: report.evidenceMediaIds || [],
+    context: { messages: [], ...report.context },
+    timeline: report.timeline || [],
+    notes: report.notes || [],
+    slaDueAt: report.slaDueAt || "",
     createdAt: report.createdAt,
     updatedAt: report.updatedAt || report.createdAt,
-    evidenceMediaIds: report.evidenceMediaIds || fallback.evidenceMediaIds,
-    context: { ...fallback.context, ...report.context },
-    timeline: report.timeline || fallback.timeline,
-    notes: report.notes || fallback.notes,
   };
 }
 
-function normalizeSession(session: BackendSession, index: number): LiveSession {
-  const fallback = mockSessions[index % mockSessions.length];
+function normalizeSession(session: BackendSession): LiveSession {
   return {
-    ...fallback,
-    ...session,
-    sessionId: session.sessionId || session._id || fallback.sessionId,
-    roomName: session.roomName || fallback.roomName,
+    sessionId: session.sessionId || session._id || "",
+    roomName: session.roomName || "",
+    participants: session.participants || [],
+    participantNames: session.participantNames || [],
     status: session.status,
+    billingStatus: session.billingStatus || "reserved",
+    region: session.region || "",
+    intent: session.intent || "",
+    interest: session.interest || "",
+    durationSeconds: session.durationSeconds || 0,
+    chargeDelt: session.chargeDelt || 0,
+    reported: session.reported || false,
+    disconnectReason: session.disconnectReason || "",
+    connectionQuality: session.connectionQuality || [],
+    reports: session.reports || [],
+    events: session.events || [],
+    notes: session.notes || [],
+    startedAt: session.startedAt,
+    endedAt: session.endedAt,
     createdAt: session.createdAt,
-    participants: session.participants || fallback.participants,
-    participantNames: session.participantNames || fallback.participantNames,
-    billingStatus: session.billingStatus || fallback.billingStatus,
-    connectionQuality: session.connectionQuality || fallback.connectionQuality,
-    reports: session.reports || fallback.reports,
-    events: session.events || fallback.events,
-    notes: session.notes || fallback.notes,
   };
 }
 
@@ -224,21 +374,31 @@ export const adminApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  analytics: () => withFallback(async () => mergeAnalytics(await request<Partial<Analytics>>("/admin/analytics")), mockAnalytics),
+  analytics: () =>
+    withFallback(async () => mergeAnalytics(await request<Partial<Analytics>>("/admin/analytics")), mockAnalytics),
   users: (status = "") => {
     const query = new URLSearchParams({ limit: "100" });
     if (status) query.set("status", status);
-    return withFallback(async () => (await request<BackendUser[]>(`/admin/users?${query}`)).map(normalizeUser), mockUsers);
+    return withFallback(
+      async () => (await request<BackendUser[]>(`/admin/users?${query}`)).map(normalizeUser),
+      mockUsers,
+    );
   },
   reports: (status = "") => {
     const query = new URLSearchParams({ limit: "100" });
     if (status) query.set("status", status);
-    return withFallback(async () => (await request<BackendReport[]>(`/admin/reports?${query}`)).map(normalizeReport), mockReports);
+    return withFallback(
+      async () => (await request<BackendReport[]>(`/admin/reports?${query}`)).map(normalizeReport),
+      mockReports,
+    );
   },
   sessions: (status = "") => {
     const query = new URLSearchParams({ limit: "100" });
     if (status) query.set("status", status);
-    return withFallback(async () => (await request<BackendSession[]>(`/admin/sessions?${query}`)).map(normalizeSession), mockSessions);
+    return withFallback(
+      async () => (await request<BackendSession[]>(`/admin/sessions?${query}`)).map(normalizeSession),
+      mockSessions,
+    );
   },
   dashboard: async (): Promise<AdminDataset> => {
     const [analytics, users, reports, sessions] = await Promise.all([
@@ -249,7 +409,7 @@ export const adminApi = {
     ]);
 
     return {
-      ...mockDashboardData,
+      ...(USE_MOCKS ? mockDashboardData : emptyDataset),
       analytics,
       users,
       reports,

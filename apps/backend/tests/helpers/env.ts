@@ -12,5 +12,8 @@ process.env.JWT_REFRESH_SECRET ||= "12345678901234567890123456789012";
 process.env.SMTP_USER ||= "test@example.com";
 process.env.SMTP_PASSWORD ||= "password";
 process.env.SMTP_FROM_EMAIL ||= "test@example.com";
+process.env.IAP_SKIP_PROVIDER_VERIFY ||= "true";
+process.env.JOIN_TIMEOUT_SECONDS ||= "20";
+process.env.APPLE_IAP_SHARED_SECRET ||= "test-apple-secret";
 
 // Made with Bob

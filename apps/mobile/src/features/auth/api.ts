@@ -72,4 +72,24 @@ export const authApi = {
   async logout() {
     await apiClient.post('/auth/signout').catch(() => undefined);
   },
+
+  async requestPasswordReset(email: string) {
+    const { data } = await apiClient.post<{ message?: string }>('/auth/password/reset-request', {
+      email,
+    });
+    return data;
+  },
+
+  async resetPassword(token: string, newPassword: string) {
+    const { data } = await apiClient.post<{ message?: string }>('/auth/password/reset', {
+      token,
+      newPassword,
+    });
+    return data;
+  },
+
+  async verifyEmail(token: string) {
+    const { data } = await apiClient.post<{ message?: string }>('/auth/verify-email', { token });
+    return data;
+  },
 };

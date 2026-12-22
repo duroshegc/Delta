@@ -115,6 +115,71 @@ describe("live match integration", () => {
     assert.equal(wallet.wallet.balance, 100);
     assert.equal(wallet.wallet.reservedBalance, 0);
   });
+
+  it("expires a searching ticket and releases the reservation", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    const started = await service.search({
+      userId: users.alice,
+      region: "us-central",
+      intent: "friendship",
+      interests: ["gaming"],
+      idempotencyKey: "alice-expire-search",
+    });
+
+    await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).updateOne(
+      { _id: started.ticket._id },
+      { $set: { expiresAt: new Date(Date.now() - 1000) } },
+    );
+
+    const expiredCount = await service.expireSearchingTickets();
+    const ticket = await db
+      .collection(COLLECTIONS.LIVE_MATCH_TICKETS)
+      .findOne({ _id: started.ticket._id });
+    const wallet = await new WalletService(db as any).getWallet(users.alice);
+
+    assert.equal(expiredCount, 1);
+    assert.equal(ticket?.status, "expired");
+    assert.equal(wallet.wallet.balance, 100);
+    assert.equal(wallet.wallet.reservedBalance, 0);
+  });
+
+  it("times out a session that never fully joined and refunds reservations", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    await service.search({
+      userId: users.alice,
+      region: "us-central",
+      intent: "serious",
+      interests: ["music"],
+      idempotencyKey: "alice-timeout-search",
+    });
+    const matched = await service.search({
+      userId: users.bob,
+      region: "us-central",
+      intent: "serious",
+      interests: ["music"],
+      idempotencyKey: "bob-timeout-search",
+    });
+
+    await db.collection(COLLECTIONS.LIVE_SESSIONS).updateOne(
+      { sessionId: matched.session!.sessionId },
+      { $set: { createdAt: new Date(Date.now() - 30_000) } },
+    );
+
+    const timedOut = await service.timeoutUnjoinedSessions();
+    const session = await db
+      .collection(COLLECTIONS.LIVE_SESSIONS)
+      .findOne({ sessionId: matched.session!.sessionId });
+    const aliceWallet = await new WalletService(db as any).getWallet(users.alice);
+
+    assert.equal(timedOut, 1);
+    assert.equal(session?.status, "timeout");
+    assert.equal(session?.endReason, "join_timeout");
+    assert.equal(session?.billingStatus, "refunded");
+    assert.equal(aliceWallet.wallet.balance, 100);
+    assert.equal(aliceWallet.wallet.reservedBalance, 0);
+  });
 });
 
 async function seedLiveMatchDb() {

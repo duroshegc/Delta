@@ -1,0 +1,20 @@
+app = "delta-api"
+primary_region = "iad"
+
+[env]
+  APP_ENV = "production"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+
+  [http_service.checks]
+    [http_service.checks.health]
+      grace_period = "10s"
+      interval = "15s"
+      method = "GET"
+      path = "/health"
+      timeout = "5s"

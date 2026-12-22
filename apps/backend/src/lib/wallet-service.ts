@@ -4,7 +4,6 @@
  */
 
 import { ObjectId, type Collection, type Db } from "mongodb";
-import { env } from "../config/env";
 import { COLLECTIONS } from "../types/database";
 import type {
   PurchasePlatform,
@@ -16,10 +15,10 @@ import type {
 import { TOKEN_PACKAGES } from "../types/wallet";
 import {
   ConflictError,
-  ExternalServiceError,
   NotFoundError,
   ValidationError,
 } from "../utils/errors";
+import { verifyPurchaseWithProviders } from "./iap-verify";
 
 interface CreditPurchaseInput {
   userId: ObjectId;
@@ -100,11 +99,71 @@ export class WalletService {
       input.platform,
       input.productId,
     );
-    verifyPurchaseReceipt(input.platform, input.receipt);
+    const purchaseToken =
+      typeof input.metadata?.purchaseToken === "string"
+        ? input.metadata.purchaseToken
+        : undefined;
+    // One provider purchase can only ever be credited once, whatever idempotency key the client sends.
+    const providerReference =
+      input.platform === "android"
+        ? `android:${purchaseToken || input.receipt}`
+        : `ios:${input.transactionId}`;
+
+    const alreadyCredited = await this.transactionsCollection.findOne({
+      providerReference,
+    });
+    if (alreadyCredited) {
+      if (!alreadyCredited.userId.equals(input.userId)) {
+        throw new ConflictError("Purchase has already been credited");
+      }
+      const wallet = await this.ensureWallet(input.userId);
+      return { wallet, transaction: alreadyCredited, package: tokenPackage };
+    }
+
+    await verifyPurchaseWithProviders({
+      platform: input.platform,
+      receipt: input.receipt,
+      productId: input.productId,
+      transactionId: input.transactionId,
+      purchaseToken,
+    });
 
     const totalTokens = tokenPackage.tokens + tokenPackage.bonusTokens;
     const now = new Date();
     await this.ensureWallet(input.userId);
+
+    const ledger = await this.insertLedger({
+      userId: input.userId,
+      type: "purchase",
+      status: "completed",
+      amount: totalTokens,
+      paidAmount: tokenPackage.tokens,
+      bonusAmount: tokenPackage.bonusTokens,
+      balanceAfter: 0,
+      idempotencyKey: input.idempotencyKey,
+      referenceId: input.transactionId,
+      providerReference,
+      platform: input.platform,
+      productId: input.productId,
+      metadata: {
+        ...input.metadata,
+        packageId: tokenPackage.id,
+        priceCents: tokenPackage.priceCents,
+        currency: tokenPackage.currency,
+      },
+    });
+
+    if (!ledger.created) {
+      if (!ledger.transaction.userId.equals(input.userId)) {
+        throw new ConflictError("Purchase has already been credited");
+      }
+      const existingWallet = await this.ensureWallet(input.userId);
+      return {
+        wallet: existingWallet,
+        transaction: ledger.transaction,
+        package: tokenPackage,
+      };
+    }
 
     const wallet = await this.walletsCollection.findOneAndUpdate(
       { userId: input.userId },
@@ -127,27 +186,16 @@ export class WalletService {
       throw new NotFoundError("Wallet");
     }
 
-    const transaction = await this.createTransaction({
-      userId: input.userId,
-      type: "purchase",
-      status: "completed",
-      amount: totalTokens,
-      paidAmount: tokenPackage.tokens,
-      bonusAmount: tokenPackage.bonusTokens,
-      balanceAfter: wallet.balance,
-      idempotencyKey: input.idempotencyKey,
-      referenceId: input.transactionId,
-      platform: input.platform,
-      productId: input.productId,
-      metadata: {
-        ...input.metadata,
-        packageId: tokenPackage.id,
-        priceCents: tokenPackage.priceCents,
-        currency: tokenPackage.currency,
-      },
-    });
+    await this.transactionsCollection.updateOne(
+      { _id: ledger.transaction._id },
+      { $set: { balanceAfter: wallet.balance, updatedAt: now } },
+    );
 
-    return { wallet, transaction, package: tokenPackage };
+    return {
+      wallet,
+      transaction: { ...ledger.transaction, balanceAfter: wallet.balance },
+      package: tokenPackage,
+    };
   }
 
   async createReservation(input: CreateReservationInput): Promise<{
@@ -262,6 +310,28 @@ export class WalletService {
     );
   }
 
+  async releaseExpiredReservations(): Promise<number> {
+    const now = new Date();
+    const expired = await this.reservationsCollection
+      .find({ status: "active", expiresAt: { $lte: now } })
+      .toArray();
+
+    for (const reservation of expired) {
+      try {
+        await this.releaseReservation(
+          reservation.userId,
+          reservation._id,
+          `reservation-expire:${reservation._id.toString()}`,
+        );
+      } catch (error) {
+        if (error instanceof ConflictError) continue;
+        throw error;
+      }
+    }
+
+    return expired.length;
+  }
+
   async adminAdjustBalance(input: {
     userId: ObjectId;
     amount: number;
@@ -338,20 +408,45 @@ export class WalletService {
       return { wallet, reservation, transaction: existing };
     }
 
-    const reservation = await this.reservationsCollection.findOne({
-      _id: reservationId,
-      userId,
-    });
+    const now = new Date();
+    const reservationUpdate =
+      nextStatus === "settled"
+        ? { status: nextStatus, settledAt: now, updatedAt: now }
+        : { status: nextStatus, releasedAt: now, updatedAt: now };
+
+    const reservation = await this.reservationsCollection.findOneAndUpdate(
+      { _id: reservationId, userId, status: "active" },
+      { $set: reservationUpdate },
+      { returnDocument: "before" },
+    );
 
     if (!reservation) {
-      throw new NotFoundError("Reservation");
+      const current = await this.reservationsCollection.findOne({
+        _id: reservationId,
+        userId,
+      });
+      if (!current) {
+        throw new NotFoundError("Reservation");
+      }
+      if (
+        current.status === nextStatus ||
+        (nextStatus === "released" && current.status === "settled")
+      ) {
+        const wallet = await this.ensureWallet(userId);
+        const transaction =
+          (await this.transactionsCollection.findOne({ idempotencyKey })) ||
+          (await this.transactionsCollection.findOne({
+            reservationId,
+            type: nextStatus === "settled" ? "settlement" : "refund",
+          }));
+        if (!transaction) {
+          throw new ConflictError(`Reservation is already ${current.status}`);
+        }
+        return { wallet, reservation: current, transaction };
+      }
+      throw new ConflictError(`Reservation is already ${current.status}`);
     }
 
-    if (reservation.status !== "active") {
-      throw new ConflictError(`Reservation is already ${reservation.status}`);
-    }
-
-    const now = new Date();
     const walletUpdate =
       nextStatus === "settled"
         ? {
@@ -381,16 +476,6 @@ export class WalletService {
     if (!wallet) {
       throw new ConflictError("Reserved token balance is unavailable");
     }
-
-    const reservationUpdate =
-      nextStatus === "settled"
-        ? { status: nextStatus, settledAt: now, updatedAt: now }
-        : { status: nextStatus, releasedAt: now, updatedAt: now };
-
-    await this.reservationsCollection.updateOne(
-      { _id: reservation._id },
-      { $set: reservationUpdate },
-    );
 
     const transaction = await this.createTransaction({
       userId,
@@ -445,6 +530,13 @@ export class WalletService {
   private async createTransaction(
     transaction: Omit<WalletTransaction, "_id" | "createdAt" | "updatedAt">,
   ): Promise<WalletTransaction> {
+    const inserted = await this.insertLedger(transaction);
+    return inserted.transaction;
+  }
+
+  private async insertLedger(
+    transaction: Omit<WalletTransaction, "_id" | "createdAt" | "updatedAt">,
+  ): Promise<{ transaction: WalletTransaction; created: boolean }> {
     const now = new Date();
     try {
       const result = await this.transactionsCollection.insertOne({
@@ -461,14 +553,20 @@ export class WalletService {
         throw new ValidationError("Unable to create wallet transaction");
       }
 
-      return created;
+      return { transaction: created, created: true };
     } catch (error: any) {
       if (error?.code === 11000) {
-        const existing = await this.transactionsCollection.findOne({
-          idempotencyKey: transaction.idempotencyKey,
-        });
+        const existing =
+          (await this.transactionsCollection.findOne({
+            idempotencyKey: transaction.idempotencyKey,
+          })) ||
+          (transaction.providerReference
+            ? await this.transactionsCollection.findOne({
+                providerReference: transaction.providerReference,
+              })
+            : null);
         if (existing) {
-          return existing;
+          return { transaction: existing, created: false };
         }
       }
       throw error;
@@ -506,24 +604,6 @@ export class WalletService {
     }
 
     return tokenPackage;
-  }
-}
-
-function verifyPurchaseReceipt(platform: PurchasePlatform, receipt: string): void {
-  const hasPlatformConfig =
-    platform === "ios"
-      ? Boolean(env.APPLE_IAP_SHARED_SECRET)
-      : Boolean(env.GOOGLE_PLAY_PACKAGE_NAME);
-
-  if (!hasPlatformConfig && env.APP_ENV === "production") {
-    throw new ExternalServiceError(
-      platform === "ios" ? "Apple IAP" : "Google Play Billing",
-      "Purchase verification is not configured",
-    );
-  }
-
-  if (!receipt.trim()) {
-    throw new ValidationError("Purchase receipt is required");
   }
 }
 

@@ -9,6 +9,8 @@ import { useAuthStore } from '../features/auth/store';
 import { WelcomeScreen } from '../features/auth/screens/WelcomeScreen';
 import { SignInScreen } from '../features/auth/screens/SignInScreen';
 import { VerifyOtpScreen } from '../features/auth/screens/VerifyOtpScreen';
+import { ForgotPasswordScreen } from '../features/auth/screens/ForgotPasswordScreen';
+import { VerifyEmailScreen } from '../features/auth/screens/VerifyEmailScreen';
 import { NameScreen } from '../features/onboarding/screens/NameScreen';
 import { BirthDateScreen } from '../features/onboarding/screens/BirthDateScreen';
 import { IdentityScreen } from '../features/onboarding/screens/IdentityScreen';
@@ -77,6 +79,16 @@ const AuthNavigator = () => (
     <AuthStack.Screen name="Welcome" component={WelcomeScreen} />
     <AuthStack.Screen name="SignIn" component={SignInScreen} options={headerScreen} />
     <AuthStack.Screen name="VerifyOtp" component={VerifyOtpScreen} options={headerScreen} />
+    <AuthStack.Screen
+      name="ForgotPassword"
+      component={ForgotPasswordScreen}
+      options={{ ...headerScreen, title: 'Reset password' }}
+    />
+    <AuthStack.Screen
+      name="VerifyEmail"
+      component={VerifyEmailScreen}
+      options={{ ...headerScreen, title: 'Verify email' }}
+    />
   </AuthStack.Navigator>
 );
 

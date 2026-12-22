@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: delta-api
+    runtime: docker
+    dockerfilePath: ./apps/backend/Dockerfile
+    dockerContext: ./apps/backend
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+
+  - type: worker
+    name: delta-worker
+    runtime: docker
+    dockerfilePath: ./apps/backend/Dockerfile.worker
+    dockerContext: ./apps/backend
+    envVars:
+      - key: APP_ENV
+        value: production

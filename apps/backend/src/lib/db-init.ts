@@ -108,6 +108,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
     await createIndexes(db, COLLECTIONS.WALLET_TRANSACTIONS, [
       { key: { userId: 1, createdAt: 1 } },
       { key: { idempotencyKey: 1 }, unique: true },
+      { key: { providerReference: 1 }, unique: true, sparse: true },
       { key: { referenceId: 1 } },
       { key: { type: 1 } },
       { key: { status: 1 } },
@@ -122,7 +123,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { sessionId: 1 } },
       { key: { status: 1 } },
       { key: { userId: 1, status: 1 } },
-      { key: { expiresAt: 1 }, expireAfterSeconds: 0 }, // TTL index
+      { key: { expiresAt: 1 }, expireAfterSeconds: 86400 },
     ]);
 
     // Live Match Tickets Collection
@@ -135,7 +136,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { poolKeys: 1 } },
       { key: { sessionId: 1 } },
       { key: { createdAt: 1 } },
-      { key: { expiresAt: 1 }, expireAfterSeconds: 0 }, // TTL index
+      { key: { expiresAt: 1 }, expireAfterSeconds: 86400 },
     ]);
 
     // Live Sessions Collection
@@ -223,7 +224,13 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { dimensions: 1 } },
     ]);
 
-    logger.info("✅ Database initialization complete");
+    await ensureCollection(db, COLLECTIONS.WAITLIST);
+    await createIndexes(db, COLLECTIONS.WAITLIST, [
+      { key: { email: 1 }, unique: true },
+      { key: { createdAt: 1 } },
+    ]);
+
+    logger.info("Database initialization complete");
   } catch (error) {
     logger.error({ error }, "Failed to initialize database");
     throw error;

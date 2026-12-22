@@ -17,16 +17,15 @@
     "test:media": "node --loader ./tests/ts-loader.mjs --experimental-strip-types --experimental-transform-types tests/media-smoke.mjs",
     "db:init": "bun src/scripts/init-db.ts",
     "db:seed": "bun src/scripts/seed-db.ts",
-    "admin:create-master": "bun src/scripts/create-master-admin.ts"
+    "admin:create-master": "bun src/scripts/create-master-admin.ts",
+    "worker": "bun src/workers/index.ts"
   },
   "devDependencies": {
     "@types/bcrypt": "^6.0.0",
     "@types/bun": "latest",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/nodemailer": "^8.0.0"
-  },
-  "peerDependencies": {
-    "typescript": "^5"
+    "@types/nodemailer": "^8.0.0",
+    "typescript": "^5.9.3"
   },
   "dependencies": {
     "@elysiajs/cors": "^1.4.2",

@@ -19,7 +19,7 @@ const isValidSignupPassword = (value: string) =>
   /[0-9]/.test(value) &&
   /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(value);
 
-export const SignInScreen: React.FC<Props> = () => {
+export const SignInScreen: React.FC<Props> = ({ navigation }) => {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -128,6 +128,16 @@ export const SignInScreen: React.FC<Props> = () => {
             loading={submitting}
             disabled={!canSubmit}
           />
+          {mode === 'signin' && (
+            <Pressable onPress={() => navigation.navigate('ForgotPassword')} style={styles.linkWrap}>
+              <Text style={styles.link}>Forgot password</Text>
+            </Pressable>
+          )}
+          {mode === 'signup' && (
+            <Pressable onPress={() => navigation.navigate('VerifyEmail')} style={styles.linkWrap}>
+              <Text style={styles.link}>I have a verification code</Text>
+            </Pressable>
+          )}
         </View>
       </KeyboardAvoidingView>
     </ScreenBackdrop>
@@ -196,4 +206,6 @@ const styles = StyleSheet.create({
   },
   errorText: { ...Typography.body, color: AppColors.danger, flex: 1 },
   actions: { gap: Spacing.md },
+  linkWrap: { alignItems: 'center', paddingVertical: Spacing.sm },
+  link: { ...Typography.label, color: AppColors.primary },
 });

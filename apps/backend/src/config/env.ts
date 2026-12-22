@@ -61,6 +61,15 @@ const envSchema = z.object({
   // In-App Purchases
   APPLE_IAP_SHARED_SECRET: z.string().optional().or(z.literal("")),
   GOOGLE_PLAY_PACKAGE_NAME: z.string().optional().or(z.literal("")),
+  GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: z.string().optional().or(z.literal("")),
+  IAP_SKIP_PROVIDER_VERIFY: z
+    .string()
+    .default("false")
+    .transform((val) => val === "true"),
+
+  // Workers
+  WORKER_PORT: z.string().default("3003").transform(Number),
+  JOIN_TIMEOUT_SECONDS: z.string().default("20").transform(Number),
 
   // Push Notifications
   PUSH_FCM_SERVER_KEY: z.string().optional().or(z.literal("")),

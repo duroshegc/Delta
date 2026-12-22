@@ -1,6 +1,6 @@
 import { TokenPackage, Transaction, WalletBalance } from './types';
 
-export const USE_FIXTURES = true;
+export const USE_FIXTURES = process.env.EXPO_PUBLIC_USE_FIXTURES === 'true';
 
 export const fixtureBalance: WalletBalance = {
   balance: 248,

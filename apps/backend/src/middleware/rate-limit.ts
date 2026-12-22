@@ -19,19 +19,24 @@ interface RateLimitOptions {
  * Get client IP address from request
  */
 function getClientIp(request: Request): string {
-  // Check common headers for real IP (when behind proxy)
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const firstIp = forwarded.split(",")[0];
-    return firstIp ? firstIp.trim() : "unknown";
-  }
+  const fly = request.headers.get("fly-client-ip");
+  if (fly?.trim()) return fly.trim();
+
+  const cf = request.headers.get("cf-connecting-ip");
+  if (cf?.trim()) return cf.trim();
 
   const realIp = request.headers.get("x-real-ip");
-  if (realIp) {
-    return realIp;
+  if (realIp?.trim()) return realIp.trim();
+
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const parts = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    return parts[parts.length - 1] || "unknown";
   }
 
-  // Fallback to connection IP (not available in all environments)
   return "unknown";
 }
 

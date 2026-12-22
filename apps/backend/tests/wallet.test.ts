@@ -36,6 +36,43 @@ describe("wallet", () => {
     assert.equal(summary.ledgerBalance, 100);
   });
 
+  it("credits a store purchase once even under a new idempotency key", async () => {
+    const db = new InMemoryDb();
+    const owner = new ObjectId();
+    const attacker = new ObjectId();
+    const walletService = new WalletService(db as any);
+    const purchase = {
+      platform: "ios" as const,
+      productId: "com.delta.tokens.100",
+      transactionId: "txn-replay",
+      receipt: "receipt",
+    };
+
+    await walletService.creditPurchase({
+      ...purchase,
+      userId: owner,
+      idempotencyKey: "replay-key-1",
+    });
+    const retried = await walletService.creditPurchase({
+      ...purchase,
+      userId: owner,
+      idempotencyKey: "replay-key-2",
+    });
+    await assert.rejects(
+      () =>
+        walletService.creditPurchase({
+          ...purchase,
+          userId: attacker,
+          idempotencyKey: "replay-key-3",
+        }),
+      /already been credited/,
+    );
+
+    assert.equal(retried.wallet.balance, 100);
+    assert.equal((await walletService.getWallet(owner)).transactions.length, 1);
+    assert.equal((await walletService.getWallet(attacker)).wallet.balance, 0);
+  });
+
   it("reserves, settles, and refunds tokens with idempotent ledger entries", async () => {
     const db = new InMemoryDb();
     const userId = new ObjectId();

@@ -46,6 +46,7 @@ export interface WalletTransaction {
   balanceAfter: number;
   idempotencyKey: string;
   referenceId?: string;
+  providerReference?: string;
   reservationId?: ObjectId;
   platform?: PurchasePlatform;
   productId?: string;

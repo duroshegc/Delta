@@ -79,6 +79,15 @@ export class LiveKitService {
       provider: "livekit",
     };
   }
+
+  async closeRoom(roomName: string): Promise<void> {
+    if (!this.isConfigured()) {
+      return;
+    }
+    const config = this.getConfig();
+    const client = new RoomServiceClient(config.url, config.apiKey, config.apiSecret);
+    await client.deleteRoom(roomName);
+  }
 }
 
 // Made with Bob

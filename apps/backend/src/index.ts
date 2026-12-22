@@ -19,6 +19,7 @@ import {
 } from "./modules/live-match/routes";
 import { moderationRoutes } from "./modules/moderation/routes";
 import { adminRoutes } from "./modules/admin/routes";
+import { waitlistRoutes } from "./modules/waitlist/routes";
 import { ServiceUnavailableError } from "./utils/errors";
 
 function corsOriginConfig(): true | string[] {
@@ -40,6 +41,22 @@ function corsOriginConfig(): true | string[] {
 
 /** Single in-flight connection; awaited by every HTTP route (avoids serverless races with /health). */
 const mongoReady = connectDatabase();
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 const app = new Elysia()
   .use(
@@ -105,8 +122,12 @@ const app = new Elysia()
     }
     getRedis();
   })
-  // Global rate limiting (optional - can be enabled per route)
-  // .onBeforeHandle(globalRateLimit())
+  .onBeforeHandle(async (context) => {
+    if (env.APP_ENV !== "production") return;
+    const path = new URL(context.request.url).pathname;
+    if (path === "/health" || path === "/" || path.startsWith("/swagger")) return;
+    await globalRateLimit()(context);
+  })
   .get(
     "/health",
     async () => {
@@ -121,10 +142,9 @@ const app = new Elysia()
         },
       };
 
-      // Check MongoDB
       try {
         const db = getDatabase();
-        await db.command({ ping: 1 });
+        await withTimeout(db.command({ ping: 1 }), 2000, "MongoDB ping");
         health.services.database = "ok";
       } catch (err) {
         health.services.database = "error";
@@ -132,10 +152,9 @@ const app = new Elysia()
         logger.error({ err }, "MongoDB health check failed");
       }
 
-      // Check Redis
       try {
         const redis = getRedis();
-        await redis.ping();
+        await withTimeout(redis.ping(), 2000, "Redis ping");
         health.services.redis = "ok";
       } catch (err) {
         health.services.redis = "error";
@@ -170,6 +189,7 @@ const app = new Elysia()
       },
     },
   )
+  .use(waitlistRoutes)
   // Mount authentication routes
   .use(authRoutes)
   // Mount user management routes

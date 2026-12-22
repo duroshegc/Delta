@@ -2004,7 +2004,9 @@ function percent(value: number) {
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return "n/a";
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(date);
 }
 
 function formatDuration(seconds: number) {

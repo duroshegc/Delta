@@ -4,6 +4,8 @@ export type AuthStackParamList = {
   Welcome: undefined;
   SignIn: undefined;
   VerifyOtp: undefined;
+  ForgotPassword: undefined;
+  VerifyEmail: undefined;
 };
 
 export type OnboardingStackParamList = {

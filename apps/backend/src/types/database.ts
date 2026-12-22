@@ -27,6 +27,7 @@ export const COLLECTIONS = {
   AUDIT_LOGS: "audit_logs",
   ANALYTICS_EVENTS: "analytics_events",
   DASHBOARD_METRICS: "dashboard_metrics",
+  WAITLIST: "waitlist",
 } as const;
 
 // ============================================================================

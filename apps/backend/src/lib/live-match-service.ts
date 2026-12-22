@@ -11,10 +11,12 @@ import type {
   LiveSession,
   LiveSessionEvent,
 } from "../types/live-match";
+import { env } from "../config/env";
 import { WalletService } from "./wallet-service";
 import { LiveKitService } from "./livekit-service";
 import { liveMatchEvents } from "./live-match-events";
 import { SafetyService } from "./safety-service";
+import { addTicketToPools, removeTicketFromPools } from "./live-match-pool";
 import {
   AuthorizationError,
   ConflictError,
@@ -107,6 +109,7 @@ export class LiveMatchService {
     const createdTicket = (await this.ticketsCollection.findOne({
       _id: ticketResult.insertedId,
     }))!;
+    await addTicketToPools(createdTicket);
     const candidate = await this.findCompatibleTicket(createdTicket);
 
     if (!candidate) {
@@ -163,6 +166,7 @@ export class LiveMatchService {
     );
 
     const updatedTicket = (await this.ticketsCollection.findOne({ _id: ticket._id }))!;
+    await removeTicketFromPools(updatedTicket);
     liveMatchEvents.publishTicket(updatedTicket);
     return updatedTicket;
   }
@@ -291,6 +295,88 @@ export class LiveMatchService {
     return updated;
   }
 
+  async expireSearchingTickets(now = new Date()): Promise<number> {
+    const tickets = await this.ticketsCollection
+      .find({ status: "searching", expiresAt: { $lte: now } })
+      .toArray();
+
+    for (const ticket of tickets) {
+      try {
+        await this.walletService.releaseReservation(
+          ticket.userId,
+          ticket.reservationId,
+          `live-match-expire:${ticket._id.toString()}`,
+        );
+      } catch (error) {
+        if (!(error instanceof ConflictError)) throw error;
+      }
+      await this.ticketsCollection.updateOne(
+        { _id: ticket._id },
+        { $set: { status: "expired", updatedAt: now } },
+      );
+      const updated = (await this.ticketsCollection.findOne({ _id: ticket._id }))!;
+      await removeTicketFromPools(updated);
+      liveMatchEvents.publishTicket(updated);
+    }
+
+    return tickets.length;
+  }
+
+  async timeoutUnjoinedSessions(now = new Date()): Promise<number> {
+    const cutoff = new Date(now.getTime() - env.JOIN_TIMEOUT_SECONDS * 1000);
+    const sessions = await this.sessionsCollection
+      .find({
+        status: { $in: ["created", "waiting"] },
+        createdAt: { $lte: cutoff },
+      })
+      .toArray();
+
+    for (const session of sessions) {
+      if (session.joinedParticipants.length === session.participants.length) {
+        continue;
+      }
+
+      for (const reservationId of session.reservationIds) {
+        const userId =
+          session.participants[session.reservationIds.indexOf(reservationId)]!;
+        try {
+          await this.walletService.releaseReservation(
+            userId,
+            reservationId,
+            `live-session-timeout:${session.sessionId}:${reservationId.toString()}`,
+          );
+        } catch (error) {
+          if (!(error instanceof ConflictError)) throw error;
+        }
+      }
+
+      await this.sessionsCollection.updateOne(
+        { _id: session._id },
+        {
+          $set: {
+            status: "timeout",
+            billingStatus: "refunded",
+            endReason: "join_timeout",
+            endedAt: now,
+            updatedAt: now,
+          },
+        },
+      );
+      await this.ticketsCollection.updateMany(
+        { _id: { $in: session.ticketIds } },
+        { $set: { status: "expired", updatedAt: now } },
+      );
+      await this.liveKitService.closeRoom(session.roomName);
+      await this.recordEvent(session.sessionId, "join_timeout", undefined, {
+        joined: session.joinedParticipants.map((id) => id.toString()),
+      });
+      const updated = (await this.sessionsCollection.findOne({ _id: session._id }))!;
+      liveMatchEvents.publishSession(updated);
+    }
+
+    return sessions.length;
+  }
+
   private async findCompatibleTicket(
     ticket: LiveMatchTicket,
   ): Promise<LiveMatchTicket | null> {
@@ -342,6 +428,8 @@ export class LiveMatchService {
     };
 
     const result = await this.sessionsCollection.insertOne(session as LiveSession);
+    await removeTicketFromPools(ticketA);
+    await removeTicketFromPools(ticketB);
     await this.ticketsCollection.updateMany(
       { _id: { $in: [ticketA._id, ticketB._id] } },
       {
