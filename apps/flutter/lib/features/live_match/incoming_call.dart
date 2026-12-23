@@ -13,10 +13,12 @@ import '../../core/theme/app_typography.dart';
 import '../../navigation/app_router.dart';
 import '../../shared/widgets/avatar.dart';
 import '../auth/auth_provider.dart';
+import '../matches_chat/matches_provider.dart';
 import 'live_match_api.dart';
+import 'ringtone.dart';
 
-/// Listens for calls from matches while the app is open, and shows them over
-/// whatever screen is up.
+/// Listens for what matches send while the app is open: calls, which it shows
+/// over whatever screen is up, and messages, which it hands to the chats.
 class IncomingCallLayer extends ConsumerStatefulWidget {
   const IncomingCallLayer({super.key, required this.child});
 
@@ -37,6 +39,7 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
   WebSocketChannel? _socket;
   Timer? _timer;
   IncomingCall? _call;
+  late final Ringtone _ringtone;
 
   /// Declined or answered here. The server may still list it for a moment.
   final _handled = <String>{};
@@ -48,6 +51,7 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _ringtone = ref.read(ringtoneProvider);
     _update();
   }
 
@@ -78,6 +82,7 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
   }
 
   void _stop() {
+    _ringtone.stop();
     _listening = false;
     _timer?.cancel();
     _socket?.sink.close();
@@ -112,10 +117,14 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
     socket.ready.ignore();
     socket.stream.listen(
       (event) {
-        // Any news about a call from a match: ask what is ringing now.
         try {
           final data = jsonDecode('$event');
-          if (data is Map && (data['session'] as Map?)?['mode'] == 'direct') _look();
+          if (data is! Map) return;
+          if (data['message'] case final Map<String, dynamic> message) {
+            ref.read(matchesProvider.notifier).receive(message);
+          }
+          // Any news about a call from a match: ask what is ringing now.
+          if ((data['session'] as Map?)?['mode'] == 'direct') _look();
         } on FormatException {
           // Not one of ours.
         }
@@ -140,7 +149,10 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
       _error = null;
       _answering = false;
     });
-    if (next != null) {
+    if (next == null) {
+      _ringtone.stop();
+    } else {
+      _ringtone.start();
       FocusManager.instance.primaryFocus?.unfocus();
       HapticFeedback.vibrate();
     }
@@ -149,6 +161,8 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
   Future<void> _answer(IncomingCall call) async {
     setState(() => _answering = true);
     try {
+      // First, so that it is not heard in the call.
+      await _ringtone.stop();
       final token = await ref.read(liveMatchApiProvider).createLiveKitToken(call.sessionId);
       if (!mounted) return;
       _close(call);
@@ -179,6 +193,7 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
   }
 
   void _close(IncomingCall call) {
+    _ringtone.stop();
     _handled.add(call.sessionId);
     setState(() => _call = null);
   }

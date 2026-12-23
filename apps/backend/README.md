@@ -53,7 +53,8 @@ minutes and `/auth/refresh` renews them.
 | Safety | `/reports`, `/blocks` |
 | Admin and website | `/admin/*`, `/waitlist` |
 
-`WS /live-match/events?token=<accessToken>` sends live call updates, including incoming calls.
+`WS /live-match/events?token=<accessToken>` sends live call updates, including
+incoming calls, and new chat messages.
 
 ## Layout
 

@@ -3,6 +3,7 @@
  * Business logic for conversations, messages, and media authorization.
  */
 
+import { liveMatchEvents } from "./live-match-events";
 import { ObjectId, type Collection, type Db } from "mongodb";
 import { COLLECTIONS, type ModerationStatus } from "../types/database";
 import type {
@@ -213,7 +214,9 @@ export class ChatService {
       throw new ValidationError("Unable to create message");
     }
 
-    return this.messageToListItem(created);
+    const item = await this.messageToListItem(created);
+    liveMatchEvents.publishMessage(item);
+    return item;
   }
 
   /** The conversation, when these two may still write to and call each other. */

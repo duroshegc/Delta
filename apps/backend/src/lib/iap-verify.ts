@@ -1,4 +1,4 @@
-import { createSign } from "node:crypto";
+import { createSign, verify, X509Certificate } from "node:crypto";
 import { env } from "../config/env";
 import type { PurchasePlatform } from "../types/wallet";
 import { ExternalServiceError, ValidationError } from "../utils/errors";
@@ -19,7 +19,20 @@ export type FetchLike = (
 export interface PurchaseVerifyDeps {
   fetchImpl?: FetchLike;
   skipProvider?: boolean;
+  /** SHA-256 of the root certificate to trust. Only tests change it. */
+  appleRoot?: string;
 }
+
+/** Apple Root CA - G3, from https://www.apple.com/certificateauthority/ */
+const APPLE_ROOT =
+  "63:34:3A:BF:B8:9A:6A:03:EB:B5:7E:9B:3F:5F:A7:BE:7C:4F:5C:75:6F:30:17:B3:A8:C4:88:C3:65:3E:91:79";
+/**
+ * Extensions Apple puts in the certificates it signs purchases with
+ * (1.2.840.113635.100.6.11.1 and .6.2.1). Its developer certificates lead to
+ * the same root, so the chain alone proves nothing.
+ */
+const RECEIPT_SIGNING = Buffer.from("060a2a864886f76364060b01", "hex");
+const APPLE_INTERMEDIATE = Buffer.from("060a2a864886f76364060201", "hex");
 
 export async function verifyPurchaseWithProviders(
   input: PurchaseVerifyInput,
@@ -37,11 +50,66 @@ export async function verifyPurchaseWithProviders(
   }
 
   if (input.platform === "ios") {
+    // StoreKit 2 sends a signed transaction, older versions a receipt.
+    if (input.receipt.split(".").length === 3) {
+      verifyAppleTransaction(input, deps.appleRoot ?? APPLE_ROOT);
+      return;
+    }
     await verifyAppleReceipt(input, deps.fetchImpl ?? fetch);
     return;
   }
 
   await verifyGooglePlayPurchase(input, deps.fetchImpl ?? fetch);
+}
+
+/** Checks a StoreKit 2 transaction, which Apple signed. Needs no network. */
+function verifyAppleTransaction(input: PurchaseVerifyInput, trustedRoot: string): void {
+  const [header, body, signature] = input.receipt.split(".") as [string, string, string];
+  let transaction: {
+    transactionId?: string;
+    productId?: string;
+    bundleId?: string;
+    signedDate?: number;
+    revocationDate?: number;
+  };
+  let genuine = false;
+  try {
+    const { alg, x5c } = JSON.parse(Buffer.from(header, "base64url").toString());
+    transaction = JSON.parse(Buffer.from(body, "base64url").toString());
+    const [leaf, intermediate, root] = (x5c as string[]).map(
+      (der) => new X509Certificate(Buffer.from(der, "base64")),
+    ) as [X509Certificate, X509Certificate, X509Certificate];
+    const signedAt = transaction.signedDate ?? 0;
+    genuine =
+      alg === "ES256" &&
+      x5c.length === 3 &&
+      root.fingerprint256 === trustedRoot &&
+      intermediate.verify(root.publicKey) &&
+      leaf.verify(intermediate.publicKey) &&
+      intermediate.ca &&
+      leaf.raw.includes(RECEIPT_SIGNING) &&
+      intermediate.raw.includes(APPLE_INTERMEDIATE) &&
+      [leaf, intermediate, root].every(
+        (cert) => Date.parse(cert.validFrom) <= signedAt && signedAt <= Date.parse(cert.validTo),
+      ) &&
+      verify(
+        "sha256",
+        Buffer.from(`${header}.${body}`),
+        { key: leaf.publicKey, dsaEncoding: "ieee-p1363" },
+        Buffer.from(signature, "base64url"),
+      );
+  } catch {
+    throw new ValidationError("Apple purchase could not be read");
+  }
+  if (!genuine) throw new ValidationError("Apple purchase is not genuine");
+  if (
+    transaction.bundleId !== env.APPLE_BUNDLE_ID ||
+    transaction.productId !== input.productId ||
+    transaction.transactionId !== input.transactionId
+  ) {
+    throw new ValidationError("Apple purchase does not match the product or transaction");
+  }
+  if (transaction.revocationDate) throw new ValidationError("Apple refunded this purchase");
 }
 
 async function verifyAppleReceipt(

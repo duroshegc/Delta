@@ -33,6 +33,14 @@ class SettingsApi {
     await _client.dio.patch<dynamic>('/users/me/preferences', data: patch);
   }
 
+  /// The change happens once the link sent to [newEmail] is opened.
+  Future<void> changeEmail(String newEmail, String password) async {
+    await _client.dio.patch<dynamic>(
+      '/users/me/email',
+      data: {'newEmail': newEmail, 'password': password},
+    );
+  }
+
   Future<void> deleteAccount(String password) async {
     await _client.dio.delete<dynamic>(
       '/users/me',

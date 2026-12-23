@@ -40,10 +40,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _loaded = false;
   bool _calling = false;
   Timer? _refreshTimer;
+  late final MatchesNotifier _matches;
 
   @override
   void initState() {
     super.initState();
+    _matches = ref.read(matchesProvider.notifier);
     _draftCtrl.addListener(() => setState(() {}));
     Future.microtask(() {
       if (!mounted) return;
@@ -52,14 +54,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       }
       _refresh();
     });
-    // The API has no chat push channel yet. 20s stays well inside its limit of
-    // 100 requests per 15 minutes.
-    _refreshTimer = Timer.periodic(const Duration(seconds: 20), (_) => _refresh());
+    _matches.openChat(widget.matchId);
+    // Messages are pushed; see IncomingCallLayer. This finds the ones that were
+    // missed, well inside the limit of 100 requests per 15 minutes.
+    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) => _refresh());
   }
 
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    // Not now: providers may not change while widgets are being removed.
+    final matches = _matches;
+    final matchId = widget.matchId;
+    Future.microtask(() => matches.closeChat(matchId));
     _draftCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();

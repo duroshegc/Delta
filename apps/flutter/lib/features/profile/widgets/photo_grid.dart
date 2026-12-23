@@ -5,6 +5,8 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/api/api_errors.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_typography.dart';
+import '../profile_models.dart';
 import '../profile_provider.dart';
 import '../../../shared/widgets/network_photo.dart';
 
@@ -73,6 +75,24 @@ class _PhotoGridState extends ConsumerState<PhotoGrid> {
                 borderRadius: BorderRadius.circular(AppRadius.md),
                 child: NetworkPhoto(photo.url),
               ),
+              if (photo.review != PhotoReview.approved)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(
+                      color: Color(0xB8241019),
+                      borderRadius: BorderRadius.vertical(bottom: Radius.circular(AppRadius.md)),
+                    ),
+                    child: Text(
+                      photo.review == PhotoReview.waiting ? 'In review' : 'Not accepted',
+                      style: AppTypography.caption.copyWith(color: AppColors.white),
+                    ),
+                  ),
+                ),
               Positioned(
                 top: 6,
                 right: 6,

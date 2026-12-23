@@ -87,6 +87,9 @@ export class WalletService {
     });
 
     if (existing) {
+      if (!existing.userId.equals(input.userId)) {
+        throw new ConflictError("Purchase has already been credited");
+      }
       const wallet = await this.ensureWallet(input.userId);
       const tokenPackage = this.getPackageForPlatformProduct(
         input.platform,

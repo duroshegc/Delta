@@ -1,6 +1,7 @@
 import { ObjectId } from "mongodb";
 import { getDatabase } from "../config/database";
 import { getRedis } from "../config/redis";
+import { AccountService } from "./account-service";
 import { WalletService } from "./wallet-service";
 import { logger } from "../config/logger";
 import {
@@ -11,6 +12,7 @@ import {
 } from "./jwt";
 import { hashPassword, verifyPassword } from "./password";
 import {
+  sendEmailChangedEmail,
   sendVerificationEmail,
   sendPasswordResetEmail,
   sendWelcomeEmail,
@@ -162,6 +164,10 @@ export async function signin(data: SigninData): Promise<AuthResult> {
   // Check if account is banned or suspended
   if (user.status === "banned") {
     throw new AuthenticationError("Your account has been banned");
+  }
+
+  if (user.status === "deleted" || !user.passwordHash) {
+    throw new AuthenticationError("Invalid email or password");
   }
 
   if (user.status === "suspended") {
@@ -420,6 +426,12 @@ export async function revokeAllUserSessions(userId: string): Promise<void> {
 export async function verifyEmail(token: string): Promise<void> {
   const db = getDatabase();
 
+  const change = await new AccountService(db).confirmEmailChange(token);
+  if (change) {
+    sendEmailChangedEmail(change.oldEmail).catch(() => undefined);
+    return;
+  }
+
   // Find verification token
   const verificationToken = await db.collection("verification_tokens").findOne({
     token,
@@ -433,7 +445,8 @@ export async function verifyEmail(token: string): Promise<void> {
 
   // Update user
   const result = await db.collection("users").updateOne(
-    { _id: verificationToken.userId },
+    // Not for suspended or banned accounts: an old link must not reopen them.
+    { _id: verificationToken.userId, status: { $in: ["active", "verified"] } },
     {
       $set: {
         emailVerified: true,

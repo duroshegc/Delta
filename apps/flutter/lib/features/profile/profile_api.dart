@@ -35,6 +35,7 @@ class ProfileApi {
             id: (item['id'] ?? '').toString(),
             url: (item['url'] ?? '').toString(),
             position: mediaPhotos.length,
+            review: PhotoReview.fromApi(item['moderationStatus']),
           ),
         );
       }
@@ -175,6 +176,7 @@ class ProfileApi {
       id: (completed['id'] ?? '').toString(),
       url: (completed['url'] ?? '').toString(),
       position: position,
+      review: PhotoReview.fromApi(completed['moderationStatus']),
     );
   }
 

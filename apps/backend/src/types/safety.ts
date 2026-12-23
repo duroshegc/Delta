@@ -52,6 +52,8 @@ export interface ModerationCase {
   status: ModerationCaseStatus;
   assignedTo?: ObjectId;
   notes?: string;
+  /** What admins did, newest last */
+  history?: Array<{ action: string; actorId: ObjectId; reason: string; createdAt: Date }>;
   createdAt: Date;
   updatedAt: Date;
 }

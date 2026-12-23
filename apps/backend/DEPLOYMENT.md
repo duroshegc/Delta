@@ -25,7 +25,8 @@ Use `.env.example` as the source of truth. Production must provide:
 - `SMTP_*`
 - `IMAGEKIT_*`
 - `LIVEKIT_*`. Also add `https://<api host>/livekit/webhook` as a webhook in the LiveKit project, signed with the same API key. Without it every live call ends after `JOIN_TIMEOUT_SECONDS`.
-- `APPLE_IAP_SHARED_SECRET`
+- `APPLE_BUNDLE_ID` (default `com.delta.mobile`; must match the iPhone app)
+- `APPLE_IAP_SHARED_SECRET` (only for receipts from old iOS versions)
 - `GOOGLE_PLAY_PACKAGE_NAME`
 - `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`
 

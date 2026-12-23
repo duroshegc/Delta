@@ -52,16 +52,31 @@ class ProfilePrompt {
   final String answer;
 }
 
+/// Others only see a photo once Delta has approved it.
+enum PhotoReview {
+  waiting,
+  approved,
+  rejected;
+
+  factory PhotoReview.fromApi(Object? status) => switch (status) {
+        'approved' => approved,
+        'rejected' => rejected,
+        _ => waiting,
+      };
+}
+
 class ProfilePhoto {
   const ProfilePhoto({
     required this.id,
     required this.url,
     required this.position,
+    this.review = PhotoReview.approved,
   });
 
   final String id;
   final String url;
   final int position;
+  final PhotoReview review;
 }
 
 class Profile {

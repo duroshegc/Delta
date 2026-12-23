@@ -1,0 +1,169 @@
+/**
+ * Account Service
+ * Changing the email address and erasing an account.
+ */
+
+import crypto from "node:crypto";
+import { ObjectId, type Db } from "mongodb";
+import { logger } from "../config/logger";
+import { COLLECTIONS } from "../types/database";
+import type { Conversation } from "../types/chat";
+import type { Media } from "../types/media";
+import type { Report } from "../types/safety";
+import { ConflictError, NotFoundError } from "../utils/errors";
+
+const CONFIRM_EMAIL_MS = 24 * 60 * 60 * 1000;
+
+export class AccountService {
+  constructor(private db: Db) {}
+
+  /**
+   * Remembers the address someone wants. It only becomes theirs once they open
+   * the link sent to it, so a typo cannot lock them out.
+   */
+  async requestEmailChange(userId: ObjectId, newEmail: string): Promise<string> {
+    const email = newEmail.trim().toLowerCase();
+    if (await this.db.collection(COLLECTIONS.USERS).findOne({ email })) {
+      throw new ConflictError("Email already in use");
+    }
+    const tokens = this.db.collection(COLLECTIONS.VERIFICATION_TOKENS);
+    // Only the last request counts.
+    await tokens.deleteMany({ userId, type: "email_change" });
+    const token = crypto.randomBytes(32).toString("hex");
+    const now = new Date();
+    await tokens.insertOne({
+      _id: new ObjectId(),
+      userId,
+      token,
+      type: "email_change",
+      newEmail: email,
+      expiresAt: new Date(now.getTime() + CONFIRM_EMAIL_MS),
+      createdAt: now,
+    });
+    return token;
+  }
+
+  /** Returns the old and new address, or null when this is another kind of token. */
+  async confirmEmailChange(
+    token: string,
+  ): Promise<{ oldEmail: string; newEmail: string } | null> {
+    const tokens = this.db.collection(COLLECTIONS.VERIFICATION_TOKENS);
+    const request = await tokens.findOne({
+      token,
+      type: "email_change",
+      expiresAt: { $gt: new Date() },
+    });
+    if (!request) return null;
+
+    const users = this.db.collection(COLLECTIONS.USERS);
+    const user = await users.findOne({
+      _id: request.userId,
+      status: { $in: ["active", "verified"] },
+    });
+    if (!user) throw new NotFoundError("User");
+    // Someone else may have signed up with it in the meantime.
+    const taken = await users.findOne({ email: request.newEmail });
+    if (taken && !taken._id.equals(user._id)) throw new ConflictError("Email already in use");
+
+    await users.updateOne(
+      { _id: user._id },
+      { $set: { email: request.newEmail, emailVerified: true, updatedAt: new Date() } },
+    );
+    await tokens.deleteMany({ userId: user._id });
+    return { oldEmail: user.email, newEmail: request.newEmail };
+  }
+
+  /**
+   * Removes everything that says who someone was. What stays is tied to an id
+   * that no longer leads to a person: the delts ledger and call times, for the
+   * books, and reports with the chats they are about, for safety.
+   */
+  async erase(
+    userId: ObjectId,
+    deleteFile: (fileId: string) => Promise<void>,
+  ): Promise<void> {
+    const db = this.db;
+    // First, so that the account is closed even if something below fails.
+    await db.collection(COLLECTIONS.USERS).updateOne(
+      { _id: userId },
+      {
+        $set: {
+          email: `deleted-${userId.toString()}@deleted.invalid`,
+          status: "deleted",
+          emailVerified: false,
+          deletedAt: new Date(),
+          updatedAt: new Date(),
+        },
+        $unset: { name: "", phone: "", passwordHash: "", preferences: "" },
+      },
+    );
+
+    const media = db.collection<Media>(COLLECTIONS.MEDIA);
+    const evidence = new Set(
+      (await db.collection<Report>(COLLECTIONS.REPORTS).find({ reporterUserId: userId }).toArray())
+        .flatMap((report) => report.evidenceMediaIds ?? [])
+        .map(String),
+    );
+    for (const item of await media.find({ userId }).toArray()) {
+      if (evidence.has(item._id.toString())) continue;
+      try {
+        await deleteFile(item.fileId);
+        await media.deleteOne({ _id: item._id });
+      } catch (error) {
+        // Keep the record: it is the only trace of where the file is.
+        logger.error({ error, fileId: item.fileId }, "Could not delete a photo of a closed account");
+        await media.updateOne({ _id: item._id }, { $set: { moderationStatus: "rejected" } });
+      }
+    }
+
+    const conversations = await db
+      .collection<Conversation>(COLLECTIONS.CONVERSATIONS)
+      .find({ participants: userId })
+      .toArray();
+    const reported = new Set(
+      (
+        await db
+          .collection<Report>(COLLECTIONS.REPORTS)
+          .find({ "context.conversationId": { $in: conversations.map((c) => c._id) } } as any)
+          .toArray()
+      ).map((report) => String(report.context?.conversationId)),
+    );
+    for (const conversation of conversations) {
+      if (reported.has(conversation._id.toString())) {
+        await db
+          .collection(COLLECTIONS.CONVERSATIONS)
+          .updateOne({ _id: conversation._id }, { $set: { status: "closed" } });
+        continue;
+      }
+      await db.collection(COLLECTIONS.MESSAGES).deleteMany({ conversationId: conversation._id });
+      await db.collection(COLLECTIONS.CONVERSATIONS).deleteOne({ _id: conversation._id });
+    }
+
+    await Promise.all([
+      db.collection(COLLECTIONS.PROFILES).deleteOne({ userId }),
+      db.collection(COLLECTIONS.MATCHES).deleteMany({ participants: userId }),
+      db.collection(COLLECTIONS.LIKES).deleteMany({ $or: [{ fromUserId: userId }, { toUserId: userId }] }),
+      db.collection(COLLECTIONS.PASSES).deleteMany({ $or: [{ fromUserId: userId }, { toUserId: userId }] }),
+      db.collection(COLLECTIONS.BLOCKS).deleteMany({
+        $or: [{ blockerUserId: userId }, { blockedUserId: userId }],
+      }),
+      db.collection(COLLECTIONS.TRUST_SCORES).deleteOne({ userId }),
+      db.collection(COLLECTIONS.VERIFICATION_TOKENS).deleteMany({ userId }),
+      db.collection(COLLECTIONS.ANALYTICS_EVENTS).deleteMany({ userId }),
+      // The worker would otherwise keep adding delts every week.
+      db.collection(COLLECTIONS.WALLETS).updateOne({ userId }, { $unset: { nextAllowanceAt: "" } }),
+    ]);
+  }
+
+  async getStats(userId: ObjectId) {
+    const count = (name: string, query: object) => this.db.collection(name).countDocuments(query);
+    const [matches, likesReceived, conversations, calls, wallet] = await Promise.all([
+      count(COLLECTIONS.MATCHES, { participants: userId, status: "active" }),
+      count(COLLECTIONS.LIKES, { toUserId: userId }),
+      count(COLLECTIONS.CONVERSATIONS, { participants: userId, status: "active" }),
+      count(COLLECTIONS.LIVE_SESSIONS, { participants: userId, startedAt: { $gt: new Date(0) } }),
+      this.db.collection(COLLECTIONS.WALLETS).findOne({ userId }),
+    ]);
+    return { matches, likesReceived, conversations, calls, delts: wallet?.balance ?? 0 };
+  }
+}

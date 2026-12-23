@@ -8,6 +8,7 @@ import { ObjectId } from "mongodb";
 import { getDatabase } from "../../config/database";
 import { logger } from "../../config/logger";
 import { RATE_LIMITS } from "../../config/rate-limits";
+import { AdminService } from "../../lib/admin-service";
 import { requireAuth, requireRole } from "../../middleware/auth";
 import { userRateLimit } from "../../middleware/rate-limit";
 import { WalletService } from "../../lib/wallet-service";
@@ -305,7 +306,7 @@ export const walletRoutes = new Elysia({ prefix: "/wallet" })
       },
     },
   )
-  .use(requireRole("admin"))
+  .use(requireRole("super_admin", "admin", "finance"))
   .post(
     "/admin/adjust",
     async (context) => {
@@ -323,6 +324,15 @@ export const walletRoutes = new Elysia({ prefix: "/wallet" })
         reason: validatedBody.reason,
         actorId: new ObjectId(user.userId),
         idempotencyKey: validatedBody.idempotencyKey,
+      });
+
+      await new AdminService(getDatabase()).createAuditLog({
+        actorId: new ObjectId(user.userId),
+        targetUserId: new ObjectId(validatedBody.userId),
+        action: "wallet.adjust",
+        resourceType: "wallet",
+        resourceId: result.transaction._id.toString(),
+        metadata: { amount: validatedBody.amount, reason: validatedBody.reason },
       });
 
       logger.info(

@@ -138,18 +138,4 @@ class AuthApi {
     );
     return (res.data?['message'] as String?) ?? 'If that email exists, a reset code is on the way.';
   }
-
-  Future<void> resetPassword(String token, String newPassword) async {
-    await _client.dio.post<dynamic>(
-      '/auth/password/reset',
-      data: {'token': token, 'newPassword': newPassword},
-    );
-  }
-
-  Future<void> verifyEmail(String token) async {
-    await _client.dio.post<dynamic>(
-      '/auth/verify-email',
-      data: {'token': token},
-    );
-  }
 }

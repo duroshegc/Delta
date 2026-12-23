@@ -10,7 +10,6 @@ import '../features/auth/auth_provider.dart';
 import '../features/auth/screens/forgot_password_screen.dart';
 import '../features/auth/screens/sign_in_screen.dart';
 import '../features/auth/screens/splash_screen.dart';
-import '../features/auth/screens/verify_email_screen.dart';
 import '../features/auth/screens/welcome_screen.dart';
 import '../features/discovery/screens/discovery_screen.dart';
 import '../features/live_match/live_match_api.dart';
@@ -52,7 +51,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return loc == '/splash' ? null : '/splash';
       }
 
-      const authRoutes = {'/welcome', '/signin', '/forgot-password', '/verify-email'};
+      const authRoutes = {'/welcome', '/signin', '/forgot-password'};
       if (status == AuthStatus.unauthenticated) {
         return authRoutes.contains(loc) ? null : '/welcome';
       }
@@ -79,7 +78,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       _Screen(path: '/forgot-password', builder: (_, _) => const ForgotPasswordScreen()),
-      _Screen(path: '/verify-email', builder: (_, _) => const VerifyEmailScreen()),
       _Screen(path: '/onboarding/name', builder: (_, _) => const OnboardingNameScreen()),
       _Screen(path: '/onboarding/birth-date', builder: (_, _) => const OnboardingBirthDateScreen()),
       _Screen(path: '/onboarding/identity', builder: (_, _) => const OnboardingIdentityScreen()),

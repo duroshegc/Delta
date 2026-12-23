@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:in_app_purchase/in_app_purchase.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/providers.dart';
@@ -19,6 +21,7 @@ class TokenPackage {
     required this.delts,
     required this.bonusDelts,
     required this.priceUsdCents,
+    required this.storeId,
     this.popular = false,
   });
 
@@ -26,6 +29,9 @@ class TokenPackage {
   final int delts;
   final int bonusDelts;
   final int priceUsdCents;
+
+  /// What the App Store or Google Play calls it.
+  final String storeId;
   final bool popular;
 }
 
@@ -80,9 +86,27 @@ class WalletApi {
         _ => 'Adjustment by Delta',
       };
 
+  /// Has the server check a purchase with the store and add the delts. Safe to
+  /// repeat: a purchase counts once.
+  Future<void> confirmPurchase(PurchaseDetails purchase, {required bool android}) async {
+    final id = purchase.purchaseID!;
+    final proof = purchase.verificationData;
+    await _client.dio.post<dynamic>(
+      '/wallet/purchase/${android ? 'android' : 'ios'}/verify',
+      data: {
+        'productId': purchase.productID,
+        'transactionId': id,
+        'receipt': android ? proof.localVerificationData : proof.serverVerificationData,
+        if (android) 'purchaseToken': proof.serverVerificationData,
+        'idempotencyKey': 'purchase-$id',
+      },
+    );
+  }
+
   Future<List<TokenPackage>> packages() async {
     final res = await _client.dio.get<dynamic>('/wallet/packages');
     final raw = (res.data as List?) ?? const [];
+    final platform = defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
     return raw.whereType<Map<String, dynamic>>().toList().asMap().entries.map((entry) {
       final pkg = entry.value;
       return TokenPackage(
@@ -90,6 +114,7 @@ class WalletApi {
         delts: (pkg['tokens'] as num?)?.toInt() ?? 0,
         bonusDelts: (pkg['bonusTokens'] as num?)?.toInt() ?? 0,
         priceUsdCents: (pkg['priceCents'] as num?)?.toInt() ?? 0,
+        storeId: '${(pkg['platformProductIds'] as Map?)?[platform] ?? ''}',
         popular: entry.key == 1,
       );
     }).toList();

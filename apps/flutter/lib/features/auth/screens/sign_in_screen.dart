@@ -231,12 +231,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     disabled: !_canSubmit,
                   ),
                   const SizedBox(height: AppSpacing.xs),
+                  if (!_isSignUp)
                   TextButton(
-                    onPressed: () => context.push(
-                      _isSignUp ? '/verify-email' : '/forgot-password',
-                    ),
+                    onPressed: () => context.push('/forgot-password'),
                     child: Text(
-                      _isSignUp ? 'I have a verification code' : 'Forgot password',
+                      'Forgot password',
                       style: AppTypography.label.copyWith(
                         color: AppColors.primaryAccent,
                         fontWeight: FontWeight.w600,

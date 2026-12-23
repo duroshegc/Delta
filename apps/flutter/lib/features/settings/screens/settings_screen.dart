@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/api/api_errors.dart';
+import '../../../core/config/env.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
@@ -152,10 +154,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             _section('Support', [
               _navRow('Community guidelines', () => context.push('/profile/guidelines')),
               _navRow('Help & support', () => _showInfo('Help', 'support@delta.app')),
-              _navRow('Privacy policy', () => _showInfo('Privacy policy', 'delta.app/privacy')),
-              _navRow('Terms of service', () => _showInfo('Terms', 'delta.app/terms')),
+              _navRow('Privacy policy', () => _openPage('Privacy policy', 'privacy')),
+              _navRow('Terms of service', () => _openPage('Terms of service', 'terms')),
             ]),
             _section('Account', [
+              _navRow(
+                'Change email',
+                () => showDialog<void>(context: context, builder: (_) => const _ChangeEmailDialog()),
+              ),
               _plainRow('Sign out', AppColors.textPrimary, () => ref.read(authProvider.notifier).logout()),
               _plainRow('Delete account', AppColors.danger, _promptDeleteAccount),
             ]),
@@ -167,6 +173,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openPage(String title, String page) async {
+    final site = Env.websiteUrl;
+    if (site.isEmpty) {
+      _showInfo(title, 'Not published yet. Write to support@delta.app for a copy.');
+      return;
+    }
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.parse('$site/$page'), mode: LaunchMode.inAppBrowserView);
+    } catch (_) {
+      // Shown below
+    }
+    if (!opened && mounted) _showInfo(title, '$site/$page');
   }
 
   void _showInfo(String title, String body) {
@@ -282,6 +303,103 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const Divider(height: 1),
         ],
       ),
+    );
+  }
+}
+
+class _ChangeEmailDialog extends ConsumerStatefulWidget {
+  const _ChangeEmailDialog();
+
+  @override
+  ConsumerState<_ChangeEmailDialog> createState() => _ChangeEmailDialogState();
+}
+
+class _ChangeEmailDialogState extends ConsumerState<_ChangeEmailDialog> {
+  final _emailCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+  bool _sending = false;
+  bool _sent = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _passwordCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(settingsApiProvider)
+          .changeEmail(_emailCtrl.text.trim().toLowerCase(), _passwordCtrl.text);
+      if (mounted) setState(() => _sent = true);
+    } catch (err) {
+      if (mounted) setState(() => _error = getApiErrorMessage(err, 'Could not change your email'));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_sent) {
+      return AlertDialog(
+        title: const Text('Check your inbox'),
+        content: Text(
+          'Open the link we sent to ${_emailCtrl.text.trim()}. '
+          'Until then you sign in with your current email.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK')),
+        ],
+      );
+    }
+    return AlertDialog(
+      title: const Text('Change email'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _emailCtrl,
+              autofocus: true,
+              keyboardType: TextInputType.emailAddress,
+              autofillHints: const [AutofillHints.email],
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'New email',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _passwordCtrl,
+              obscureText: true,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Your password',
+                border: const OutlineInputBorder(),
+                errorText: _error,
+                errorMaxLines: 3,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+          onPressed: _sending || !_emailCtrl.text.contains('@') || _passwordCtrl.text.isEmpty
+              ? null
+              : _send,
+          child: Text(_sending ? 'Sending…' : 'Send link'),
+        ),
+      ],
     );
   }
 }

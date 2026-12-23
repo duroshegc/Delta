@@ -6,6 +6,7 @@ import { ObjectId } from "mongodb";
 import { InMemoryDb } from "./helpers/in-memory-db.ts";
 import { COLLECTIONS } from "../src/types/database.ts";
 import { ChatService } from "../src/lib/chat-service.ts";
+import { liveMatchEvents } from "../src/lib/live-match-events.ts";
 import { AuthorizationError, ValidationError } from "../src/utils/errors.ts";
 
 describe("chat", () => {
@@ -13,10 +14,18 @@ describe("chat", () => {
     const { db, users, conversationId } = await seedChatDb();
     const chatService = new ChatService(db as any);
 
+    const delivered: string[] = [];
+    const stops = [users.alice, users.bob].map((id) =>
+      liveMatchEvents.subscribe(liveMatchEvents.topicForUser(id), (event) =>
+        delivered.push(`${id.equals(users.bob) ? "Bob" : "Alice"}: ${event.message?.text}`),
+      ),
+    );
     const message = await chatService.sendMessage(users.alice, conversationId, {
       text: "Hey Bob",
       mediaIds: [],
     });
+    stops.forEach((stop) => stop());
+    assert.deepEqual(delivered, ["Bob: Hey Bob"]);
 
     assert.equal(message.text, "Hey Bob");
     assert.equal(message.type, "text");

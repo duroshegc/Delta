@@ -10,6 +10,11 @@ class Env {
   static const String imagekitPublicKey = String.fromEnvironment('IMAGEKIT_PUBLIC_KEY', defaultValue: '');
   static const String imagekitUrlEndpoint = String.fromEnvironment('IMAGEKIT_URL_ENDPOINT', defaultValue: '');
 
+  /// Where the privacy policy and terms are published. Empty until there is a site.
+  static String get websiteUrl => _trimSlash(
+        const String.fromEnvironment('WEBSITE_URL', defaultValue: '').trim(),
+      );
+
   static String get environment {
     if (_envName == 'development' || _envName == 'staging' || _envName == 'production') {
       return _envName;

@@ -4,13 +4,13 @@ The Delta app for iOS and Android.
 
 ## Features
 
-- **Auth:** Welcome, Sign in / Create account, Forgot password & reset, Email verification, secure token storage with automatic 401 refresh.
+- **Auth:** Welcome, Sign in / Create account, Forgot password, secure token storage with automatic 401 refresh.
 - **Onboarding:** Name, Birth date (18+ validation), Gender / Interested in / Dating intent.
 - **Discovery:** Animated swipe card deck (like, pass, super-like) with distance and shared interests, match screen, feed pagination.
 - **Matches & Chat:** New matches rail, conversation list, messaging, free video calls to a match, unmatch, report handoff. Calls ring while the app is open.
 - **Live Match:** One-to-one video calls with LiveKit. Surprise calls are free and leave nothing to choose; calls about shared interests cost 10 delts. During or after a call you can add, skip, report or block the other person. Two people who add each other become a match and can chat.
 - **Profile:** Your profile as others see it, and an editor with a 6-slot photo grid (ImageKit upload/delete via `image_picker`), bio & identity editor.
-- **Wallet:** Balance, weekly free delts, token packages, transaction history.
+- **Wallet:** Balance, weekly free delts, token packages bought through the App Store or Google Play, transaction history.
 - **Appearance:** System, light or dark, each with an optional glass look. Kept on the device. Colours live in `lib/core/theme/app_colors.dart`; `test/theme_test.dart` checks that text stays readable in all four.
 - **Safety & Settings:** Report user, block/unblock list, community guidelines, show/hide distance, delete account confirmation.
 

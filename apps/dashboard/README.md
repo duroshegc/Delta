@@ -14,24 +14,16 @@ The app runs on `http://localhost:3001` by default and expects the backend API a
 
 ## Backend integration
 
-The dashboard calls the deployed backend admin API where endpoints exist:
+Every screen reads from `/admin/*`; see `src/lib/api.ts`. Actions go to `/admin/users`,
+`/admin/reports`, `/admin/admins`, `/media/:id/status` and `/wallet/admin/adjust`, and each one is
+written to the audit log. The API decides what a role may see and do.
 
-- `GET /admin/analytics`
-- `GET /admin/users`
-- `GET /admin/reports`
-- `GET /admin/sessions`
-- `PATCH /admin/users/:id`
-- `POST /admin/admins`
+New photos stay hidden from other members until someone approves them under **Media review**, so
+check it often.
 
 `NEXT_PUBLIC_USE_MOCKS=false` requires live backend responses and is the default for the admin dashboard. Set `NEXT_PUBLIC_USE_MOCKS=true` only for isolated local UI development.
 
-These screens exist but have no API endpoints yet. They are empty unless mocks are on:
-
-- Moderation cases and appeals
-- Media review and verification review
-- Trust score management and policy controls
-- Wallet support, revenue analytics, and token economy monitoring
-- Audit log export, admin management, and system settings
+Settings has no API yet and only shows with mocks. Figures the API does not measure show 0.
 
 ## Admin session
 

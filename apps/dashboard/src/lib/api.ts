@@ -1,4 +1,18 @@
-import type { AdminAccount, AdminDataset, AdminReport, AdminRole, AdminUser, Analytics, LiveSession } from "@/types/admin";
+import type {
+  AdminAccount,
+  AdminDataset,
+  AdminReport,
+  AdminRole,
+  AdminUser,
+  Analytics,
+  AuditLog,
+  HistoryEntry,
+  LiveSession,
+  MediaReviewItem,
+  ModerationCase,
+  TrustScoreRecord,
+  WalletSummary,
+} from "@/types/admin";
 import { mockAnalytics, mockDashboardData, mockReports, mockSessions, mockUsers } from "./mock-data";
 
 const emptyAnalytics: Analytics = {
@@ -137,12 +151,39 @@ type RefreshResponse = {
   expiresAt: string;
 };
 
-type BackendUser = Partial<AdminUser> & {
+type BackendUser = Omit<Partial<AdminUser>, "restrictions" | "status"> & {
   id: string;
   email: string;
+  status?: AdminUser["status"] | "verified";
+  restrictions?: BackendRestrictions;
 };
 
-type BackendReport = Partial<AdminReport> & {
+type BackendRestrictions = {
+  canLiveMatch: boolean;
+  canMessage: boolean;
+  canLike: boolean;
+  requiresReview: boolean;
+};
+
+type BackendHistory = Array<{ action: string; actor: string; reason: string; createdAt: string }>;
+
+type BackendCase = Omit<ModerationCase, "status" | "history"> & {
+  status: "open" | "assigned" | "resolved" | "closed";
+  history: BackendHistory;
+};
+
+type BackendMedia = Pick<
+  MediaReviewItem,
+  "id" | "userId" | "userName" | "mediaType" | "status" | "thumbnail" | "submittedAt"
+> & { url: string; note?: string };
+
+type BackendTrustScore = Pick<TrustScoreRecord, "userId" | "userName" | "score" | "riskLevel"> & {
+  restrictions: BackendRestrictions;
+  factors: Record<string, number>;
+};
+
+type BackendReport = Omit<Partial<AdminReport>, "timeline"> & {
+  timeline?: BackendHistory;
   id: string;
   reporterUserId: string;
   reportedUserId: string;
@@ -160,7 +201,7 @@ type BackendSession = Partial<LiveSession> & {
 };
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://backend-teal-one-10.vercel.app";
-const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
+export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
 
 function getStoredToken() {
   if (typeof window === "undefined") return "";
@@ -176,7 +217,12 @@ function saveTokenPair(tokens: RefreshResponse) {
   if (typeof window === "undefined") return;
   window.localStorage.setItem("delta_admin_token", tokens.accessToken);
   window.localStorage.setItem("delta_admin_refresh_token", tokens.refreshToken);
-  window.localStorage.setItem("delta_admin_session_expires_at", String(new Date(tokens.expiresAt).getTime()));
+}
+
+class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
 }
 
 async function request<T>(path: string, init?: RequestInit, retry = true): Promise<T> {
@@ -196,7 +242,7 @@ async function request<T>(path: string, init?: RequestInit, retry = true): Promi
       const refreshed = await refreshSession();
       if (refreshed) return request<T>(path, init, false);
     }
-    throw new Error(message);
+    throw new ApiError(message, response.status);
   }
 
   const payload = (await response.json()) as ApiEnvelope<T>;
@@ -239,6 +285,16 @@ async function named<T>(label: string, fetcher: () => Promise<T>) {
   }
 }
 
+/** A list, or nothing when this role may not see it. */
+async function list<T>(path: string): Promise<T[]> {
+  try {
+    return await request<T[]>(`/admin/${path}`);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) return [];
+    throw error;
+  }
+}
+
 async function withFallback<T>(fetcher: () => Promise<T>, fallback: T) {
   if (USE_MOCKS) {
     try {
@@ -266,6 +322,77 @@ function mergeAnalytics(value: Partial<Analytics>): Analytics {
   };
 }
 
+function normalizeRestrictions(value?: BackendRestrictions): AdminUser["restrictions"] {
+  return {
+    shadowRestricted: false,
+    canLiveMatch: value?.canLiveMatch ?? true,
+    canMessage: value?.canMessage ?? true,
+    canLike: value?.canLike ?? true,
+    requiresVerification: value?.requiresReview ?? false,
+  };
+}
+
+function normalizeHistory(history: BackendHistory = []): HistoryEntry[] {
+  return history.map(({ action, ...entry }) => ({ label: humanizeKey(action), ...entry }));
+}
+
+/** "highSeverityReports" and "suspend_user" as words */
+function humanizeKey(key: string) {
+  const words = key.replace(/_/g, " ").replace(/([A-Z])/g, " $1").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function normalizeCase(item: BackendCase): ModerationCase {
+  const status = { open: "new", assigned: "assigned", resolved: "resolved", closed: "resolved" } as const;
+  return {
+    ...item,
+    status: status[item.status],
+    history: normalizeHistory(item.history),
+    slaDueAt: "",
+    template: "",
+    appealStatus: "none",
+    notes: [],
+  };
+}
+
+function normalizeMedia(item: BackendMedia): MediaReviewItem {
+  return {
+    ...item,
+    // encodeURI leaves quotes and brackets alone, and either would end the url
+    thumbnail: `center / cover no-repeat url("${encodeURI(item.thumbnail).replace(/["()]/g, encodeURIComponent)}")`,
+    source: "Member upload",
+    notes: item.note ? [{ id: item.id, author: "Reviewer", body: item.note, createdAt: "" }] : [],
+    relatedMediaIds: [],
+    guideline: item.mediaType.startsWith("verification")
+      ? "Shows the member's face clearly and matches their profile photos."
+      : "Shows the member, without nudity, violence, contact details or children on their own.",
+  };
+}
+
+function normalizeTrustScore(item: BackendTrustScore): TrustScoreRecord {
+  return {
+    ...item,
+    restrictions: normalizeRestrictions(item.restrictions),
+    factors: Object.entries(item.factors ?? {}).map(([key, value]) => ({
+      label: humanizeKey(key),
+      impact: 0,
+      detail: String(value),
+    })),
+    history: [],
+    triggers: [],
+  };
+}
+
+function normalizeWallet(wallet: WalletSummary): WalletSummary {
+  const count = (status: string) => wallet.transactions.filter((entry) => entry.status === status).length;
+  return {
+    ...wallet,
+    failedSettlements: count("failed"),
+    disputedCharges: count("disputed"),
+    transactions: wallet.transactions.map((entry) => ({ ...entry, userId: wallet.userId, feature: "" })),
+  };
+}
+
 function normalizeUser(user: BackendUser): AdminUser {
   return {
     id: user.id,
@@ -275,7 +402,7 @@ function normalizeUser(user: BackendUser): AdminUser {
     age: user.age || 0,
     location: user.location || "",
     region: user.region || "",
-    status: user.status || "active",
+    status: !user.status || user.status === "verified" ? "active" : user.status,
     emailVerified: user.emailVerified ?? false,
     phoneVerified: user.phoneVerified ?? false,
     verificationStatus: user.verificationStatus || "none",
@@ -294,12 +421,7 @@ function normalizeUser(user: BackendUser): AdminUser {
       ...user.profile,
     },
     restrictions: {
-      shadowRestricted: false,
-      canLiveMatch: true,
-      canMessage: true,
-      canLike: true,
-      requiresVerification: false,
-      ...user.restrictions,
+      ...normalizeRestrictions(user.restrictions),
     },
     wallet: {
       balance: 0,
@@ -330,12 +452,12 @@ function normalizeReport(report: BackendReport): AdminReport {
     category: report.category,
     severity: report.severity,
     status: report.status,
-    priority: report.priority || 0,
+    priority: report.priority || { low: 25, medium: 50, high: 75, critical: 100 }[report.severity],
     assignedTo: report.assignedTo || "",
     description: report.description || "",
     evidenceMediaIds: report.evidenceMediaIds || [],
     context: { messages: [], ...report.context },
-    timeline: report.timeline || [],
+    timeline: normalizeHistory(report.timeline),
     notes: report.notes || [],
     slaDueAt: report.slaDueAt || "",
     createdAt: report.createdAt,
@@ -388,7 +510,7 @@ export const adminApi = {
     const query = new URLSearchParams({ limit: "100" });
     if (status) query.set("status", status);
     return withFallback(
-      async () => (await request<BackendReport[]>(`/admin/reports?${query}`)).map(normalizeReport),
+      async () => (await list<BackendReport>(`reports?${query}`)).map(normalizeReport),
       mockReports,
     );
   },
@@ -407,13 +529,29 @@ export const adminApi = {
       named("Reports", () => adminApi.reports()),
       named("Live sessions", () => adminApi.sessions()),
     ]);
+    if (USE_MOCKS) return { ...mockDashboardData, analytics, users, reports, sessions };
+
+    const [cases, media, trustScores, wallets, auditLogs, adminAccounts] = await Promise.all([
+      named("Cases", () => list<BackendCase>("cases?limit=100")),
+      named("Media", () => list<BackendMedia>("media?limit=100")),
+      named("Trust scores", () => list<BackendTrustScore>("trust-scores?limit=100")),
+      named("Wallets", () => list<WalletSummary>("wallets?limit=50")),
+      named("Audit logs", () => list<AuditLog>("audit-logs?limit=100")),
+      named("Admins", () => list<AdminAccount>("admins")),
+    ]);
 
     return {
-      ...(USE_MOCKS ? mockDashboardData : emptyDataset),
+      ...emptyDataset,
       analytics,
       users,
       reports,
       sessions,
+      cases: cases.map(normalizeCase),
+      media: media.map(normalizeMedia),
+      trustScores: trustScores.map(normalizeTrustScore),
+      wallets: wallets.map(normalizeWallet),
+      auditLogs,
+      adminAccounts,
     };
   },
   updateUser: (id: string, body: { status?: AdminUser["status"]; verificationStatus?: string; reason: string }) =>
@@ -426,4 +564,15 @@ export const adminApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  actOnReport: (id: string, body: { action: string; reason: string }) =>
+    request<unknown>(`/admin/reports/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  reviewMedia: (id: string, body: { status: MediaReviewItem["status"]; notes?: string }) =>
+    request<unknown>(`/media/${id}/status`, { method: "PATCH", body: JSON.stringify(body) }),
+  adjustWallet: (userId: string, body: { amount: number; reason: string }) =>
+    request<unknown>("/wallet/admin/adjust", {
+      method: "POST",
+      body: JSON.stringify({ userId, ...body, idempotencyKey: `admin-${userId}-${Date.now()}` }),
+    }),
+  updateAdmin: (id: string, body: { role?: AdminRole; status?: "suspended"; reason: string }) =>
+    request<unknown>(`/admin/admins/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
 };

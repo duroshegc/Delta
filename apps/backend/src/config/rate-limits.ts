@@ -27,18 +27,26 @@ export const RATE_LIMITS = {
     message: "Too many authentication attempts, please try again later",
   },
 
-  // Password reset (very strict)
+  // Password reset emails, per address they go to
   PASSWORD_RESET: {
     max: 3,
     window: 3600, // 1 hour
     message: "Too many password reset attempts, please try again later",
   },
 
-  // Email verification
-  EMAIL_VERIFICATION: {
+  // Password resets and email confirmations, per IP address. Phones share those,
+  // and the links hold a token nobody can guess
+  EMAIL_LINKS: {
+    max: 60,
+    window: 3600, // 1 hour
+    message: "Too many attempts, please try again later",
+  },
+
+  // Each one sends an email to an address of the user's choice
+  EMAIL_CHANGE: {
     max: 5,
     window: 3600, // 1 hour
-    message: "Too many verification attempts, please try again later",
+    message: "Too many email changes, please try again later",
   },
 
   // Standard API endpoints (per user)
@@ -98,8 +106,9 @@ export const RATE_LIMITS = {
   },
 
   // Admin endpoints (higher limits)
+  // The dashboard loads nine lists every minute
   ADMIN: {
-    max: 500,
+    max: 2000,
     window: 3600, // 1 hour
     message: "Admin rate limit exceeded",
   },

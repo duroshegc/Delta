@@ -2,17 +2,17 @@
 
 ## Before launch
 
-- [ ] **Buying delts.** The app lists the packages but has no App Store or Google Play purchase flow.
-      The API can already check receipts (`/wallet/purchase/ios/verify`, `/wallet/purchase/android/verify`).
+- [ ] **Buying delts.** Built, but never tried against a real store. Create the products
+      `com.delta.tokens.100|250|600` (App Store) and `delta_tokens_100|250|600` (Google Play), set the
+      Google Play keys on the API, then test with sandbox accounts on real phones.
+- [ ] **Someone to review photos.** New photos are hidden from others until a moderator approves them
+      under "Media review" in the dashboard.
 - [ ] **Push notifications** for matches, messages and calls. Until then a call only rings while the
       app is open. Nothing registers devices or sends anything yet.
 - [ ] **Privacy policy and terms.** Drafts are in `apps/marketing/src/app/privacy` and `terms`, and
-      need a lawyer. The app only names `delta.app/privacy`; it should open the page. Check that we
-      own `delta.app`, which the support address uses too.
+      need a lawyer. Once the site is live, build the app with `--dart-define=WEBSITE_URL=...` so that
+      Settings opens them. Check that we own `delta.app`, which the support address uses.
 - [ ] **Android release key.** See "Release builds" in `apps/flutter/README.md`. Keep a backup.
-- [ ] **Erase data when an account is deleted.** The account is closed and signed out, but its
-      profile, photos and messages stay in the database (`apps/backend/src/modules/users/routes.ts`).
-- [ ] **Confirm a new email address** before switching to it. Today it changes at once (same file).
 - [ ] **iPhone build.** Needs a Mac with Xcode and an Apple Developer account. Never run on iOS yet.
 - [ ] **Photo upload** tested with real ImageKit keys.
 - [ ] **Store listings:** screenshots, descriptions, age rating. Do not use the demo photos, which are
@@ -20,13 +20,11 @@
 
 ## Next
 
-- [ ] Ringtone for incoming calls. They only vibrate now.
-- [ ] Instant chat messages. An open chat refreshes every 20 seconds.
-- [ ] More than one API server: call and live events reach only people connected to the same one.
-      Calls are still found within 15 seconds.
-- [ ] Dashboard: media review, moderation cases, trust scores, wallet support, audit log and settings
-      have screens but no API behind them, so they are empty.
-- [ ] `/users/me/stats` returns made-up zeros.
+- [ ] More than one API server: calls and messages are pushed only to people connected to the same
+      one. Otherwise calls are found within 15 seconds and messages in an open chat within 30.
+- [ ] Dashboard: many figures on Overview, Wallet and Analytics (revenue, retention, latency) are not
+      measured by the API and show 0. Settings, appeals, internal notes and warnings have no API.
+- [ ] Send the "confirm your email" message again. It is sent once, at sign-up.
 - [ ] Selfie verification.
 
 ## Ideas

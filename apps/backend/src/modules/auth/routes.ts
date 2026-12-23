@@ -1,3 +1,4 @@
+import { resetPasswordPage, verifyEmailPage } from "../../lib/email-pages";
 import { Elysia, t } from "elysia";
 import { logger } from "../../config/logger";
 import { requireAuth } from "../../middleware/auth";
@@ -130,7 +131,8 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       };
     },
     {
-      beforeHandle: rateLimitMiddleware.auth(),
+      // Only the overall limit: every phone renews four times an hour, and many
+      // can share an address
       body: t.Object({
         refreshToken: t.String({ minLength: 1 }),
       }),
@@ -142,6 +144,14 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       },
     },
   )
+
+  // What the links in our emails open
+  .get("/verify-email", verifyEmailPage, {
+    detail: { tags: ["Auth"], summary: "Page to confirm an email address" },
+  })
+  .get("/reset-password", resetPasswordPage, {
+    detail: { tags: ["Auth"], summary: "Page to choose a new password" },
+  })
 
   // Verify email
   .post(
@@ -157,7 +167,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       };
     },
     {
-      beforeHandle: rateLimitMiddleware.emailVerification(),
+      beforeHandle: rateLimitMiddleware.emailLinks(),
       body: t.Object({
         token: t.String({ minLength: 1 }),
       }),

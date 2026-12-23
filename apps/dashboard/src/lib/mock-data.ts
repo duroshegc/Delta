@@ -636,7 +636,7 @@ export const mockMedia: MediaReviewItem[] = [
     id: "media_1012",
     userId: "664b0d91a13a9f0012aa1007",
     userName: "Unknown user",
-    mediaType: "chat_media",
+    mediaType: "chat_image",
     status: "pending",
     source: "Flagged chat media",
     thumbnail: "linear-gradient(145deg, #ef4444, #13131a)",

@@ -78,7 +78,7 @@ export const requireAuth = new Elysia({ name: "require-auth" }).resolve(
       const authUser: AuthUser = {
         userId: decoded.userId,
         email: decoded.email,
-        role: decoded.role,
+        role: user.role,
         sessionId: decoded.sessionId,
       };
 
@@ -126,7 +126,7 @@ export function requireRole(...allowedRoles: string[]) {
     const user: AuthUser = {
       userId: decoded.userId,
       email: decoded.email,
-      role: decoded.role,
+      role: userDoc.role,
       sessionId: decoded.sessionId,
     };
 
@@ -182,7 +182,7 @@ export const optionalAuth = new Elysia({ name: "optional-auth" }).resolve(
       const authUser: AuthUser = {
         userId: decoded.userId,
         email: decoded.email,
-        role: decoded.role,
+        role: user.role,
         sessionId: decoded.sessionId,
       };
 
@@ -223,7 +223,7 @@ export const requireVerified = new Elysia({ name: "require-verified" }).resolve(
     const user: AuthUser = {
       userId: decoded.userId,
       email: decoded.email,
-      role: decoded.role,
+      role: userDoc.role,
       sessionId: decoded.sessionId,
     };
 
@@ -264,7 +264,7 @@ export const requireActive = new Elysia({ name: "require-active" }).resolve(
     const user: AuthUser = {
       userId: decoded.userId,
       email: decoded.email,
-      role: decoded.role,
+      role: userDoc.role,
       sessionId: decoded.sessionId,
     };
 

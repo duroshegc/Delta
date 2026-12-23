@@ -2,6 +2,7 @@ import 'package:delta_flutter/core/utils/formatters.dart';
 import 'package:delta_flutter/features/auth/auth_provider.dart';
 import 'package:delta_flutter/features/live_match/incoming_call.dart';
 import 'package:delta_flutter/features/live_match/live_match_api.dart';
+import 'package:delta_flutter/features/live_match/ringtone.dart';
 import 'package:delta_flutter/features/matches_chat/matches_provider.dart';
 import 'package:delta_flutter/features/matches_chat/screens/chat_screen.dart';
 import 'package:delta_flutter/features/profile/profile_models.dart';
@@ -46,6 +47,16 @@ class _FakeLive implements LiveMatchApi {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeRingtone extends Ringtone {
+  bool playing = false;
+
+  @override
+  Future<void> start() async => playing = true;
+
+  @override
+  Future<void> stop() async => playing = false;
+}
+
 class _FakeProfile extends ProfileNotifier {
   @override
   ProfileState build() => const ProfileState(
@@ -69,6 +80,9 @@ void main() {
     GoogleFonts.config.allowRuntimeFetching = false;
   });
 
+  late _FakeRingtone ringtone;
+  setUp(() => ringtone = _FakeRingtone());
+
   Future<_FakeLive> ring(WidgetTester tester, List<Object?> opened) async {
     final live = _FakeLive();
     final router = GoRouter(
@@ -88,6 +102,7 @@ void main() {
         overrides: [
           authProvider.overrideWith(_SignedIn.new),
           liveMatchApiProvider.overrideWithValue(live),
+          ringtoneProvider.overrideWithValue(ringtone),
           appRouterProvider.overrideWithValue(router),
         ],
         child: MaterialApp.router(
@@ -105,9 +120,11 @@ void main() {
     final opened = <Object?>[];
     await ring(tester, opened);
     expect(find.text('Theo'), findsOneWidget);
+    expect(ringtone.playing, isTrue);
     await tester.tap(find.byIcon(Icons.videocam_rounded));
     await tester.pumpAndSettle();
     expect(find.text('in the call'), findsOneWidget);
+    expect(ringtone.playing, isFalse);
     expect(find.text('is calling you'), findsNothing);
     final call = opened.first! as DirectCall;
     expect((call.sessionId, call.conversationId, call.incoming), ('s1', 'c1', true));
@@ -120,6 +137,7 @@ void main() {
     await tester.pump(const Duration(seconds: 16));
     await tester.pump();
     expect(live.left, ['s1']);
+    expect(ringtone.playing, isFalse);
     expect(find.text('is calling you'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
@@ -130,6 +148,7 @@ void main() {
     live.ringing = null;
     await tester.pump(const Duration(seconds: 4));
     await tester.pump();
+    expect(ringtone.playing, isFalse);
     expect(find.text('is calling you'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });

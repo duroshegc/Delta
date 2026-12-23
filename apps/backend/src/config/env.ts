@@ -60,6 +60,7 @@ const envSchema = z.object({
 
   // In-App Purchases
   APPLE_IAP_SHARED_SECRET: z.string().optional().or(z.literal("")),
+  APPLE_BUNDLE_ID: z.string().default("com.delta.mobile"),
   GOOGLE_PLAY_PACKAGE_NAME: z.string().optional().or(z.literal("")),
   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: z.string().optional().or(z.literal("")),
   IAP_SKIP_PROVIDER_VERIFY: z

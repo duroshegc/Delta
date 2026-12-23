@@ -40,10 +40,25 @@ export const adminSessionsQuerySchema = z.object({
 });
 
 export const adminUserActionSchema = z.object({
-  status: z.enum(["active", "suspended", "banned", "deleted"]).optional(),
+  status: z.enum(["active", "suspended", "banned"]).optional(),
   verificationStatus: z.enum(["none", "pending", "verified", "rejected"]).optional(),
   reason: z.string().min(3).max(500),
 });
+
+export const adminListQuerySchema = adminUsersQuerySchema.pick({ limit: true });
+
+export const adminReportActionSchema = z.object({
+  action: z.enum(["assign", "escalate", "resolve", "dismiss", "suspend_user"]),
+  reason: z.string().min(3).max(500),
+});
+
+export const updateAdminAccountSchema = z
+  .object({
+    role: adminRoleSchema.optional(),
+    status: z.enum(["active", "suspended"]).optional(),
+    reason: z.string().min(3).max(500),
+  })
+  .refine((body) => body.role || body.status, "Nothing to change");
 
 export const createAdminAccountSchema = z.object({
   email: z.string().email(),

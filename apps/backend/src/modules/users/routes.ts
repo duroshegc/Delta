@@ -2,14 +2,19 @@ import { Elysia, t } from "elysia";
 import { ObjectId } from "mongodb";
 import { getDatabase } from "../../config/database";
 import { logger } from "../../config/logger";
+import { RATE_LIMITS } from "../../config/rate-limits";
+import { userRateLimit } from "../../middleware/rate-limit";
 import { requireAuth } from "../../middleware/auth";
-import { NotFoundError, ConflictError } from "../../utils/errors";
+import { ConflictError, ExternalServiceError, NotFoundError } from "../../utils/errors";
 import {
   hashPassword,
   verifyPassword,
   validatePasswordStrength,
 } from "../../lib/password";
 import { revokeAllUserSessions } from "../../lib/auth-service";
+import { AccountService } from "../../lib/account-service";
+import { sendEmailChangeEmail } from "../../lib/email";
+import { deleteFile } from "../../lib/imagekit";
 import { DEFAULT_PREFERENCES } from "../../types/preferences";
 import { updatePreferencesSchema } from "./schemas";
 import { COLLECTIONS } from "../../types/database";
@@ -204,16 +209,6 @@ export const userRoutes = new Elysia({ prefix: "/users" })
       const { user, body } = context as any;
       const db = getDatabase();
 
-      // Check if new email is already in use
-      const existingUser = await db.collection("users").findOne({
-        email: body.newEmail.toLowerCase(),
-        _id: { $ne: new ObjectId(user.userId) },
-      });
-
-      if (existingUser) {
-        throw new ConflictError("Email already in use");
-      }
-
       // Get current user
       const userDoc = await db.collection("users").findOne({
         _id: new ObjectId(user.userId),
@@ -233,31 +228,22 @@ export const userRoutes = new Elysia({ prefix: "/users" })
         throw new ConflictError("Password is incorrect");
       }
 
-      // TODO: Generate email change verification token and send email
-      // For now, just update the email directly
-      await db.collection("users").updateOne(
-        { _id: new ObjectId(user.userId) },
-        {
-          $set: {
-            email: body.newEmail.toLowerCase(),
-            emailVerified: false, // Require re-verification
-            updatedAt: new Date(),
-          },
-        },
+      const token = await new AccountService(db).requestEmailChange(
+        new ObjectId(user.userId),
+        body.newEmail,
       );
-
-      logger.info(
-        { userId: user.userId, newEmail: body.newEmail },
-        "Email changed",
-      );
+      if (!(await sendEmailChangeEmail(body.newEmail, token))) {
+        throw new ExternalServiceError("Email", "Could not send the email. Try again later.");
+      }
+      logger.info({ userId: user.userId }, "Email change requested");
 
       return {
         success: true,
-        message:
-          "Email changed successfully. Please verify your new email address.",
+        message: "Open the link we sent to your new address to finish.",
       };
     },
     {
+      beforeHandle: userRateLimit(RATE_LIMITS.EMAIL_CHANGE),
       body: t.Object({
         newEmail: t.String({ format: "email" }),
         password: t.String({ minLength: 1 }),
@@ -266,7 +252,7 @@ export const userRoutes = new Elysia({ prefix: "/users" })
         tags: ["Users"],
         summary: "Change email",
         description:
-          "Change the authenticated user's email address. Requires password confirmation.",
+          "Sends a link to the new address. The change happens when it is opened.",
       },
     },
   )
@@ -297,22 +283,8 @@ export const userRoutes = new Elysia({ prefix: "/users" })
         throw new ConflictError("Password is incorrect");
       }
 
-      // Soft delete: mark as deleted instead of removing
-      await db.collection("users").updateOne(
-        { _id: new ObjectId(user.userId) },
-        {
-          $set: {
-            status: "deleted",
-            deletedAt: new Date(),
-            updatedAt: new Date(),
-          },
-        },
-      );
-
-      // Revoke all sessions
       await revokeAllUserSessions(user.userId);
-
-      // TODO: Clean up user data (profiles, media, etc.) in background job
+      await new AccountService(db).erase(new ObjectId(user.userId), deleteFile);
 
       logger.info({ userId: user.userId }, "User account deleted");
 
@@ -554,24 +526,9 @@ export const userRoutes = new Elysia({ prefix: "/users" })
     "/me/stats",
     async (context) => {
       const { user } = context as any;
-      const db = getDatabase();
-
-      // TODO: Implement actual statistics from various collections
-      // For now, return placeholder data
-
-      logger.debug({ userId: user.userId }, "User statistics retrieved");
-
       return {
         success: true,
-        data: {
-          profileViews: 0,
-          matches: 0,
-          likes: 0,
-          superLikes: 0,
-          conversations: 0,
-          liveMatches: 0,
-          tokensBalance: 0,
-        },
+        data: await new AccountService(getDatabase()).getStats(new ObjectId(user.userId)),
       };
     },
     {

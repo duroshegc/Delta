@@ -2,6 +2,7 @@ import { Elysia, t } from "elysia";
 import { ObjectId } from "mongodb";
 import { getDatabase } from "../../config/database";
 import { logger } from "../../config/logger";
+import { AdminService, MODERATOR_ROLES } from "../../lib/admin-service";
 import { requireAuth, requireRole } from "../../middleware/auth";
 import {
   NotFoundError,
@@ -356,8 +357,8 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
     },
   )
 
-  // Update moderation status (admin only)
-  .use(requireRole("admin", "moderator"))
+  // Update moderation status (moderators only)
+  .use(requireRole(...MODERATOR_ROLES))
   .patch(
     "/:mediaId/status",
     async (context) => {
@@ -370,25 +371,12 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
 
       const validatedData = moderationStatusSchema.parse(body);
 
-      const result = await db
-        .collection<Media>(COLLECTIONS.MEDIA)
-        .findOneAndUpdate(
-          { _id: new ObjectId(params.mediaId) },
-          {
-            $set: {
-              moderationStatus: validatedData.status,
-              moderationNotes: validatedData.notes,
-              moderatedAt: new Date(),
-              moderatedBy: new ObjectId(user.userId),
-              updatedAt: new Date(),
-            },
-          },
-          { returnDocument: "after" },
-        );
-
-      if (!result) {
-        throw new NotFoundError("Media not found");
-      }
+      const result = await new AdminService(db).moderateMedia({
+        actorId: new ObjectId(user.userId),
+        mediaId: new ObjectId(params.mediaId),
+        status: validatedData.status,
+        notes: validatedData.notes,
+      });
 
       logger.info(
         {

@@ -1,8 +1,9 @@
 import { ObjectId, type Db } from "mongodb";
 import { COLLECTIONS } from "../types/database";
-import type { AuditLog } from "../types/safety";
+import type { Media } from "../types/media";
+import type { AuditLog, ModerationCase, Report, TrustScore } from "../types/safety";
 import { hashPassword } from "./password";
-import { ConflictError } from "../utils/errors";
+import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from "../utils/errors";
 
 export type AdminRole =
   | "super_admin"
@@ -13,8 +14,437 @@ export type AdminRole =
   | "finance"
   | "analyst";
 
+export type ReportAction = "assign" | "escalate" | "resolve" | "dismiss" | "suspend_user";
+
+export const MODERATOR_ROLES: AdminRole[] = [
+  "super_admin",
+  "admin",
+  "trust_safety_manager",
+  "moderator",
+];
+
 export class AdminService {
   constructor(private db: Db) {}
+
+  /** Names to show instead of ids. */
+  private async namesOf(ids: Array<ObjectId | undefined>): Promise<Map<string, string>> {
+    const known = ids.filter((id): id is ObjectId => !!id);
+    const [users, profiles] = await Promise.all([
+      this.db.collection(COLLECTIONS.USERS).find({ _id: { $in: known } }).toArray(),
+      this.db.collection(COLLECTIONS.PROFILES).find({ userId: { $in: known } }).toArray(),
+    ]);
+    return new Map([
+      ...users.map((user) => {
+        const name = user.status === "deleted" ? "Deleted account" : user.name || user.email;
+        return [user._id.toString(), name] as const;
+      }),
+      ...profiles.map((profile) => [profile.userId.toString(), profile.displayName] as const),
+    ]);
+  }
+
+  /** Users with their profile, photos, trust score and wallet. */
+  async describeUsers(users: any[]) {
+    const ids = users.map((user) => user._id);
+    const of = (name: string) =>
+      this.db.collection(name).find({ userId: { $in: ids } }).toArray();
+    const [profiles, scores, wallets, photos, reports] = await Promise.all([
+      of(COLLECTIONS.PROFILES),
+      of(COLLECTIONS.TRUST_SCORES),
+      of(COLLECTIONS.WALLETS),
+      this.db
+        .collection<Media>(COLLECTIONS.MEDIA)
+        .find({ userId: { $in: ids }, mediaType: "profile_image" })
+        .toArray(),
+      this.db
+        .collection<Report>(COLLECTIONS.REPORTS)
+        .find({ $or: [{ reporterUserId: { $in: ids } }, { reportedUserId: { $in: ids } }] })
+        .toArray(),
+    ]);
+    const byUser = (docs: any[]) => new Map(docs.map((doc) => [doc.userId.toString(), doc]));
+    const profileOf = byUser(profiles);
+    const scoreOf = byUser(scores);
+    const walletOf = byUser(wallets);
+
+    return users.map((user) => {
+      const id = user._id.toString();
+      const profile = profileOf.get(id);
+      const score = scoreOf.get(id);
+      return {
+        id,
+        email: user.email,
+        phone: user.phone,
+        name: user.status === "deleted" ? "Deleted account" : profile?.displayName || user.name,
+        role: user.role || "user",
+        status: user.status,
+        emailVerified: user.emailVerified,
+        phoneVerified: user.phoneVerified,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+        lastLoginAt: user.lastLoginAt,
+        age: profile?.age,
+        location: [profile?.city, profile?.country].filter(Boolean).join(", "),
+        region: profile?.country,
+        verificationStatus: profile?.verificationStatus,
+        profile: profile && {
+          bio: profile.bio,
+          intent: profile.intent,
+          interests: profile.interests,
+          prompts: (profile.prompts ?? []).map((prompt: any) => ({
+            prompt: prompt.question,
+            answer: prompt.answer,
+          })),
+          media: photos.filter((photo) => photo.userId.toString() === id).map((photo) => photo.url),
+        },
+        trustScore: score?.score,
+        riskLevel: score?.riskLevel,
+        restrictions: score?.restrictions,
+        wallet: serializeBalances(walletOf.get(id)),
+        reportsFiled: reports
+          .filter((report) => report.reporterUserId.toString() === id)
+          .map((report) => report._id.toString()),
+        reportsAgainst: reports
+          .filter((report) => report.reportedUserId.toString() === id)
+          .map((report) => report._id.toString()),
+      };
+    });
+  }
+
+  /** Reports with names and, for moderators, the end of the chat they are about. */
+  async describeReports(reports: any[], withMessages: boolean) {
+    const cases = await this.db
+      .collection<ModerationCase>(COLLECTIONS.MODERATION_CASES)
+      .find({ reportId: { $in: reports.map((report) => report._id) } })
+      .toArray();
+    const caseOf = new Map(cases.map((item) => [item.reportId.toString(), item]));
+    const names = await this.namesOf([
+      ...reports.flatMap((report) => [report.reporterUserId, report.reportedUserId]),
+      ...cases.flatMap(staffOf),
+    ]);
+    const nameOf = (id?: ObjectId) => (id && names.get(id.toString())) || "";
+
+    return Promise.all(
+      reports.map(async (report: Report) => {
+        const item = caseOf.get(report._id.toString());
+        const conversationId = report.context?.conversationId;
+        const messages =
+          withMessages && conversationId
+            ? await this.db
+                .collection(COLLECTIONS.MESSAGES)
+                .find({ conversationId })
+                .sort({ createdAt: -1 })
+                .limit(20)
+                .toArray()
+            : [];
+        return {
+          id: report._id.toString(),
+          reporterUserId: report.reporterUserId.toString(),
+          reportedUserId: report.reportedUserId.toString(),
+          reporterName: nameOf(report.reporterUserId),
+          reportedName: nameOf(report.reportedUserId),
+          category: report.category,
+          severity: report.severity,
+          status: report.status,
+          description: report.description,
+          evidenceMediaIds: (report.evidenceMediaIds ?? []).map(String),
+          assignedTo: nameOf(item?.assignedTo),
+          context: {
+            liveSessionId: report.context?.liveSessionId,
+            conversationId: conversationId?.toString(),
+            messages: messages.reverse().map((message) => ({
+              author: nameOf(message.senderId),
+              body: message.text || "Sent a photo or video",
+              createdAt: message.createdAt,
+            })),
+          },
+          timeline: historyOf(item, nameOf),
+          createdAt: report.createdAt,
+          updatedAt: report.updatedAt,
+        };
+      }),
+    );
+  }
+
+  async describeSessions(sessions: any[]) {
+    const [names, reports] = await Promise.all([
+      this.namesOf(sessions.flatMap((session) => session.participants)),
+      this.db
+        .collection(COLLECTIONS.REPORTS)
+        .find({ "context.liveSessionId": { $in: sessions.map((session) => session.sessionId) } })
+        .toArray(),
+    ]);
+    const reported = new Set(reports.map((report) => report.context?.liveSessionId));
+    return sessions.map((session) => ({
+      ...session,
+      participantNames: session.participants.map((id: ObjectId) => names.get(id.toString()) || ""),
+      reported: reported.has(session.sessionId),
+    }));
+  }
+
+  async listCases(limit: number) {
+    const cases = await this.db
+      .collection<ModerationCase>(COLLECTIONS.MODERATION_CASES)
+      .find({})
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .toArray();
+    const names = await this.namesOf(cases.flatMap(staffOf));
+    const nameOf = (id?: ObjectId) => (id && names.get(id.toString())) || "";
+    return cases.map((item) => ({
+      id: item._id.toString(),
+      reportId: item.reportId.toString(),
+      targetUserId: item.targetUserId.toString(),
+      reporterUserId: item.reporterUserId.toString(),
+      category: item.category,
+      severity: item.severity,
+      status: item.status,
+      assignedTo: nameOf(item.assignedTo),
+      history: historyOf(item, nameOf),
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+    }));
+  }
+
+  /** What waits for a decision, longest waiting first, then what was decided lately. */
+  async listMedia(limit: number) {
+    const media = this.db.collection<Media>(COLLECTIONS.MEDIA);
+    const waiting = await media
+      .find({ moderationStatus: { $in: ["pending", "flagged", "under_review"] } })
+      .sort({ createdAt: 1 })
+      .limit(limit)
+      .toArray();
+    const decided = await media
+      .find({ moderationStatus: { $in: ["approved", "rejected"] } })
+      .sort({ updatedAt: -1 })
+      .limit(50)
+      .toArray();
+    const items = [...waiting, ...decided];
+    const names = await this.namesOf(items.map((item) => item.userId));
+    return items.map((item) => ({
+      id: item._id.toString(),
+      userId: item.userId.toString(),
+      userName: names.get(item.userId.toString()) || "",
+      mediaType: item.mediaType,
+      status: item.moderationStatus,
+      url: item.url,
+      thumbnail: item.thumbnailUrl || item.url,
+      note: item.moderationNotes,
+      submittedAt: item.createdAt,
+    }));
+  }
+
+  async moderateMedia(input: {
+    actorId: ObjectId;
+    mediaId: ObjectId;
+    status: Media["moderationStatus"];
+    notes?: string;
+  }): Promise<Media> {
+    const now = new Date();
+    const media = await this.db.collection<Media>(COLLECTIONS.MEDIA).findOneAndUpdate(
+      { _id: input.mediaId },
+      {
+        $set: {
+          moderationStatus: input.status,
+          moderationNotes: input.notes,
+          moderatedAt: now,
+          moderatedBy: input.actorId,
+          updatedAt: now,
+        },
+      },
+      { returnDocument: "after" },
+    );
+    if (!media) throw new NotFoundError("Media");
+    await this.createAuditLog({
+      actorId: input.actorId,
+      targetUserId: media.userId,
+      action: `media.${input.status}`,
+      resourceType: "media",
+      resourceId: input.mediaId.toString(),
+      metadata: { reason: input.notes },
+    });
+    return media as Media;
+  }
+
+  async listTrustScores(limit: number) {
+    const scores = await this.db
+      .collection<TrustScore>(COLLECTIONS.TRUST_SCORES)
+      .find({})
+      .sort({ score: 1 })
+      .limit(limit)
+      .toArray();
+    const names = await this.namesOf(scores.map((item) => item.userId));
+    return scores.map((item) => ({
+      userId: item.userId.toString(),
+      userName: names.get(item.userId.toString()) || "",
+      score: item.score,
+      riskLevel: item.riskLevel,
+      restrictions: item.restrictions,
+      factors: item.factors,
+    }));
+  }
+
+  /** The wallets that moved last, each with its latest entries. */
+  async listWallets(limit: number) {
+    const wallets = await this.db
+      .collection(COLLECTIONS.WALLETS)
+      .find({})
+      .sort({ updatedAt: -1 })
+      .limit(limit)
+      .toArray();
+    const names = await this.namesOf(wallets.map((wallet) => wallet.userId));
+    return Promise.all(
+      wallets.map(async (wallet) => {
+        const transactions = await this.db
+          .collection(COLLECTIONS.WALLET_TRANSACTIONS)
+          .find({ userId: wallet.userId })
+          .sort({ createdAt: -1 })
+          .limit(20)
+          .toArray();
+        return {
+          userId: wallet.userId.toString(),
+          userName: names.get(wallet.userId.toString()) || "",
+          ...serializeBalances(wallet),
+          transactions: transactions.map((entry) => ({
+            id: entry._id.toString(),
+            type: entry.type,
+            amount: entry.amount,
+            status: entry.status,
+            createdAt: entry.createdAt,
+          })),
+        };
+      }),
+    );
+  }
+
+  async listAuditLogs(limit: number) {
+    const logs = await this.db
+      .collection<AuditLog>(COLLECTIONS.AUDIT_LOGS)
+      .find({})
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .toArray();
+    const names = await this.namesOf(logs.flatMap((log) => [log.actorId, log.targetUserId]));
+    return logs.map((log) => ({
+      id: log._id.toString(),
+      actor: names.get(log.actorId.toString()) || log.actorId.toString(),
+      target:
+        (log.targetUserId && names.get(log.targetUserId.toString())) || log.resourceId || "",
+      action: log.action,
+      resourceType: log.resourceType,
+      reason: String(log.metadata?.reason ?? ""),
+      createdAt: log.createdAt,
+    }));
+  }
+
+  async listAdmins() {
+    return this.db
+      .collection(COLLECTIONS.USERS)
+      .find({ role: { $in: STAFF_ROLES } })
+      .sort({ createdAt: 1 })
+      .toArray();
+  }
+
+  async updateAdmin(input: {
+    actorId: ObjectId;
+    adminId: ObjectId;
+    role?: AdminRole;
+    status?: "active" | "suspended";
+    reason: string;
+  }) {
+    // Also keeps at least one super admin around.
+    if (input.actorId.equals(input.adminId)) {
+      throw new ValidationError("You cannot change your own admin account");
+    }
+    const updated = await this.db.collection(COLLECTIONS.USERS).findOneAndUpdate(
+      { _id: input.adminId, role: { $in: STAFF_ROLES } },
+      {
+        $set: {
+          ...(input.role ? { role: input.role } : {}),
+          ...(input.status ? { status: input.status } : {}),
+          updatedAt: new Date(),
+        },
+      },
+      { returnDocument: "after" },
+    );
+    if (!updated) throw new NotFoundError("Admin");
+    await this.createAuditLog({
+      actorId: input.actorId,
+      targetUserId: input.adminId,
+      action: "admin.account.update",
+      resourceType: "admin",
+      resourceId: input.adminId.toString(),
+      metadata: { role: input.role, status: input.status, reason: input.reason },
+    });
+    return updated;
+  }
+
+  async actOnReport(input: {
+    actorId: ObjectId;
+    actorRole: string;
+    reportId: ObjectId;
+    action: ReportAction;
+    reason: string;
+  }) {
+    const reports = this.db.collection<Report>(COLLECTIONS.REPORTS);
+    const report = await reports.findOne({ _id: input.reportId });
+    if (!report) throw new NotFoundError("Report");
+
+    if (input.action === "suspend_user") {
+      await this.updateUser({
+        actorId: input.actorId,
+        actorRole: input.actorRole,
+        targetUserId: report.reportedUserId,
+        status: "suspended",
+        reason: input.reason,
+      });
+    }
+
+    const now = new Date();
+    const closes = input.action !== "assign" && input.action !== "escalate";
+    const severity = input.action === "escalate" ? { severity: "critical" as const } : {};
+    await reports.updateOne(
+      { _id: report._id },
+      {
+        $set: {
+          status: input.action === "dismiss" ? "dismissed" : closes ? "resolved" : "in_review",
+          ...severity,
+          updatedAt: now,
+        },
+      },
+    );
+    const cases = this.db.collection<ModerationCase>(COLLECTIONS.MODERATION_CASES);
+    const item = await cases.findOne({ reportId: report._id });
+    if (item) {
+      await cases.updateOne(
+        { _id: item._id },
+        {
+          $set: {
+            status: input.action === "dismiss" ? "closed" : closes ? "resolved" : "assigned",
+            assignedTo: input.action === "assign" ? input.actorId : (item.assignedTo ?? input.actorId),
+            ...severity,
+            history: [
+              ...(item.history ?? []),
+              {
+                action: input.action,
+                actorId: input.actorId,
+                reason: input.reason,
+                createdAt: now,
+              },
+            ],
+            updatedAt: now,
+          },
+        },
+      );
+    }
+    await this.createAuditLog({
+      actorId: input.actorId,
+      targetUserId: report.reportedUserId,
+      action: `moderation.report.${input.action}`,
+      resourceType: "report",
+      resourceId: report._id.toString(),
+      metadata: { reason: input.reason },
+    });
+    return (await reports.findOne({ _id: report._id }))!;
+  }
 
   async listUsers(query: { q?: string; status?: string; limit: number }) {
     const filter: any = {};
@@ -38,11 +468,17 @@ export class AdminService {
 
   async updateUser(input: {
     actorId: ObjectId;
+    actorRole: string;
     targetUserId: ObjectId;
     status?: string;
     verificationStatus?: string;
     reason: string;
   }) {
+    const target = await this.db.collection(COLLECTIONS.USERS).findOne({ _id: input.targetUserId });
+    if (!target || target.status === "deleted") throw new NotFoundError("User");
+    if (STAFF_ROLES.includes(target.role) && input.actorRole !== "super_admin") {
+      throw new AuthorizationError("Only a super admin can change a staff account");
+    }
     const now = new Date();
     if (input.status) {
       await this.db.collection(COLLECTIONS.USERS).updateOne(
@@ -164,4 +600,29 @@ export class AdminService {
   }
 }
 
-// Made with Bob
+const STAFF_ROLES: AdminRole[] = [...MODERATOR_ROLES, "support", "finance", "analyst"];
+
+const staffOf = (item: ModerationCase) => [
+  item.assignedTo,
+  ...(item.history ?? []).map((entry) => entry.actorId),
+];
+
+const historyOf = (item: ModerationCase | undefined, nameOf: (id?: ObjectId) => string) =>
+  (item?.history ?? [])
+    .map((entry) => ({
+      action: entry.action,
+      actor: nameOf(entry.actorId),
+      reason: entry.reason,
+      createdAt: entry.createdAt,
+    }))
+    .reverse();
+
+const serializeBalances = (wallet: any) =>
+  wallet && {
+    balance: wallet.balance,
+    paidBalance: wallet.paidBalance,
+    bonusBalance: wallet.bonusBalance,
+    reservedBalance: wallet.reservedBalance,
+    lifetimePurchased: wallet.lifetimePurchased,
+    lifetimeSpent: wallet.lifetimeSpent,
+  };

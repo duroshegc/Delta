@@ -8,6 +8,7 @@ import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/appearance.dart';
 import 'features/live_match/incoming_call.dart';
+import 'features/wallet/store.dart';
 import 'navigation/app_router.dart';
 
 Future<void> main() async {
@@ -76,6 +77,8 @@ class _DeltaAppState extends ConsumerState<DeltaApp> with WidgetsBindingObserver
   @override
   Widget build(BuildContext context) {
     ref.listen(appearanceProvider, (_, _) => _applyPalette());
+    // Keeps it running: purchases can come in on any screen.
+    ref.listen(storeProvider, (_, _) {});
     return MaterialApp.router(
       title: 'Delta',
       debugShowCheckedModeBanner: false,

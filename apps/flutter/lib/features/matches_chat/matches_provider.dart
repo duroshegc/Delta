@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
@@ -26,13 +28,19 @@ class MatchSummary {
   final bool unread;
   final String matchedAt;
 
-  MatchSummary asRead() => MatchSummary(
+  MatchSummary asRead() => _with(lastMessage, lastMessageAt, unread: false);
+
+  MatchSummary withMessage(ChatMessage message, {required bool unread}) =>
+      _with(message.text, message.sentAt, unread: unread);
+
+  MatchSummary _with(String? message, String? at, {required bool unread}) => MatchSummary(
         matchId: matchId,
         userId: userId,
         displayName: displayName,
         photoUrl: photoUrl,
-        lastMessage: lastMessage,
-        lastMessageAt: lastMessageAt,
+        lastMessage: message,
+        lastMessageAt: at,
+        unread: unread,
         matchedAt: matchedAt,
       );
 }
@@ -83,7 +91,7 @@ class MatchesApi {
     );
   }
 
-  ChatMessage _normalizeMessage(Map<String, dynamic> m) {
+  ChatMessage parseMessage(Map<String, dynamic> m) {
     final call = m['call'] as Map<String, dynamic>?;
     final seconds = call?['durationSeconds'] as num?;
     return ChatMessage(
@@ -108,7 +116,7 @@ class MatchesApi {
       '/conversations/$conversationId/messages',
     );
     final list = (res.data?['messages'] as List?) ?? const [];
-    return list.whereType<Map<String, dynamic>>().map(_normalizeMessage).toList();
+    return list.whereType<Map<String, dynamic>>().map(parseMessage).toList();
   }
 
   Future<ChatMessage> sendMessage(String conversationId, String text) async {
@@ -116,7 +124,7 @@ class MatchesApi {
       '/conversations/$conversationId/messages',
       data: {'text': text, 'mediaIds': const <String>[]},
     );
-    return _normalizeMessage(res.data ?? const <String, dynamic>{});
+    return parseMessage(res.data ?? const <String, dynamic>{});
   }
 
   Future<void> unmatch(String conversationId) async {
@@ -184,6 +192,7 @@ class MatchesNotifier extends Notifier<MatchesState> {
     // Rebuild with empty state whenever the signed-in account changes, so one
     // account never sees another account's data.
     ref.watch(authProvider.select((auth) => auth.user?.id));
+    ref.onDispose(() => _markRead?.cancel());
     return const MatchesState();
   }
 
@@ -210,24 +219,58 @@ class MatchesNotifier extends Notifier<MatchesState> {
 
   Future<void> sendMessage(String matchId, String text) async {
     final msg = await ref.read(matchesApiProvider).sendMessage(matchId, text);
-    final next = Map<String, List<ChatMessage>>.from(state.messagesByMatch);
-    final current = List<ChatMessage>.from(next[matchId] ?? const []);
-    current.add(msg);
-    next[matchId] = current;
-    final updatedMatches = state.matches.map((m) {
-      if (m.matchId != matchId) return m;
-      return MatchSummary(
-        matchId: m.matchId,
-        userId: m.userId,
-        displayName: m.displayName,
-        photoUrl: m.photoUrl,
-        lastMessage: msg.text,
-        lastMessageAt: msg.sentAt,
-        unread: false,
-        matchedAt: m.matchedAt,
-      );
-    }).toList();
-    state = state.copyWith(messagesByMatch: next, matches: updatedMatches);
+    _add(msg, unread: false);
+  }
+
+  /// The chat on screen. What arrives there counts as read.
+  String? _open;
+  Timer? _markRead;
+
+  void openChat(String matchId) => _open = matchId;
+
+  void closeChat(String matchId) {
+    if (_open != matchId) return;
+    _open = null;
+    if (_markRead?.isActive ?? false) {
+      _markRead!.cancel();
+      loadMessages(matchId).ignore();
+    }
+  }
+
+  /// A message that was just sent to us, as the server pushed it.
+  void receive(Map<String, dynamic> json) {
+    final message = ref.read(matchesApiProvider).parseMessage(json);
+    if (state.headerFor(message.matchId) == null) {
+      load();
+      return;
+    }
+    final open = _open == message.matchId;
+    _add(message, unread: !open);
+    // Fetching is what tells the server it was read. Once for a burst of
+    // messages, because requests are limited.
+    if (open && !(_markRead?.isActive ?? false)) {
+      _markRead = Timer(const Duration(seconds: 10), () => loadMessages(message.matchId).ignore());
+    }
+  }
+
+  void _add(ChatMessage message, {required bool unread}) {
+    final id = message.matchId;
+    final known = state.messagesByMatch[id];
+    final header = state.headerFor(id);
+    state = state.copyWith(
+      messagesByMatch: {
+        ...state.messagesByMatch,
+        // Not loaded yet: adding only this one would look like the whole chat.
+        if (known != null) id: [...known.where((m) => m.id != message.id), message],
+      },
+      // The latest chat comes first.
+      matches: header == null
+          ? state.matches
+          : [
+              header.withMessage(message, unread: unread),
+              ...state.matches.where((m) => m.matchId != id),
+            ],
+    );
   }
 
   Future<void> unmatch(String matchId) async {

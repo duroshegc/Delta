@@ -23,27 +23,12 @@ export default function LoginPage() {
   const [status, setStatus] = useState("");
   const [isSigningIn, setIsSigningIn] = useState(false);
 
-  function createSession(nextToken: string, reason: string, nextRole: string, expiresAtValue?: string) {
-    const backendExpiresAt = expiresAtValue ? new Date(expiresAtValue).getTime() : 0;
-    const expiresAt = Date.now() + sessionDurationSeconds * 1000;
-    const sessionExpiresAt = Number.isFinite(backendExpiresAt) && backendExpiresAt > Date.now() ? backendExpiresAt : expiresAt;
-    const loginAudit = {
-      id: `audit_login_${Date.now()}`,
-      actor: roleLabel(nextRole),
-      target: "Delta admin",
-      action: "admin.login",
-      resourceType: "auth",
-      reason,
-      ip: "local-session",
-      device: window.navigator.userAgent,
-      createdAt: new Date().toISOString(),
-    };
-
+  function createSession(nextToken: string, nextRole: string) {
+    // The access token is shorter-lived, but is renewed along the way.
+    const sessionExpiresAt = Date.now() + sessionDurationSeconds * 1000;
     window.localStorage.setItem("delta_admin_token", nextToken);
     window.localStorage.setItem("delta_admin_role", nextRole);
-    window.localStorage.setItem("delta_admin_mfa", "verified");
     window.localStorage.setItem("delta_admin_session_expires_at", String(sessionExpiresAt));
-    window.localStorage.setItem("delta_admin_login_audit", JSON.stringify(loginAudit));
     document.cookie = `delta_admin_session=1; path=/; max-age=${sessionDurationSeconds}; SameSite=Lax`;
     document.cookie = `delta_admin_role=${nextRole}; path=/; max-age=${sessionDurationSeconds}; SameSite=Lax`;
     window.location.href = "/";
@@ -55,7 +40,7 @@ export default function LoginPage() {
     try {
       const result = await adminApi.signIn({ email: email.trim(), password });
       window.localStorage.setItem("delta_admin_refresh_token", result.refreshToken);
-      createSession(result.accessToken, "Backend admin sign in", normalizeRole(result.user.role), result.expiresAt);
+      createSession(result.accessToken, normalizeRole(result.user.role));
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Unable to sign in");
     } finally {
@@ -64,7 +49,7 @@ export default function LoginPage() {
   }
 
   function saveToken() {
-    createSession(token.trim(), "Manual admin token session", roleFromToken(token.trim()));
+    createSession(token.trim(), roleFromToken(token.trim()));
   }
 
   const canSignIn = email.trim().length > 3 && password.length > 0 && !isSigningIn;
@@ -129,10 +114,6 @@ export default function LoginPage() {
 
 function normalizeRole(role?: string) {
   return adminRoles.some(([value]) => value === role) ? role! : "analyst";
-}
-
-function roleLabel(role: string) {
-  return adminRoles.find(([value]) => value === role)?.[1] || "Admin";
 }
 
 function roleFromToken(token: string) {

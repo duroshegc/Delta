@@ -98,6 +98,18 @@ export class InMemoryCollection<T extends Document = Document> {
     return { matchedCount: count };
   }
 
+  async deleteOne(query: Document): Promise<{ deletedCount: number }> {
+    const index = this.docs.findIndex((doc) => matches(doc, query));
+    if (index >= 0) this.docs.splice(index, 1);
+    return { deletedCount: index >= 0 ? 1 : 0 };
+  }
+
+  async deleteMany(query: Document): Promise<{ deletedCount: number }> {
+    const before = this.docs.length;
+    this.docs = this.docs.filter((doc) => !matches(doc, query));
+    return { deletedCount: before - this.docs.length };
+  }
+
   async countDocuments(query: Document = {}): Promise<number> {
     return this.docs.filter((doc) => matches(doc, query)).length;
   }

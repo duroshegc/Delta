@@ -118,7 +118,7 @@ export async function sendVerificationEmail(
       </div>
       
       <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
-        <p style="font-size: 16px;">Hi ${userName || "there"},</p>
+        <p style="font-size: 16px;">Hi ${escapeHtml(userName || "there")},</p>
         
         <p style="font-size: 16px;">
           Thank you for signing up! Please verify your email address to complete your registration and start connecting with others.
@@ -210,7 +210,7 @@ export async function sendPasswordResetEmail(
       </div>
       
       <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
-        <p style="font-size: 16px;">Hi ${userName || "there"},</p>
+        <p style="font-size: 16px;">Hi ${escapeHtml(userName || "there")},</p>
         
         <p style="font-size: 16px;">
           We received a request to reset your password. Click the button below to create a new password:
@@ -368,4 +368,29 @@ export async function sendWelcomeEmail(
   });
 }
 
-// Made with Bob
+/** Asks someone to prove that their new address is theirs. */
+export function sendEmailChangeEmail(email: string, token: string): Promise<boolean> {
+  const url = `${env.BETTER_AUTH_URL}/auth/verify-email?token=${token}`;
+  return sendEmail({
+    to: email,
+    subject: "Confirm your new email - Delta",
+    text: `Open this link to use this address for your Delta account:\n\n${url}\n\nIt works for 24 hours. If this was not you, ignore this email and nothing changes.`,
+    html: `<p>Open this link to use this address for your Delta account:</p><p><a href="${url}">Confirm this address</a></p><p>It works for 24 hours. If this was not you, ignore this email and nothing changes.</p>`,
+  });
+}
+
+/** Tells the old address, in case someone else made the change. */
+export function sendEmailChangedEmail(oldEmail: string): Promise<boolean> {
+  const text =
+    "The email address of your Delta account was changed, so this one no longer works. If this was not you, contact support right away.";
+  return sendEmail({
+    to: oldEmail,
+    subject: "Your email address was changed - Delta",
+    text,
+    html: `<p>${text}</p>`,
+  });
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}

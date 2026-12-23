@@ -4,17 +4,20 @@
  */
 
 import type { ObjectId } from "mongodb";
+import type { MessageListItem } from "../types/chat";
 import type { LiveMatchTicket, LiveSession } from "../types/live-match";
 
 export type LiveMatchEventType =
   | "connected"
   | "ticket_update"
-  | "session_update";
+  | "session_update"
+  | "message";
 
 export interface LiveMatchEvent {
   type: LiveMatchEventType;
   ticket?: ReturnType<typeof serializeTicket>;
   session?: ReturnType<typeof serializeSession>;
+  message?: MessageListItem;
   timestamp: string;
 }
 
@@ -86,6 +89,14 @@ export const liveMatchEvents = {
       this.publish(this.topicForUser(participant), event);
     }
     this.publish(this.topicForSession(session.sessionId), event);
+  },
+
+  /** So a message shows up without the other person having to ask for it. */
+  publishMessage(message: MessageListItem): void {
+    const event = { type: "message" as const, message, timestamp: new Date().toISOString() };
+    for (const recipient of message.recipientIds) {
+      this.publish(this.topicForUser(recipient), event);
+    }
   },
 
   reset(): void {

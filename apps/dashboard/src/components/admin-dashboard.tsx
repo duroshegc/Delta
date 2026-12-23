@@ -23,10 +23,8 @@ import {
   Image,
   LayoutDashboard,
   ListChecks,
-  Lock,
   LogOut,
   MapPin,
-  MessageCircle,
   MonitorCog,
   Radio,
   Search,
@@ -42,7 +40,7 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ElementType, ReactElement, ReactNode } from "react";
 import {
   Bar,
@@ -55,7 +53,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { API_URL, adminApi } from "@/lib/api";
+import { API_URL, USE_MOCKS, adminApi } from "@/lib/api";
 import type {
   AdminAccount,
   AdminDataset,
@@ -63,6 +61,7 @@ import type {
   AdminRole,
   AdminUser,
   AuditLog,
+  HistoryEntry,
   LiveSession,
   MediaReviewItem,
   ModerationCase,
@@ -155,42 +154,36 @@ export function AdminDashboard() {
     setSessionExpiresAt(readSessionExpiry());
   }, []);
 
-  useEffect(() => {
-    let mounted = true;
-
-    async function loadDashboard() {
-      setLoading(true);
-      try {
-        const nextData = await adminApi.dashboard();
-        if (!mounted) return;
-        const loginAudit = readPendingLoginAudit();
-        setData(nextData);
-        if (loginAudit) {
-          setData((current) => (current ? { ...current, auditLogs: [loginAudit, ...current.auditLogs] } : current));
-        }
-        setSelectedUserId((current) => current || nextData.users[0]?.id || "");
-        setSelectedReportId((current) => current || nextData.reports[0]?.id || "");
-        setSelectedSessionId((current) => current || nextData.sessions[0]?.sessionId || "");
-        setSelectedMediaId((current) => current || nextData.media[0]?.id || "");
-        setSelectedWalletId((current) => current || nextData.wallets[0]?.userId || "");
-        setSelectedTrustId((current) => current || nextData.trustScores[0]?.userId || "");
-        setLastUpdated(new Date());
-        setLoadError("");
-      } catch (error) {
-        if (!mounted) return;
-        setLoadError(error instanceof Error ? error.message : "Unable to load dashboard data");
-      } finally {
-        if (mounted) setLoading(false);
-      }
+  const latestLoad = useRef(0);
+  const loadDashboard = useCallback(async () => {
+    const thisLoad = ++latestLoad.current;
+    setLoading(true);
+    try {
+      const nextData = await adminApi.dashboard();
+      // A slow, older answer must not undo what a newer one shows.
+      if (thisLoad !== latestLoad.current) return;
+      setData(nextData);
+      setSelectedUserId((current) => current || nextData.users[0]?.id || "");
+      setSelectedReportId((current) => current || nextData.reports[0]?.id || "");
+      setSelectedSessionId((current) => current || nextData.sessions[0]?.sessionId || "");
+      setSelectedMediaId((current) => current || nextData.media[0]?.id || "");
+      setSelectedWalletId((current) => current || nextData.wallets[0]?.userId || "");
+      setSelectedTrustId((current) => current || nextData.trustScores[0]?.userId || "");
+      setLastUpdated(new Date());
+      setLoadError("");
+    } catch (error) {
+      if (thisLoad !== latestLoad.current) return;
+      setLoadError(error instanceof Error ? error.message : "Unable to load dashboard data");
+    } finally {
+      if (thisLoad === latestLoad.current) setLoading(false);
     }
-
-    loadDashboard();
-    const interval = window.setInterval(loadDashboard, 30000);
-    return () => {
-      mounted = false;
-      window.clearInterval(interval);
-    };
   }, []);
+
+  useEffect(() => {
+    loadDashboard();
+    const interval = window.setInterval(loadDashboard, 60000);
+    return () => window.clearInterval(interval);
+  }, [loadDashboard]);
 
   useEffect(() => {
     if (!toast) return;
@@ -217,335 +210,102 @@ export function AdminDashboard() {
     return () => window.clearInterval(interval);
   }, []);
 
-  const visibleNav = navItems.filter((item) => canAccess(item.roles, role));
+  const visibleNav = navItems.filter((item) => canAccess(item.roles, role) && (item.key !== "settings" || USE_MOCKS));
 
-  function mutateData(updater: (current: AdminDataset) => AdminDataset) {
-    setData((current) => (current ? updater(current) : current));
+  /** Does something through the API, then shows what is true afterwards. */
+  async function act(done: string, call: () => Promise<unknown>) {
+    if (USE_MOCKS) {
+      setToast("This is sample data, so nothing was changed");
+      return;
+    }
+    try {
+      await call();
+      setToast(done);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "That did not work. Try again");
+    }
+    await loadDashboard();
   }
 
-  function writeAudit(action: string, target: string, resourceType: string, reason: string) {
-    const log: AuditLog = {
-      id: `audit_${Date.now()}`,
-      actor: roleLabels[role],
-      target,
-      action,
-      resourceType,
-      reason,
-      ip: "local-session",
-      device: "Delta admin",
-      createdAt: new Date().toISOString(),
-    };
-    mutateData((current) => ({ ...current, auditLogs: [log, ...current.auditLogs] }));
-    setToast(`${humanize(action)} recorded`);
+  function askReason(action: string) {
+    const reason = window.prompt(`Reason for ${humanize(action)}`)?.trim();
+    if (!reason) return null;
+    if (reason.length < 3) {
+      setToast("Give a reason of at least 3 characters");
+      return null;
+    }
+    return reason;
   }
 
   async function handleUserAction(userId: string, action: string) {
-    if (!canTakeUserAction(role)) {
-      setToast("This role can review users but cannot change accounts");
-      return;
-    }
-
     const user = data?.users.find((item) => item.id === userId);
-    if (!user) return;
-    const reason = window.prompt(`Reason for ${humanize(action)}`);
+    const status = ({ suspend: "suspended", ban: "banned", lift_suspension: "active" } as const)[action];
+    if (!user || !status) return;
+    const reason = askReason(action);
     if (!reason) return;
-    if (["ban", "delete", "suspend"].includes(action) && !window.confirm(`Confirm ${humanize(action)} for ${user.name}`)) return;
-
-    const statusPatch: Partial<AdminUser> = {};
-    const restrictionPatch: Partial<AdminUser["restrictions"]> = {};
-    let trustDelta = 0;
-
-    if (action === "suspend") statusPatch.status = "suspended";
-    if (action === "ban") statusPatch.status = "banned";
-    if (action === "lift_suspension") statusPatch.status = "active";
-    if (action === "shadow_restrict") restrictionPatch.shadowRestricted = true;
-    if (action === "disable_live") restrictionPatch.canLiveMatch = false;
-    if (action === "disable_messages") restrictionPatch.canMessage = false;
-    if (action === "require_verification") restrictionPatch.requiresVerification = true;
-    if (action === "adjust_trust") trustDelta = Number(window.prompt("Trust score adjustment", "-5") || "0");
-
-    mutateData((current) => ({
-      ...current,
-      users: current.users.map((item) =>
-        item.id === userId
-          ? {
-              ...item,
-              ...statusPatch,
-              trustScore: clamp(item.trustScore + trustDelta, 0, 100),
-              restrictions: { ...item.restrictions, ...restrictionPatch },
-              notes: [{ id: `note_${Date.now()}`, author: roleLabels[role], body: reason, createdAt: new Date().toISOString() }, ...item.notes],
-              updatedAt: new Date().toISOString(),
-            }
-          : item,
-      ),
-      trustScores: current.trustScores.map((item) =>
-        item.userId === userId
-          ? {
-              ...item,
-              score: clamp(item.score + trustDelta, 0, 100),
-              restrictions: { ...item.restrictions, ...restrictionPatch },
-              history: [{ label: humanize(action), delta: trustDelta, createdAt: new Date().toISOString() }, ...item.history],
-            }
-          : item,
-      ),
-    }));
-
-    if (statusPatch.status) {
-      adminApi.updateUser(userId, { status: statusPatch.status, reason }).catch(() => undefined);
-    }
-    writeAudit(`admin.user.${action}`, user.name, "user", reason);
+    if (status !== "active" && !window.confirm(`Confirm ${humanize(action)} for ${user.name}`)) return;
+    await act(`${user.name} is now ${status}`, () => adminApi.updateUser(userId, { status, reason }));
   }
 
-  function addUserNote(userId: string) {
-    const user = data?.users.find((item) => item.id === userId);
-    const body = window.prompt("Internal note");
-    if (!user || !body) return;
-    mutateData((current) => ({
-      ...current,
-      users: current.users.map((item) =>
-        item.id === userId
-          ? { ...item, notes: [{ id: `note_${Date.now()}`, author: roleLabels[role], body, createdAt: new Date().toISOString() }, ...item.notes] }
-          : item,
-      ),
-    }));
-    writeAudit("admin.user.note", user.name, "user", body);
+  async function handleReportAction(reportId: string, action: string) {
+    const reason = askReason(action);
+    if (!reason) return;
+    await act(`${humanize(action)} saved`, () => adminApi.actOnReport(reportId, { action, reason }));
   }
 
-  function handleReportAction(reportId: string, action: string) {
-    if (!canModerate(role)) {
-      setToast("This role can view reports only");
-      return;
-    }
-
-    const report = data?.reports.find((item) => item.id === reportId);
-    if (!report) return;
-    const reason = window.prompt(`Reason for ${humanize(action)}`);
+  async function handleBulkReports(action: "assign" | "dismiss") {
+    const reason = selectedReportIds.length && askReason(`bulk_${action}`);
     if (!reason) return;
-    const assignee = action === "assign" ? window.prompt("Assign to", roleLabels[role]) || roleLabels[role] : report.assignedTo;
-
-    mutateData((current) => ({
-      ...current,
-      reports: current.reports.map((item) =>
-        item.id === reportId
-          ? {
-              ...item,
-              assignedTo: assignee,
-              status: action === "dismiss" ? "dismissed" : action === "resolve" ? "resolved" : "in_review",
-              severity: action === "escalate" ? "critical" : item.severity,
-              notes: [{ id: `rn_${Date.now()}`, author: roleLabels[role], body: reason, createdAt: new Date().toISOString() }, ...item.notes],
-              timeline: [{ label: humanize(action), actor: roleLabels[role], createdAt: new Date().toISOString() }, ...item.timeline],
-              updatedAt: new Date().toISOString(),
-            }
-          : item,
-      ),
-      cases: current.cases.map((item) =>
-        item.reportId === reportId
-          ? {
-              ...item,
-              assignedTo: assignee,
-              status: action === "resolve" ? "resolved" : action === "escalate" ? "under_review" : item.status === "new" ? "assigned" : item.status,
-              severity: action === "escalate" ? "critical" : item.severity,
-              history: [{ label: humanize(action), actor: roleLabels[role], createdAt: new Date().toISOString() }, ...item.history],
-              updatedAt: new Date().toISOString(),
-            }
-          : item,
-      ),
-    }));
-    writeAudit(`moderation.report.${action}`, report.reportedName, "report", reason);
-  }
-
-  function handleBulkReports(action: "assign" | "dismiss") {
-    if (!selectedReportIds.length) return;
-    const reason = window.prompt(`Reason for bulk ${action}`);
-    if (!reason) return;
-    mutateData((current) => ({
-      ...current,
-      reports: current.reports.map((report) =>
-        selectedReportIds.includes(report.id)
-          ? {
-              ...report,
-              assignedTo: action === "assign" ? roleLabels[role] : report.assignedTo,
-              status: action === "dismiss" ? "dismissed" : "in_review",
-              updatedAt: new Date().toISOString(),
-            }
-          : report,
-      ),
-    }));
-    writeAudit(`moderation.report.bulk_${action}`, `${selectedReportIds.length} reports`, "report", reason);
+    await act(`${selectedReportIds.length} reports updated`, async () => {
+      for (const id of selectedReportIds) await adminApi.actOnReport(id, { action, reason });
+    });
     setSelectedReportIds([]);
   }
 
-  function handleCaseAction(caseId: string, action: string) {
-    if (!canModerate(role)) {
-      setToast("This role can view cases only");
-      return;
-    }
-
-    const item = data?.cases.find((entry) => entry.id === caseId);
-    if (!item) return;
-    const reason = window.prompt(`Reason for ${humanize(action)}`);
-    if (!reason) return;
-    mutateData((current) => ({
-      ...current,
-      cases: current.cases.map((entry) =>
-        entry.id === caseId
-          ? {
-              ...entry,
-              status: action === "resolve" ? "resolved" : action === "appeal" ? "appeal" : "under_review",
-              appealStatus: action === "appeal" ? "requested" : entry.appealStatus,
-              assignedTo: action === "assign" ? roleLabels[role] : entry.assignedTo,
-              history: [{ label: humanize(action), actor: roleLabels[role], createdAt: new Date().toISOString() }, ...entry.history],
-              notes: [{ id: `cn_${Date.now()}`, author: roleLabels[role], body: reason, createdAt: new Date().toISOString() }, ...entry.notes],
-              updatedAt: new Date().toISOString(),
-            }
-          : entry,
-      ),
-    }));
-    writeAudit(`moderation.case.${action}`, item.id, "moderation_case", reason);
-  }
-
-  function handleSessionAction(sessionId: string, action: string) {
-    if (!canReviewSessions(role)) {
-      setToast("This role can view live sessions only");
-      return;
-    }
-
-    const session = data?.sessions.find((item) => item.sessionId === sessionId);
-    if (!session) return;
-    const reason = window.prompt(`Reason for ${humanize(action)}`);
-    if (!reason) return;
-    mutateData((current) => ({
-      ...current,
-      sessions: current.sessions.map((item) =>
-        item.sessionId === sessionId
-          ? {
-              ...item,
-              billingStatus: action === "refund" ? "refunded" : item.billingStatus,
-              reported: action === "flag" ? true : item.reported,
-              notes: [{ id: `sn_${Date.now()}`, author: roleLabels[role], body: reason, createdAt: new Date().toISOString() }, ...item.notes],
-              events: [{ type: humanize(action), actor: roleLabels[role], detail: reason, createdAt: new Date().toISOString() }, ...item.events],
-            }
-          : item,
-      ),
-    }));
-    writeAudit(`live_session.${action}`, sessionId, "live_session", reason);
-  }
-
-  function handleMediaAction(mediaId: string, action: MediaReviewItem["status"] | "request_reupload") {
-    if (!canModerate(role)) {
-      setToast("This role can view media only");
-      return;
-    }
-
-    const item = data?.media.find((entry) => entry.id === mediaId);
-    if (!item) return;
-    const reason = action === "approved" ? "Approved after review" : window.prompt(`Reason for ${humanize(action)}`);
-    if (!reason) return;
-    mutateData((current) => ({
-      ...current,
-      media: current.media.map((entry) =>
-        entry.id === mediaId
-          ? {
-              ...entry,
-              status: action === "request_reupload" ? "rejected" : action,
-              notes: [{ id: `mn_${Date.now()}`, author: roleLabels[role], body: reason, createdAt: new Date().toISOString() }, ...entry.notes],
-            }
-          : entry,
-      ),
-    }));
-    writeAudit(`media.${action}`, item.userName, "media", reason);
-  }
-
-  function handleBulkMedia(action: "approved" | "rejected") {
-    if (!canModerate(role)) {
-      setToast("This role can view media only");
-      return;
-    }
-
-    if (!selectedMediaIds.length) return;
-    const reason = action === "approved" ? "Bulk approval" : window.prompt("Bulk rejection reason");
-    if (!reason) return;
-    mutateData((current) => ({
-      ...current,
-      media: current.media.map((item) =>
-        selectedMediaIds.includes(item.id)
-          ? {
-              ...item,
-              status: action,
-              notes: [{ id: `mn_${Date.now()}`, author: roleLabels[role], body: reason, createdAt: new Date().toISOString() }, ...item.notes],
-            }
-          : item,
-      ),
-    }));
-    writeAudit(`media.bulk_${action}`, `${selectedMediaIds.length} items`, "media", reason);
+  async function handleMediaAction(ids: string[], status: MediaReviewItem["status"]) {
+    if (!ids.length) return;
+    const notes = status === "approved" ? undefined : askReason(status);
+    if (notes === null) return;
+    await act(ids.length === 1 ? `Media ${humanize(status)}` : `${ids.length} items ${humanize(status)}`, async () => {
+      for (const id of ids) await adminApi.reviewMedia(id, { status, notes });
+    });
     setSelectedMediaIds([]);
+    // On to the next one that waits
+    setSelectedMediaId((data?.media.find((item) => item.status === "pending" && !ids.includes(item.id)) ?? { id: ids[0] }).id);
   }
 
-  function handleWalletAction(userId: string, action: string) {
-    if (!canUseWallet(role)) {
-      setToast("This role cannot change wallet records");
+  async function handleWalletAction(userId: string) {
+    const amount = Number(window.prompt("How many delts to add? Use a minus to take some away", "10") || "0");
+    if (!amount) return;
+    if (!Number.isInteger(amount)) {
+      setToast("Use a whole number of delts");
       return;
     }
-
-    const wallet = data?.wallets.find((item) => item.userId === userId);
-    if (!wallet) return;
-    const reason = window.prompt(`Reason for ${humanize(action)}`);
+    const reason = askReason("adjust");
     if (!reason) return;
-    const amount = Number(window.prompt("delt amount", action === "refund" ? "48" : "10") || "0");
-    mutateData((current) => ({
-      ...current,
-      wallets: current.wallets.map((item) =>
-        item.userId === userId
-          ? {
-              ...item,
-              balance: action === "refund" || action === "adjust" ? item.balance + amount : item.balance,
-              paidBalance: action === "refund" ? item.paidBalance + amount : item.paidBalance,
-              transactions: [
-                {
-                  id: `txn_${Date.now()}`,
-                  userId,
-                  type: action === "refund" ? "refund" : "admin_adjustment",
-                  amount,
-                  status: "pending",
-                  feature: "Admin review",
-                  createdAt: new Date().toISOString(),
-                },
-                ...item.transactions,
-              ],
-            }
-          : item,
-      ),
-    }));
-    writeAudit(`wallet.${action}`, wallet.userName, "wallet", reason);
+    await act("Wallet adjusted", () => adminApi.adjustWallet(userId, { amount, reason }));
   }
 
-  function handleAdminAction(adminId: string, action: string) {
+  async function handleAdminAction(adminId: string, action: string) {
     const account = data?.adminAccounts.find((item) => item.id === adminId);
     if (!account) return;
-    const reason = window.prompt(`Reason for ${humanize(action)}`);
+    let nextRole: AdminRole | undefined;
+    if (action === "assign_role") {
+      nextRole = (window.prompt(`Role: ${Object.keys(roleLabels).join(", ")}`, account.role) || "") as AdminRole;
+      if (!nextRole) return;
+      if (!roleLabels[nextRole]) {
+        setToast("Unknown admin role");
+        return;
+      }
+    }
+    const reason = askReason(action);
     if (!reason) return;
-    mutateData((current) => ({
-      ...current,
-      adminAccounts: current.adminAccounts.map((item) =>
-        item.id === adminId
-          ? {
-              ...item,
-              status: action === "revoke" ? "revoked" : item.status,
-              mfaEnabled: action === "enforce_mfa" ? true : item.mfaEnabled,
-              role: action === "assign_role" ? ((window.prompt("Role", item.role) || item.role) as AdminRole) : item.role,
-            }
-          : item,
-      ),
-    }));
-    writeAudit(`admin.account.${action}`, account.email, "admin", reason);
+    await act(`${account.name} updated`, () =>
+      adminApi.updateAdmin(adminId, nextRole ? { role: nextRole, reason } : { status: "suspended", reason }),
+    );
   }
 
   async function createAdminAccount() {
-    if (role !== "super_admin") {
-      setToast("Only a super admin can create admin accounts");
-      return;
-    }
-
     const email = window.prompt("Admin email");
     if (!email) return;
     const name = window.prompt("Admin name", email.split("@")[0]) || email;
@@ -558,33 +318,12 @@ export function AdminDashboard() {
     if (!password) return;
     const reason = window.prompt("Reason for creating this admin", "Admin onboarding");
     if (!reason) return;
-
-    try {
-      const created = await adminApi.createAdmin({ email, name, role: nextRole, password, reason });
-      mutateData((current) => ({
-        ...current,
-        adminAccounts: [created, ...current.adminAccounts],
-      }));
-      writeAudit("admin.account.create", email, "admin", reason);
-    } catch (error) {
-      setToast(error instanceof Error ? error.message : "Unable to create admin");
-    }
-  }
-
-  function updateFeatureFlag(key: string, enabled: boolean) {
-    mutateData((current) => ({
-      ...current,
-      settings: {
-        ...current.settings,
-        featureFlags: current.settings.featureFlags.map((flag) => (flag.key === key ? { ...flag, enabled } : flag)),
-      },
-    }));
-    writeAudit("settings.feature_flag.update", key, "settings", enabled ? "Enabled" : "Disabled");
+    await act(`${email} can now sign in`, () => adminApi.createAdmin({ email, name, role: nextRole, password, reason }));
   }
 
   function exportAuditLogs(logs: AuditLog[]) {
-    const csv = ["createdAt,actor,target,action,resourceType,reason,ip,device"]
-      .concat(logs.map((log) => [log.createdAt, log.actor, log.target, log.action, log.resourceType, log.reason, log.ip, log.device].map(csvCell).join(",")))
+    const csv = ["createdAt,actor,target,action,resourceType,reason"]
+      .concat(logs.map((log) => [log.createdAt, log.actor, log.target, log.action, log.resourceType, log.reason].map(csvCell).join(",")))
       .join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -593,13 +332,11 @@ export function AdminDashboard() {
     link.download = "delta-audit-logs.csv";
     link.click();
     URL.revokeObjectURL(url);
-    writeAudit("audit.export", "Audit logs", "audit", "CSV export");
   }
 
   function clearSession() {
     window.localStorage.removeItem("delta_admin_token");
     window.localStorage.removeItem("delta_admin_role");
-    window.localStorage.removeItem("delta_admin_mfa");
     window.localStorage.removeItem("delta_admin_session_expires_at");
     document.cookie = "delta_admin_session=; path=/; max-age=0; SameSite=Lax";
     document.cookie = "delta_admin_role=; path=/; max-age=0; SameSite=Lax";
@@ -689,8 +426,7 @@ export function AdminDashboard() {
         <div className="sidebar-card">
           <div className="live-dot" />
           <div>
-            <strong>{data.analytics.liveMatchFunnel.activeSessions} active calls</strong>
-            <small>{data.monitoring.workers.filter((worker) => worker.status !== "healthy").length} worker alerts</small>
+            <strong>{data.sessions.filter((session) => session.status === "active").length} active calls</strong>
           </div>
         </div>
       </aside>
@@ -703,15 +439,6 @@ export function AdminDashboard() {
             <div className="breadcrumb"><span>Admin</span><span>{titleFor(resolvedActiveView)}</span></div>
           </div>
           <div className="topbar-actions">
-            <label className="role-switcher">
-              <span>Role</span>
-              <select value={role} onChange={(event) => setRole(event.target.value as AdminRole)}>
-                {Object.entries(roleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
-            <button className="icon-button" type="button" aria-label="Notifications" title="Notifications">
-              <Bell size={18} />
-            </button>
             <button className="icon-button" type="button" aria-label="Log out" title="Log out" onClick={clearSession}>
               <LogOut size={18} />
             </button>
@@ -748,7 +475,6 @@ export function AdminDashboard() {
             onPageChange={setUserPage}
             onSelect={setSelectedUserId}
             onAction={handleUserAction}
-            onNote={addUserNote}
           />
         )}
         {resolvedActiveView === "reports" && (
@@ -773,7 +499,8 @@ export function AdminDashboard() {
             status={caseStatus}
             role={role}
             onStatusChange={setCaseStatus}
-            onAction={handleCaseAction}
+            onSelect={setSelectedReportId}
+            onAction={handleReportAction}
           />
         )}
         {resolvedActiveView === "sessions" && (
@@ -783,10 +510,8 @@ export function AdminDashboard() {
             filters={sessionFilters}
             regions={sessionRegions}
             interests={sessionInterests}
-            role={role}
             onFilterChange={(key, value) => setSessionFilters((current) => ({ ...current, [key]: value } as typeof current))}
             onSelect={setSelectedSessionId}
-            onAction={handleSessionAction}
           />
         )}
         {resolvedActiveView === "media" && (
@@ -799,7 +524,6 @@ export function AdminDashboard() {
             onFilterChange={(key, value) => setMediaFilters((current) => ({ ...current, [key]: value }))}
             onSelect={setSelectedMediaId}
             onToggle={(id) => setSelectedMediaIds((current) => toggleValue(current, id))}
-            onBulk={handleBulkMedia}
             onAction={handleMediaAction}
           />
         )}
@@ -807,7 +531,7 @@ export function AdminDashboard() {
           <TrustView
             data={data}
             selectedScore={selectedTrustScore}
-            selectedUser={(selectedTrustScore ? data.users.find((user) => user.id === selectedTrustScore.userId) : null) || selectedUser}
+            selectedUser={data.users.find((user) => user.id === selectedTrustScore?.userId) || null}
             onSelect={setSelectedTrustId}
             onUserAction={handleUserAction}
           />
@@ -843,7 +567,7 @@ export function AdminDashboard() {
           <AdminsView accounts={data.adminAccounts} role={role} onAction={handleAdminAction} onCreate={createAdminAccount} />
         )}
         {resolvedActiveView === "settings" && (
-          <SettingsView data={data} onFeatureFlagChange={updateFeatureFlag} />
+          <SettingsView data={data} />
         )}
       </section>
     </main>
@@ -914,7 +638,6 @@ function UsersView({
   onPageChange,
   onSelect,
   onAction,
-  onNote,
 }: {
   users: AdminUser[];
   allUsers: AdminUser[];
@@ -928,7 +651,6 @@ function UsersView({
   onPageChange: (page: number) => void;
   onSelect: (id: string) => void;
   onAction: (id: string, action: string) => void;
-  onNote: (id: string) => void;
 }) {
   return (
     <div className="view-stack">
@@ -938,21 +660,21 @@ function UsersView({
         <Select value={filters.verification} onChange={(value) => onFilterChange("verification", value)} options={["all", "none", "pending", "verified", "rejected"]} />
         <Select value={filters.region} onChange={(value) => onFilterChange("region", value)} options={["all", ...regions]} />
         <Select value={filters.minTrust} onChange={(value) => onFilterChange("minTrust", value)} options={["0", "40", "55", "75", "90"]} label="Trust" />
-        <Select value={filters.sort} onChange={(value) => onFilterChange("sort", value)} options={["createdAt", "trustScore", "lastLoginAt"]} label="Sort" />
+        <Select value={filters.sort} onChange={(value) => onFilterChange("sort", value)} options={["createdAt", "trustScore"]} label="Sort" />
       </FilterBar>
 
       <section className="split-grid">
         <div className="panel table-panel">
           <PanelHeader title="User search" subtitle={`${allUsers.length} matching users`} icon={Users} />
           <DataTable
-            headers={["User", "Status", "Verification", "Trust", "Region", "Last login"]}
+            headers={["User", "Status", "Verification", "Trust", "Region", "Joined"]}
             rows={users.map((user) => [
               <button key="user" className="link-cell" type="button" onClick={() => onSelect(user.id)}><UserCell user={user} /></button>,
               <Badge key="status" label={user.status} tone={user.status === "active" ? "success" : "danger"} />,
               <Badge key="verification" label={user.verificationStatus} tone={user.verificationStatus === "verified" ? "success" : user.verificationStatus === "pending" ? "warning" : "neutral"} />,
               <TrustMeter key="trust" value={user.trustScore} />,
               <span key="region">{user.region}</span>,
-              <span key="login">{formatDate(user.lastLoginAt)}</span>,
+              <span key="joined">{formatDate(user.createdAt)}</span>,
             ])}
           />
           <Pagination page={page} totalPages={totalPages} onPageChange={onPageChange} />
@@ -963,12 +685,11 @@ function UsersView({
           <div className="detail-hero">
             <div className="avatar large">{initials(selectedUser.name)}</div>
             <div>
-              <h2>{selectedUser.name}, {selectedUser.age}</h2>
+              <h2>{selectedUser.name}{selectedUser.age ? `, ${selectedUser.age}` : ""}</h2>
               <p>{selectedUser.location}</p>
               <div className="badge-row">
                 <Badge label={selectedUser.status} tone={selectedUser.status === "active" ? "success" : "danger"} />
                 <Badge label={selectedUser.riskLevel} tone={riskTone(selectedUser.riskLevel)} />
-                <Badge label={selectedUser.subscription} tone="delt" />
               </div>
             </div>
           </div>
@@ -988,26 +709,14 @@ function UsersView({
           <div className="mini-grid">
             <InfoTile label="Balance" value={`${formatNumber(selectedUser.wallet.balance)} delt`} />
             <InfoTile label="Reports against" value={String(selectedUser.reportsAgainst.length)} />
-            <InfoTile label="Live sessions" value={String(selectedUser.liveSessions.length)} />
-            <InfoTile label="Devices" value={String(selectedUser.devices.length)} />
-          </div>
-
-          <SectionTitle title="History" />
-          <div className="timeline">
-            {selectedUser.devices.map((device) => <TimelineItem key={device.id} label={`${device.platform} login`} detail={`${device.location} - ${formatDate(device.lastSeenAt)}`} />)}
-            {selectedUser.notes.map((note) => <TimelineItem key={note.id} label={note.author} detail={`${note.body} - ${formatDate(note.createdAt)}`} />)}
+            <InfoTile label="Reports filed" value={String(selectedUser.reportsFiled.length)} />
+            <InfoTile label="Photos" value={String(selectedUser.profile.media.length)} />
           </div>
 
           <div className="action-grid">
             <ActionButton disabled={!canTakeUserAction(role)} icon={Clock3} label="Suspend" onClick={() => onAction(selectedUser.id, "suspend")} />
             <ActionButton disabled={!canTakeUserAction(role)} icon={Ban} label="Ban" onClick={() => onAction(selectedUser.id, "ban")} tone="danger" />
             <ActionButton disabled={!canTakeUserAction(role)} icon={CheckCircle2} label="Lift" onClick={() => onAction(selectedUser.id, "lift_suspension")} />
-            <ActionButton disabled={!canTakeUserAction(role)} icon={ShieldAlert} label="Shadow restrict" onClick={() => onAction(selectedUser.id, "shadow_restrict")} />
-            <ActionButton disabled={!canTakeUserAction(role)} icon={Video} label="Disable live" onClick={() => onAction(selectedUser.id, "disable_live")} />
-            <ActionButton disabled={!canTakeUserAction(role)} icon={MessageCircle} label="Disable messages" onClick={() => onAction(selectedUser.id, "disable_messages")} />
-            <ActionButton disabled={!canTakeUserAction(role)} icon={ShieldCheck} label="Require verification" onClick={() => onAction(selectedUser.id, "require_verification")} />
-            <ActionButton disabled={!canTakeUserAction(role)} icon={Gauge} label="Adjust trust" onClick={() => onAction(selectedUser.id, "adjust_trust")} />
-            <ActionButton icon={FileText} label="Add note" onClick={() => onNote(selectedUser.id)} />
           </div>
         </div> : <EmptyDetail title="No user selected" body="No users matched this view yet" icon={UserCog} />}
       </section>
@@ -1045,7 +754,7 @@ function ReportsView({
       <section className="metric-grid compact">
         <Metric icon={Flag} label="Open reports" value={String(reports.filter((report) => report.status === "open").length)} detail="Awaiting triage" tone="danger" />
         <Metric icon={AlertTriangle} label="Critical" value={String(reports.filter((report) => report.severity === "critical").length)} detail="Human review" tone="warning" />
-        <Metric icon={Clock3} label="Near SLA" value={String(reports.filter((report) => new Date(report.slaDueAt).getTime() < Date.now() + 3600000).length)} detail="Next 60 minutes" tone="live" />
+        <Metric icon={Clock3} label="In review" value={String(reports.filter((report) => report.status === "in_review").length)} detail="Someone is on it" tone="live" />
       </section>
 
       <FilterBar>
@@ -1061,7 +770,7 @@ function ReportsView({
         <div className="panel table-panel">
           <PanelHeader title="Report queue" subtitle={`${reports.length} visible cases`} icon={Flag} />
           <DataTable
-            headers={["", "Category", "Priority", "Severity", "Status", "Assigned", "SLA"]}
+            headers={["", "Category", "Priority", "Severity", "Status", "Assigned", "Reported"]}
             rows={reports.map((report) => [
               <input key="check" type="checkbox" checked={selectedIds.includes(report.id)} onChange={() => onToggle(report.id)} />,
               <button key="category" className="link-cell" type="button" onClick={() => onSelect(report.id)}><strong>{humanize(report.category)}</strong><small>{report.reportedName}</small></button>,
@@ -1069,7 +778,7 @@ function ReportsView({
               <Badge key="severity" label={report.severity} tone={severityTone(report.severity)} />,
               <Badge key="status" label={humanize(report.status)} tone={report.status === "open" ? "warning" : report.status === "resolved" ? "success" : "live"} />,
               <span key="assigned">{report.assignedTo}</span>,
-              <span key="sla">{formatDate(report.slaDueAt)}</span>,
+              <span key="reported">{formatDate(report.createdAt)}</span>,
             ])}
           />
         </div>
@@ -1089,7 +798,7 @@ function ReportDetail({ report, role, onAction }: { report: AdminReport; role: A
         <Badge label={`Priority ${report.priority}`} tone="accent" />
       </div>
       <SectionTitle title="People" />
-      <InfoList rows={[["Reporter", report.reporterName], ["Reported user", report.reportedName], ["Assigned", report.assignedTo], ["SLA", formatDate(report.slaDueAt)]]} />
+      <InfoList rows={[["Reporter", report.reporterName], ["Reported user", report.reportedName], ["Assigned", report.assignedTo || "Nobody yet"], ["Reported", formatDate(report.createdAt)]]} />
       <SectionTitle title="Description" />
       <p className="body-copy">{report.description}</p>
       <SectionTitle title="Evidence" />
@@ -1097,17 +806,14 @@ function ReportDetail({ report, role, onAction }: { report: AdminReport; role: A
       <SectionTitle title="Context" />
       <div className="timeline">
         {report.context.messages.map((message, index) => <TimelineItem key={`${message.createdAt}-${index}`} label={message.author} detail={`${message.body} - ${formatDate(message.createdAt)}`} />)}
-        {report.timeline.map((entry, index) => <TimelineItem key={`${entry.createdAt}-${index}`} label={entry.label} detail={`${entry.actor} - ${formatDate(entry.createdAt)}`} />)}
-      </div>
-      <SectionTitle title="Internal notes" />
+        </div>
+      <SectionTitle title="What was done" />
       <div className="timeline">
-        {report.notes.map((note) => <TimelineItem key={note.id} label={note.author} detail={`${note.body} - ${formatDate(note.createdAt)}`} />)}
+        {report.timeline.map((entry, index) => <TimelineItem key={`${entry.createdAt}-${index}`} label={entry.label} detail={historyDetail(entry)} />)}
       </div>
       <div className="action-grid">
         <ActionButton disabled={!canModerate(role)} icon={UserCog} label="Assign" onClick={() => onAction(report.id, "assign")} />
         <ActionButton disabled={!canModerate(role)} icon={AlertTriangle} label="Escalate" onClick={() => onAction(report.id, "escalate")} />
-        <ActionButton disabled={!canModerate(role)} icon={MessageCircle} label="Request info" onClick={() => onAction(report.id, "request_info")} />
-        <ActionButton disabled={!canModerate(role)} icon={Clock3} label="Warn" onClick={() => onAction(report.id, "warn_user")} />
         <ActionButton disabled={!canModerate(role)} icon={Ban} label="Suspend" onClick={() => onAction(report.id, "suspend_user")} tone="danger" />
         <ActionButton disabled={!canModerate(role)} icon={CheckCircle2} label="Resolve" onClick={() => onAction(report.id, "resolve")} />
         <ActionButton disabled={!canModerate(role)} icon={XCircle} label="Dismiss" onClick={() => onAction(report.id, "dismiss")} />
@@ -1122,6 +828,7 @@ function CasesView({
   status,
   role,
   onStatusChange,
+  onSelect,
   onAction,
 }: {
   cases: ModerationCase[];
@@ -1129,44 +836,39 @@ function CasesView({
   status: string;
   role: AdminRole;
   onStatusChange: (status: string) => void;
+  onSelect: (reportId: string) => void;
   onAction: (id: string, action: string) => void;
 }) {
   return (
     <div className="view-stack">
       <FilterBar>
-        <Select value={status} onChange={onStatusChange} options={["all", "new", "assigned", "under_review", "resolved", "appeal"]} />
+        <Select value={status} onChange={onStatusChange} options={["all", "new", "assigned", "resolved"]} />
       </FilterBar>
       <section className="split-grid">
         <div className="panel table-panel">
-          <PanelHeader title="Moderation cases" subtitle="Workflow, assignment, SLA, and appeals" icon={ListChecks} />
+          <PanelHeader title="Moderation cases" subtitle="Workflow and assignment" icon={ListChecks} />
           <DataTable
-            headers={["Case", "Workflow", "Severity", "Assigned", "SLA", "Appeal"]}
+            headers={["Case", "Workflow", "Severity", "Assigned", "Opened"]}
             rows={cases.map((item) => [
-              <strong key="case">{item.id}</strong>,
-              <Badge key="status" label={humanize(item.status)} tone={item.status === "resolved" ? "success" : item.status === "appeal" ? "warning" : "live"} />,
+              <button key="case" className="link-cell" type="button" onClick={() => onSelect(item.reportId)}><strong>{humanize(item.category)}</strong><small>{item.id}</small></button>,
+              <Badge key="status" label={humanize(item.status)} tone={item.status === "resolved" ? "success" : "live"} />,
               <Badge key="severity" label={item.severity} tone={severityTone(item.severity)} />,
               <span key="assigned">{item.assignedTo}</span>,
-              <span key="sla">{formatDate(item.slaDueAt)}</span>,
-              <span key="appeal">{humanize(item.appealStatus)}</span>,
+              <span key="opened">{formatDate(item.createdAt)}</span>,
             ])}
           />
         </div>
         {selectedCase ? <div className="panel detail-panel">
           <PanelHeader title="Case controls" subtitle={selectedCase.id} icon={Shield} />
-          <InfoList rows={[["Template", selectedCase.template], ["Report", selectedCase.reportId], ["Target user", selectedCase.targetUserId], ["Appeal", humanize(selectedCase.appealStatus)]]} />
+          <InfoList rows={[["Report", selectedCase.reportId], ["Target user", selectedCase.targetUserId], ["Assigned", selectedCase.assignedTo || "Nobody yet"]]} />
           <SectionTitle title="Workflow timeline" />
           <div className="timeline">
-            {selectedCase.history.map((entry, index) => <TimelineItem key={`${entry.createdAt}-${index}`} label={entry.label} detail={`${entry.actor} - ${formatDate(entry.createdAt)}`} />)}
-          </div>
-          <SectionTitle title="Case templates" />
-          <div className="chip-row">
-            {["Severe harassment", "Verification mismatch", "Spam or solicitation", "Unsafe live behavior"].map((template) => <span className="chip" key={template}>{template}</span>)}
+            {selectedCase.history.map((entry, index) => <TimelineItem key={`${entry.createdAt}-${index}`} label={entry.label} detail={historyDetail(entry)} />)}
           </div>
           <div className="action-grid">
-            <ActionButton disabled={!canModerate(role)} icon={UserCog} label="Assign" onClick={() => onAction(selectedCase.id, "assign")} />
-            <ActionButton disabled={!canModerate(role)} icon={AlertTriangle} label="Escalate" onClick={() => onAction(selectedCase.id, "escalate")} />
-            <ActionButton disabled={!canModerate(role)} icon={CheckCircle2} label="Resolve" onClick={() => onAction(selectedCase.id, "resolve")} />
-            <ActionButton disabled={!canModerate(role)} icon={MessageCircle} label="Appeal" onClick={() => onAction(selectedCase.id, "appeal")} />
+            <ActionButton disabled={!canModerate(role)} icon={UserCog} label="Assign" onClick={() => onAction(selectedCase.reportId, "assign")} />
+            <ActionButton disabled={!canModerate(role)} icon={AlertTriangle} label="Escalate" onClick={() => onAction(selectedCase.reportId, "escalate")} />
+            <ActionButton disabled={!canModerate(role)} icon={CheckCircle2} label="Resolve" onClick={() => onAction(selectedCase.reportId, "resolve")} />
           </div>
         </div> : <EmptyDetail title="No case selected" body="No moderation cases matched this view yet" icon={Shield} />}
       </section>
@@ -1180,23 +882,17 @@ function SessionsView({
   filters,
   regions,
   interests,
-  role,
   onFilterChange,
   onSelect,
-  onAction,
 }: {
   sessions: LiveSession[];
   selectedSession: LiveSession | null;
   filters: { query: string; status: string; region: string; interest: string; reportedOnly: boolean };
   regions: string[];
   interests: string[];
-  role: AdminRole;
   onFilterChange: (key: string, value: string | boolean) => void;
   onSelect: (id: string) => void;
-  onAction: (id: string, action: string) => void;
 }) {
-  const canAct = canReviewSessions(role);
-
   return (
     <div className="view-stack">
       <FilterBar>
@@ -1224,22 +920,7 @@ function SessionsView({
         </div>
         {selectedSession ? <div className="panel detail-panel">
           <PanelHeader title="Session detail" subtitle={selectedSession.sessionId} icon={Radio} />
-          <InfoList rows={[["Room", selectedSession.roomName], ["Participants", selectedSession.participantNames.join(", ")], ["Started", selectedSession.startedAt ? formatDate(selectedSession.startedAt) : "n/a"], ["Ended", selectedSession.endedAt ? formatDate(selectedSession.endedAt) : "n/a"], ["Disconnect", selectedSession.disconnectReason], ["Charge", `${selectedSession.chargeDelt} delt`]]} />
-          <SectionTitle title="Connection quality" />
-          <div className="mini-grid">
-            {selectedSession.connectionQuality.map((quality) => <InfoTile key={quality.userId} label={quality.userId.slice(-6)} value={`${quality.score}/100`} detail={`${quality.packetLoss * 100}% loss, ${quality.jitterMs}ms jitter`} />)}
-          </div>
-          <SectionTitle title="Session events" />
-          <div className="timeline">
-            {selectedSession.events.map((event, index) => <TimelineItem key={`${event.createdAt}-${index}`} label={humanize(event.type)} detail={`${event.detail} - ${formatDate(event.createdAt)}`} />)}
-          </div>
-          <div className="action-grid">
-            <ActionButton disabled={!canAct} icon={Users} label="Profiles" onClick={() => onAction(selectedSession.sessionId, "view_profiles")} />
-            <ActionButton disabled={!canAct} icon={Flag} label="Reports" onClick={() => onAction(selectedSession.sessionId, "review_reports")} />
-            <ActionButton disabled={!canAct} icon={Coins} label="Refund" onClick={() => onAction(selectedSession.sessionId, "refund")} />
-            <ActionButton disabled={!canAct} icon={AlertTriangle} label="Flag" onClick={() => onAction(selectedSession.sessionId, "flag")} />
-            <ActionButton disabled={!canAct} icon={FileText} label="Note" onClick={() => onAction(selectedSession.sessionId, "note")} />
-          </div>
+          <InfoList rows={[["Room", selectedSession.roomName], ["Participants", selectedSession.participantNames.join(", ")], ["Started", selectedSession.startedAt ? formatDate(selectedSession.startedAt) : "n/a"], ["Ended", selectedSession.endedAt ? formatDate(selectedSession.endedAt) : "n/a"]]} />
         </div> : <EmptyDetail title="No session selected" body="No live sessions matched this view yet" icon={Radio} />}
       </section>
     </div>
@@ -1255,7 +936,6 @@ function MediaView({
   onFilterChange,
   onSelect,
   onToggle,
-  onBulk,
   onAction,
 }: {
   media: MediaReviewItem[];
@@ -1266,18 +946,17 @@ function MediaView({
   onFilterChange: (key: string, value: string) => void;
   onSelect: (id: string) => void;
   onToggle: (id: string) => void;
-  onBulk: (action: "approved" | "rejected") => void;
-  onAction: (id: string, action: MediaReviewItem["status"] | "request_reupload") => void;
+  onAction: (ids: string[], status: MediaReviewItem["status"]) => void;
 }) {
   const canAct = canModerate(role);
 
   return (
     <div className="view-stack">
       <FilterBar>
-        <Select value={filters.status} onChange={(value) => onFilterChange("status", value)} options={["all", "pending", "approved", "rejected", "flagged", "escalated"]} />
-        <Select value={filters.type} onChange={(value) => onFilterChange("type", value)} options={["all", "profile_image", "profile_video", "verification_selfie", "verification_video", "chat_media", "report_evidence"]} />
-        <button className="secondary-action" type="button" disabled={!selectedIds.length || !canAct} onClick={() => onBulk("approved")}><Check size={18} />Approve</button>
-        <button className="secondary-action" type="button" disabled={!selectedIds.length || !canAct} onClick={() => onBulk("rejected")}><XCircle size={18} />Reject</button>
+        <Select value={filters.status} onChange={(value) => onFilterChange("status", value)} options={["all", "pending", "approved", "rejected", "flagged"]} />
+        <Select value={filters.type} onChange={(value) => onFilterChange("type", value)} options={["all", "profile_image", "profile_video", "verification_selfie", "verification_video", "chat_image", "chat_video", "report_evidence"]} />
+        <button className="secondary-action" type="button" disabled={!selectedIds.length || !canAct} onClick={() => onAction(selectedIds, "approved")}><Check size={18} />Approve</button>
+        <button className="secondary-action" type="button" disabled={!selectedIds.length || !canAct} onClick={() => onAction(selectedIds, "rejected")}><XCircle size={18} />Reject</button>
       </FilterBar>
       <section className="split-grid">
         <div className="panel table-panel">
@@ -1298,10 +977,17 @@ function MediaView({
         </div>
         {selectedMedia ? <div className="panel detail-panel">
           <PanelHeader title="Review media" subtitle={selectedMedia.id} icon={ShieldCheck} />
-          <div className="media-viewer" style={{ background: selectedMedia.thumbnail }}>
-            <span>{initials(selectedMedia.userName)}</span>
-          </div>
-          <InfoList rows={[["User", selectedMedia.userName], ["Type", humanize(selectedMedia.mediaType)], ["Source", selectedMedia.source], ["Submitted", formatDate(selectedMedia.submittedAt)], ["Related media", selectedMedia.relatedMediaIds.join(", ") || "None"]]} />
+          {!selectedMedia.url ? (
+            <div className="media-viewer" style={{ background: selectedMedia.thumbnail }}>
+              <span>{initials(selectedMedia.userName)}</span>
+            </div>
+          ) : selectedMedia.mediaType.endsWith("video") ? (
+            <video className="media-full" src={selectedMedia.url} controls />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="media-full" src={selectedMedia.url} alt={`Uploaded by ${selectedMedia.userName}`} />
+          )}
+          <InfoList rows={[["User", selectedMedia.userName], ["Type", humanize(selectedMedia.mediaType)], ["Source", selectedMedia.source], ["Submitted", formatDate(selectedMedia.submittedAt)]]} />
           <SectionTitle title="Guideline" />
           <p className="body-copy">{selectedMedia.guideline}</p>
           <SectionTitle title="Reviewer notes" />
@@ -1309,10 +995,9 @@ function MediaView({
             {selectedMedia.notes.map((note) => <TimelineItem key={note.id} label={note.author} detail={`${note.body} - ${formatDate(note.createdAt)}`} />)}
           </div>
           <div className="action-grid">
-            <ActionButton disabled={!canAct} icon={CheckCircle2} label="Approve" onClick={() => onAction(selectedMedia.id, "approved")} />
-            <ActionButton disabled={!canAct} icon={XCircle} label="Reject" onClick={() => onAction(selectedMedia.id, "rejected")} tone="danger" />
-            <ActionButton disabled={!canAct} icon={AlertTriangle} label="Escalate" onClick={() => onAction(selectedMedia.id, "escalated")} />
-            <ActionButton disabled={!canAct} icon={Image} label="Re-upload" onClick={() => onAction(selectedMedia.id, "request_reupload")} />
+            <ActionButton disabled={!canAct} icon={CheckCircle2} label="Approve" onClick={() => onAction([selectedMedia.id], "approved")} />
+            <ActionButton disabled={!canAct} icon={XCircle} label="Reject" onClick={() => onAction([selectedMedia.id], "rejected")} tone="danger" />
+            <ActionButton disabled={!canAct} icon={AlertTriangle} label="Escalate" onClick={() => onAction([selectedMedia.id], "flagged")} />
           </div>
         </div> : <EmptyDetail title="No media selected" body="No media items matched this view yet" icon={ShieldCheck} />}
       </section>
@@ -1360,7 +1045,7 @@ function TrustView({
 
       <section className="split-grid">
         <div className="panel table-panel">
-          <PanelHeader title="Trust score management" subtitle="Risk flags, restrictions, and score events" icon={Gauge} />
+          <PanelHeader title="Trust score management" subtitle="Lowest scores first" icon={Gauge} />
           <DataTable
             headers={["User", "Score", "Risk", "Live", "Messages", "Review"]}
             rows={data.trustScores.map((score) => [
@@ -1378,20 +1063,10 @@ function TrustView({
           <TrustMeter value={selectedScore.score} large />
           <SectionTitle title="Factors" />
           <div className="timeline">
-            {selectedScore.factors.map((factor) => <TimelineItem key={factor.label} label={`${factor.label} ${factor.impact > 0 ? "+" : ""}${factor.impact}`} detail={factor.detail} />)}
-          </div>
-          <SectionTitle title="Score history" />
-          <div className="timeline">
-            {selectedScore.history.map((entry) => <TimelineItem key={`${entry.label}-${entry.createdAt}`} label={`${entry.label} ${entry.delta > 0 ? "+" : ""}${entry.delta}`} detail={formatDate(entry.createdAt)} />)}
-          </div>
-          <SectionTitle title="Automated triggers" />
-          <div className="stack-list">
-            {selectedScore.triggers.map((trigger) => <StatusRow key={trigger.label} label={trigger.label} value={`Threshold ${trigger.threshold}`} tone={trigger.enabled ? "success" : "neutral"} />)}
+            {selectedScore.factors.map((factor) => <TimelineItem key={factor.label} label={factor.impact ? `${factor.label} ${factor.impact > 0 ? "+" : ""}${factor.impact}` : factor.label} detail={factor.detail} />)}
           </div>
           <div className="action-grid">
-            <ActionButton disabled={!selectedUser} icon={Gauge} label="Adjust trust" onClick={() => selectedUser && onUserAction(selectedUser.id, "adjust_trust")} />
-            <ActionButton disabled={!selectedUser} icon={Video} label="Disable live" onClick={() => selectedUser && onUserAction(selectedUser.id, "disable_live")} />
-            <ActionButton disabled={!selectedUser} icon={ShieldCheck} label="Require verification" onClick={() => selectedUser && onUserAction(selectedUser.id, "require_verification")} />
+            <ActionButton disabled={!selectedUser} icon={Clock3} label="Suspend" onClick={() => selectedUser && onUserAction(selectedUser.id, "suspend")} tone="danger" />
           </div>
         </div> : <EmptyDetail title="No trust record selected" body="No trust score records are available yet" icon={ShieldAlert} />}
       </section>
@@ -1420,7 +1095,7 @@ function WalletView({
   onQueryChange: (query: string) => void;
   onTransactionFilterChange: (filter: string) => void;
   onSelect: (id: string) => void;
-  onAction: (id: string, action: string) => void;
+  onAction: (id: string) => void;
 }) {
   const transactions = selectedWallet?.transactions.filter((transaction) => transactionFilter === "all" || transaction.status === transactionFilter || transaction.type === transactionFilter) || [];
   return (
@@ -1436,7 +1111,7 @@ function WalletView({
       </FilterBar>
       <section className="split-grid">
         <div className="panel table-panel">
-          <PanelHeader title="Wallet support" subtitle="Balances, settlements, disputes, and adjustments" icon={Wallet} />
+          <PanelHeader title="Wallet support" subtitle="Most recently used first" icon={Wallet} />
           <DataTable
             headers={["User", "Balance", "Paid", "Reserved", "Failed", "Disputed"]}
             rows={wallets.map((wallet) => [
@@ -1464,8 +1139,7 @@ function WalletView({
             ))}
           </div>
           <div className="action-grid">
-            <ActionButton disabled={!canUseWallet(role)} icon={Coins} label="Refund" onClick={() => onAction(selectedWallet.userId, "refund")} />
-            <ActionButton disabled={!canUseWallet(role)} icon={CircleDollarSign} label="Adjust" onClick={() => onAction(selectedWallet.userId, "adjust")} />
+            <ActionButton disabled={!canUseWallet(role)} icon={CircleDollarSign} label="Adjust" onClick={() => onAction(selectedWallet.userId)} />
           </div>
         </div> : <EmptyDetail title="No wallet selected" body="No wallet records matched this view yet" icon={Coins} />}
       </section>
@@ -1543,32 +1217,22 @@ function AuditView({
     <div className="view-stack">
       <FilterBar>
         <SearchField value={query} onChange={onQueryChange} placeholder="Search actor, target, action, or reason" />
-        <Select value={action} onChange={onActionChange} options={["all", "admin", "moderation", "wallet", "media", "settings", "audit"]} />
+        <Select value={action} onChange={onActionChange} options={["all", "admin", "moderation", "media", "wallet"]} />
         <button className="secondary-action" type="button" onClick={onExport}><Database size={18} />Export</button>
       </FilterBar>
-      <section className="content-grid">
+      <section>
         <div className="panel table-panel">
-          <PanelHeader title="Audit logs" subtitle="Actor, target, action, reason, IP, and device" icon={FileText} />
+          <PanelHeader title="Audit logs" subtitle="Who did what, to whom, and why" icon={FileText} />
           <DataTable
-            headers={["Created", "Actor", "Target", "Action", "Reason", "IP"]}
+            headers={["Created", "Actor", "Target", "Action", "Reason"]}
             rows={logs.map((log) => [
               <span key="created">{formatDate(log.createdAt)}</span>,
               <strong key="actor">{log.actor}</strong>,
               <span key="target">{log.target}</span>,
               <span key="action">{humanize(log.action)}</span>,
               <span key="reason" className="muted">{log.reason}</span>,
-              <span key="ip">{log.ip}</span>,
             ])}
           />
-        </div>
-        <div className="panel">
-          <PanelHeader title="Compliance" subtitle="Retention, access review, and reporting" icon={Lock} />
-          <div className="stack-list">
-            <StatusRow label="Retention policy" value="400 days" tone="success" />
-            <StatusRow label="Access review" value="Monthly" tone="live" />
-            <StatusRow label="Export format" value="CSV" tone="delt" />
-            <StatusRow label="Admin login review" value="Enabled" tone="success" />
-          </div>
         </div>
       </section>
     </div>
@@ -1582,19 +1246,17 @@ function AdminsView({ accounts, role, onAction, onCreate }: { accounts: AdminAcc
         <button className="primary-inline" type="button" disabled={role !== "super_admin"} onClick={onCreate}><UserCog size={18} />Create admin</button>
       </FilterBar>
       <div className="panel table-panel">
-        <PanelHeader title="Admin management" subtitle="Roles, MFA, access status, and recent activity" icon={UserCog} />
+        <PanelHeader title="Admin management" subtitle="Roles and access" icon={UserCog} />
         <DataTable
-          headers={["Admin", "Role", "Status", "MFA", "Last active", "Actions"]}
+          headers={["Admin", "Role", "Status", "Last change", "Actions"]}
           rows={accounts.map((account) => [
             <UserAccount key="admin" account={account} />,
             <span key="role">{roleLabels[account.role]}</span>,
             <Badge key="status" label={account.status} tone={account.status === "active" ? "success" : account.status === "revoked" ? "danger" : "warning"} />,
-            <span key="mfa">{account.mfaEnabled ? "Enabled" : "Required"}</span>,
             <span key="active">{formatDate(account.lastActiveAt)}</span>,
             <div className="table-actions" key="actions">
-              <button className="table-action" type="button" onClick={() => onAction(account.id, "assign_role")}>Role</button>
-              <button className="table-action" type="button" onClick={() => onAction(account.id, "enforce_mfa")}>MFA</button>
-              <button className="table-action danger" type="button" onClick={() => onAction(account.id, "revoke")}>Revoke</button>
+              <button className="table-action" type="button" disabled={role !== "super_admin"} onClick={() => onAction(account.id, "assign_role")}>Role</button>
+              <button className="table-action danger" type="button" disabled={role !== "super_admin" || account.status !== "active"} onClick={() => onAction(account.id, "revoke")}>Revoke</button>
             </div>,
           ])}
         />
@@ -1603,7 +1265,7 @@ function AdminsView({ accounts, role, onAction, onCreate }: { accounts: AdminAcc
   );
 }
 
-function SettingsView({ data, onFeatureFlagChange }: { data: AdminDataset; onFeatureFlagChange: (key: string, enabled: boolean) => void }) {
+function SettingsView({ data }: { data: AdminDataset }) {
   return (
     <div className="view-stack">
       <section className="three-column-grid">
@@ -1613,7 +1275,7 @@ function SettingsView({ data, onFeatureFlagChange }: { data: AdminDataset; onFea
             {data.settings.featureFlags.map((flag) => (
               <label className="toggle-row" key={flag.key}>
                 <span>{flag.label}</span>
-                <input type="checkbox" checked={flag.enabled} onChange={(event) => onFeatureFlagChange(flag.key, event.target.checked)} />
+                <input type="checkbox" checked={flag.enabled} disabled />
               </label>
             ))}
           </div>
@@ -1890,11 +1552,7 @@ function canTakeUserAction(role: AdminRole) {
 }
 
 function canUseWallet(role: AdminRole) {
-  return ["super_admin", "admin", "finance", "support"].includes(role);
-}
-
-function canReviewSessions(role: AdminRole) {
-  return ["super_admin", "admin", "trust_safety_manager", "moderator", "support"].includes(role);
+  return ["super_admin", "admin", "finance"].includes(role);
 }
 
 function readSessionExpiry() {
@@ -1907,16 +1565,9 @@ function readSessionExpiry() {
   return nextExpiry;
 }
 
-function readPendingLoginAudit(): AuditLog | null {
-  const raw = window.localStorage.getItem("delta_admin_login_audit");
-  if (!raw) return null;
-
-  window.localStorage.removeItem("delta_admin_login_audit");
-  try {
-    return JSON.parse(raw) as AuditLog;
-  } catch {
-    return null;
-  }
+function historyDetail(entry: HistoryEntry) {
+  const by = `${entry.actor} - ${formatDate(entry.createdAt)}`;
+  return entry.reason ? `${entry.reason} (${by})` : by;
 }
 
 function filterUsers(users: AdminUser[], filters: Record<string, string>) {

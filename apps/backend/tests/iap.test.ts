@@ -1,6 +1,7 @@
 import "./helpers/env.ts";
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { env } from "../src/config/env.ts";
 import {
@@ -15,6 +16,40 @@ function appleResponse(body: unknown): FetchLike {
       headers: { "Content-Type": "application/json" },
     });
 }
+
+const signed = JSON.parse(
+  readFileSync(new URL("./helpers/apple-transactions.json", import.meta.url), "utf8"),
+);
+
+function verifySigned(receipt: string, appleRoot?: string, transactionId = "2000000001") {
+  return verifyPurchaseWithProviders(
+    { platform: "ios", receipt, productId: "com.delta.tokens.100", transactionId },
+    { skipProvider: false, appleRoot },
+  );
+}
+
+describe("signed Apple transactions", () => {
+  it("accepts a genuine one", () => verifySigned(signed.valid, signed.root));
+
+  it("rejects every other kind", async () => {
+    const [header, body, signature] = signed.valid.split(".");
+    const changed = JSON.parse(Buffer.from(body, "base64url").toString());
+    changed.transactionId = "2000000002";
+    const forged = Buffer.from(JSON.stringify(changed)).toString("base64url");
+
+    // Signed by a root that is not Apple's
+    await assert.rejects(verifySigned(signed.valid), /not genuine/);
+    await assert.rejects(
+      verifySigned(`${header}.${forged}.${signature}`, signed.root, "2000000002"),
+      /not genuine/,
+    );
+    await assert.rejects(verifySigned(signed.developerCertificate, signed.root), /not genuine/);
+    await assert.rejects(verifySigned(signed.valid, signed.root, "other"), /does not match/);
+    await assert.rejects(verifySigned(signed.otherApp, signed.root), /does not match/);
+    await assert.rejects(verifySigned(signed.refunded, signed.root), /refunded/);
+    await assert.rejects(verifySigned("a.b.c", signed.root), /could not be read/);
+  });
+});
 
 describe("IAP verification", () => {
   it("rejects an empty receipt", async () => {

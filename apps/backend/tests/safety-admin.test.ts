@@ -79,6 +79,7 @@ describe("safety and admin", () => {
 
     const updated = await admin.updateUser({
       actorId: users.admin,
+      actorRole: "admin",
       targetUserId: users.bob,
       status: "suspended",
       verificationStatus: "rejected",
@@ -91,6 +92,74 @@ describe("safety and admin", () => {
     assert.equal(analytics.growth.users, 3);
     assert.equal(analytics.safety.reports, 1);
     assert.equal(analytics.safety.openReports, 1);
+  });
+
+  it("works through a report and shows who did what", async () => {
+    const { db, users } = await seedSafetyDb();
+    const { report } = await new SafetyService(db as any).submitReport({
+      reporterUserId: users.alice,
+      reportedUserId: users.bob,
+      category: "spam",
+      description: "Spam profile",
+      evidenceMediaIds: [],
+    });
+    const admin = new AdminService(db as any);
+    const act = (action: "assign" | "suspend_user") =>
+      admin.actOnReport({
+        actorId: users.admin,
+        actorRole: "moderator",
+        reportId: report._id,
+        action,
+        reason: "Looked into it",
+      });
+
+    assert.equal((await act("assign")).status, "in_review");
+    const [described] = await admin.describeReports([await act("suspend_user")], true);
+    assert.equal(described?.status, "resolved");
+    assert.equal(described?.reportedName, "Bob");
+    assert.equal(described?.assignedTo, "admin@example.com");
+    assert.deepEqual(described?.timeline.map((entry) => entry.action), ["suspend_user", "assign"]);
+    assert.equal((await admin.listCases(10))[0]?.status, "resolved");
+    const bob = await db.collection(COLLECTIONS.USERS).findOne({ _id: users.bob });
+    assert.equal(bob?.status, "suspended");
+    assert.equal((await admin.listAuditLogs(10))[0]?.reason, "Looked into it");
+  });
+
+  it("queues new photos and shows decisions", async () => {
+    const { db, users } = await seedSafetyDb();
+    const mediaId = new ObjectId();
+    await db.collection(COLLECTIONS.MEDIA).insertOne({
+      _id: mediaId,
+      userId: users.bob,
+      mediaType: "profile_image",
+      url: "https://img/bob.jpg",
+      moderationStatus: "pending",
+      createdAt: new Date(),
+    });
+    const admin = new AdminService(db as any);
+    assert.equal((await admin.listMedia(10))[0]?.userName, "Bob");
+    await admin.moderateMedia({ actorId: users.admin, mediaId, status: "approved" });
+    assert.equal((await admin.listMedia(10))[0]?.status, "approved");
+  });
+
+  it("protects staff accounts", async () => {
+    const { db, users } = await seedSafetyDb();
+    await db.collection(COLLECTIONS.USERS).updateOne({ _id: users.admin }, { $set: { role: "admin" } });
+    const admin = new AdminService(db as any);
+    const ban = (actorRole: string) =>
+      admin.updateUser({
+        actorId: users.alice,
+        actorRole,
+        targetUserId: users.admin,
+        status: "banned",
+        reason: "Test",
+      });
+    await assert.rejects(ban("moderator"), AuthorizationError);
+    assert.equal((await ban("super_admin"))?.status, "banned");
+    await assert.rejects(
+      admin.updateAdmin({ actorId: users.admin, adminId: users.admin, role: "analyst", reason: "Test" }),
+      /your own/,
+    );
   });
 });
 

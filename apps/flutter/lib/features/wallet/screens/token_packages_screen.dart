@@ -5,6 +5,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
+import '../store.dart';
 import '../wallet_provider.dart';
 
 class TokenPackagesScreen extends ConsumerStatefulWidget {
@@ -18,32 +19,24 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() {
+    Future.microtask(() async {
       if (ref.read(walletProvider).packages.isEmpty) {
-        ref.read(walletProvider.notifier).load();
+        await ref.read(walletProvider.notifier).load();
       }
+      if (mounted) await ref.read(storeProvider.notifier).open(ref.read(walletProvider).packages);
     });
-  }
-
-  void _confirm(TokenPackage pkg) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Purchases are not available yet'),
-        content: Text(
-          'Soon you will be able to buy ${pkg.delts + pkg.bonusDelts} delts for '
-          '${formatUsdCents(pkg.priceUsdCents)} here. You have not been charged.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
-        ],
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final packages = ref.watch(walletProvider).packages;
+    final wallet = ref.watch(walletProvider);
+    final packages = wallet.packages;
+    final store = ref.watch(storeProvider);
+    final loading = wallet.loading || store.loading;
+    ref.listen(storeProvider.select((state) => state.message), (_, message) {
+      if (message == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    });
 
     return Scaffold(
       appBar: AppBar(),
@@ -55,15 +48,19 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
             Text('Buy delts', style: AppTypography.h1),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              'Each live video call costs 10 delts. Likes and messages are free.',
+              'A call about your interests costs 10 delts. Surprise calls, likes and messages are free.',
               style: AppTypography.body.copyWith(color: AppColors.textSecondary),
             ),
             const SizedBox(height: AppSpacing.xl),
             ...packages.map(
-              (pkg) => Padding(
+              (pkg) {
+                final product = store.products[pkg.storeId];
+                return Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.md),
                 child: InkWell(
-                  onTap: () => _confirm(pkg),
+                  onTap: product == null || store.buying != null
+                      ? null
+                      : () => ref.read(storeProvider.notifier).buy(product),
                   borderRadius: BorderRadius.circular(AppRadius.lg),
                   child: Container(
                     padding: const EdgeInsets.all(AppSpacing.lg),
@@ -121,19 +118,39 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
                                   ),
                                 ),
                               ),
-                            Text(formatUsdCents(pkg.priceUsdCents), style: AppTypography.h3),
+                            if (store.buying == pkg.storeId)
+                              SizedBox.square(
+                                dimension: 24,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: AppColors.primary,
+                                ),
+                              )
+                            else
+                              Text(
+                                // The store knows the price in the local currency.
+                                product?.price ?? formatUsdCents(pkg.priceUsdCents),
+                                style: AppTypography.h3.copyWith(
+                                  color: product == null ? AppColors.textSecondary : null,
+                                ),
+                              ),
                           ],
                         ),
                       ],
                     ),
                   ),
                 ),
-              ),
+              );
+              },
             ),
             const SizedBox(height: AppSpacing.lg),
             Center(
               child: Text(
-                'Buying delts is coming soon.',
+                store.products.isNotEmpty
+                    ? 'You pay through your phone\'s app store.'
+                    : loading
+                        ? 'Loading prices…'
+                        : 'Buying delts is not available on this phone right now.',
                 textAlign: TextAlign.center,
                 style: AppTypography.caption,
               ),

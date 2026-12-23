@@ -172,6 +172,9 @@ export type AdminUser = {
   notes: InternalNote[];
 };
 
+/** What an admin did, and why */
+export type HistoryEntry = { label: string; actor: string; createdAt: string; reason?: string };
+
 export type ReportSeverity = "low" | "medium" | "high" | "critical";
 export type ReportStatus = "open" | "in_review" | "resolved" | "dismissed";
 
@@ -193,7 +196,7 @@ export type AdminReport = {
     conversationId?: string;
     messages: Array<{ author: string; body: string; createdAt: string }>;
   };
-  timeline: Array<{ label: string; actor: string; createdAt: string }>;
+  timeline: HistoryEntry[];
   notes: InternalNote[];
   slaDueAt: string;
   createdAt: string;
@@ -212,7 +215,7 @@ export type ModerationCase = {
   slaDueAt: string;
   template: string;
   appealStatus: "none" | "requested" | "approved" | "rejected";
-  history: Array<{ label: string; actor: string; createdAt: string }>;
+  history: HistoryEntry[];
   notes: InternalNote[];
   createdAt: string;
   updatedAt: string;
@@ -246,10 +249,13 @@ export type MediaReviewItem = {
   id: string;
   userId: string;
   userName: string;
-  mediaType: "profile_image" | "profile_video" | "verification_selfie" | "verification_video" | "chat_media" | "report_evidence";
-  status: "pending" | "approved" | "rejected" | "flagged" | "escalated";
+  mediaType: "profile_image" | "profile_video" | "verification_selfie" | "verification_video" | "chat_image" | "chat_video" | "report_evidence";
+  status: "pending" | "approved" | "rejected" | "flagged" | "under_review";
   source: string;
+  /** A CSS background */
   thumbnail: string;
+  /** The photo or video itself */
+  url?: string;
   submittedAt: string;
   notes: InternalNote[];
   relatedMediaIds: string[];

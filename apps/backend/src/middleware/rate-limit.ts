@@ -152,22 +152,19 @@ export const rateLimitMiddleware = {
       },
     }),
 
-  passwordReset: () =>
+  passwordReset: () => [
+    rateLimitMiddleware.emailLinks(),
     rateLimit({
       config: RATE_LIMITS.PASSWORD_RESET,
-      keyGenerator: (context) => {
-        const ip = getClientIp(context.request);
-        return `password-reset:ip:${ip}`;
-      },
+      keyGenerator: (context) =>
+        `password-reset:email:${String(context.body?.email).trim().toLowerCase()}`,
     }),
+  ],
 
-  emailVerification: () =>
+  emailLinks: () =>
     rateLimit({
-      config: RATE_LIMITS.EMAIL_VERIFICATION,
-      keyGenerator: (context) => {
-        const ip = getClientIp(context.request);
-        return `email-verification:ip:${ip}`;
-      },
+      config: RATE_LIMITS.EMAIL_LINKS,
+      keyGenerator: (context) => `email-links:ip:${getClientIp(context.request)}`,
     }),
 
   api: () => userRateLimit(RATE_LIMITS.API),
