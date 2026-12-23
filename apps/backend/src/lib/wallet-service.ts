@@ -12,7 +12,7 @@ import type {
   Wallet,
   WalletTransaction,
 } from "../types/wallet";
-import { TOKEN_PACKAGES } from "../types/wallet";
+import { ALLOWANCE_INTERVAL_MS, TOKEN_PACKAGES, WELCOME_DELTS } from "../types/wallet";
 import {
   ConflictError,
   NotFoundError,
@@ -310,28 +310,6 @@ export class WalletService {
     );
   }
 
-  async releaseExpiredReservations(): Promise<number> {
-    const now = new Date();
-    const expired = await this.reservationsCollection
-      .find({ status: "active", expiresAt: { $lte: now } })
-      .toArray();
-
-    for (const reservation of expired) {
-      try {
-        await this.releaseReservation(
-          reservation.userId,
-          reservation._id,
-          `reservation-expire:${reservation._id.toString()}`,
-        );
-      } catch (error) {
-        if (error instanceof ConflictError) continue;
-        throw error;
-      }
-    }
-
-    return expired.length;
-  }
-
   async adminAdjustBalance(input: {
     userId: ObjectId;
     amount: number;
@@ -500,30 +478,46 @@ export class WalletService {
     return { wallet, reservation: updatedReservation, transaction };
   }
 
-  private async ensureWallet(userId: ObjectId): Promise<Wallet> {
-    const now = new Date();
-    const wallet = await this.walletsCollection.findOneAndUpdate(
-      { userId },
-      {
-        $setOnInsert: {
-          userId,
-          balance: 0,
-          paidBalance: 0,
-          bonusBalance: 0,
-          reservedBalance: 0,
-          lifetimePurchased: 0,
-          lifetimeSpent: 0,
-          createdAt: now,
-        },
-        $set: { updatedAt: now },
-      },
-      { upsert: true, returnDocument: "after" },
-    );
+  /** Returns the member's wallet. A new one starts with the welcome delts. */
+  async ensureWallet(userId: ObjectId): Promise<Wallet> {
+    const existing = await this.walletsCollection.findOne({ userId });
+    if (existing) return existing;
 
+    // Ledger first: if this stops halfway, the next call finishes the job.
+    await this.insertLedger({
+      userId,
+      type: "bonus",
+      status: "completed",
+      amount: WELCOME_DELTS,
+      bonusAmount: WELCOME_DELTS,
+      balanceAfter: WELCOME_DELTS,
+      idempotencyKey: `welcome:${userId.toString()}`,
+      metadata: { reason: "welcome" },
+    });
+
+    const now = new Date();
+    try {
+      await this.walletsCollection.insertOne({
+        userId,
+        balance: WELCOME_DELTS,
+        paidBalance: 0,
+        bonusBalance: WELCOME_DELTS,
+        reservedBalance: 0,
+        lifetimePurchased: 0,
+        lifetimeSpent: 0,
+        nextAllowanceAt: new Date(now.getTime() + ALLOWANCE_INTERVAL_MS),
+        createdAt: now,
+        updatedAt: now,
+      } as Wallet);
+    } catch (error: any) {
+      // Another request opened it at the same moment.
+      if (error?.code !== 11000) throw error;
+    }
+
+    const wallet = await this.walletsCollection.findOne({ userId });
     if (!wallet) {
       throw new ValidationError("Unable to initialize wallet");
     }
-
     return wallet;
   }
 

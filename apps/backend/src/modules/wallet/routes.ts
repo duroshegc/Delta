@@ -370,6 +370,7 @@ function serializeWallet(wallet: any) {
     lifetimePurchased: wallet.lifetimePurchased,
     lifetimeSpent: wallet.lifetimeSpent,
     lastRechargeAt: wallet.lastRechargeAt,
+    nextAllowanceAt: wallet.nextAllowanceAt,
     createdAt: wallet.createdAt,
     updatedAt: wallet.updatedAt,
   };

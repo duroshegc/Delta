@@ -6,14 +6,14 @@
 import { ObjectId, type Collection } from "mongodb";
 import type { Profile } from "../types/profile";
 import type { Media } from "../types/media";
-import type { Like, Match } from "../types/matching";
+import type { Like, Match, Pass } from "../types/matching";
 import type {
   DiscoveryFilters,
   DiscoveryCandidate,
   DiscoveryFeed,
 } from "../types/discovery";
 import { DEFAULT_DISCOVERY_CONFIG } from "../types/discovery";
-import { calculateDistance } from "./profile-service";
+import { calculateDistance, hasKnownLocation } from "./profile-service";
 import { logger } from "../config/logger";
 import { SafetyService } from "./safety-service";
 
@@ -27,7 +27,20 @@ export class DiscoveryService {
     private likesCollection: Collection<Like>,
     private matchesCollection: Collection<Match>,
     private safetyService?: SafetyService,
+    private passesCollection?: Collection<Pass>,
+    private usersCollection?: Collection,
   ) {}
+
+  /**
+   * Hide someone from the user's feed for a while
+   */
+  async pass(fromUserId: ObjectId, toUserId: ObjectId): Promise<void> {
+    await this.passesCollection?.updateOne(
+      { fromUserId, toUserId },
+      { $set: { passedAt: new Date() } },
+      { upsert: true },
+    );
+  }
 
   /**
    * Get discovery feed with filtered and ranked candidates
@@ -75,7 +88,10 @@ export class DiscoveryService {
 
       // Get media for all profiles
       const profileIds = profiles.map((p) => p._id);
-      const mediaMap = await this.getMediaForProfiles(profileIds);
+      const [mediaMap, hidingDistance] = await Promise.all([
+        this.getMediaForProfiles(profileIds),
+        this.getUsersHidingDistance(profiles.map((p) => p.userId)),
+      ]);
 
       // Convert to discovery candidates with ranking
       const candidates = await Promise.all(
@@ -84,6 +100,7 @@ export class DiscoveryService {
             profile,
             mediaMap.get(profile._id.toString()) || [],
             filters,
+            hidingDistance.has(profile.userId.toString()),
           ),
         ),
       );
@@ -144,6 +161,13 @@ export class DiscoveryService {
     // Gender preference filter
     if (filters.genderPreference && filters.genderPreference !== "all") {
       query.gender = filters.genderPreference;
+    } else if (filters.genders?.length) {
+      query.gender = { $in: filters.genders };
+    }
+
+    // Interest goes both ways
+    if (filters.viewerGender) {
+      query.lookingFor = filters.viewerGender;
     }
 
     // Interests filter (at least one common interest)
@@ -160,10 +184,10 @@ export class DiscoveryService {
   }
 
   /**
-   * Exclude profiles the user has already liked or actively matched.
+   * Exclude profiles the user has already liked, passed on or actively matched.
    */
   private async getExcludedUserIds(currentUserId: ObjectId): Promise<ObjectId[]> {
-    const [likes, matches] = await Promise.all([
+    const [likes, matches, passes] = await Promise.all([
       this.likesCollection
         .find({ fromUserId: currentUserId, status: "active" })
         .project<{ toUserId: ObjectId }>({ toUserId: 1 })
@@ -172,12 +196,16 @@ export class DiscoveryService {
         .find({ participants: currentUserId, status: "active" })
         .project<{ participants: ObjectId[] }>({ participants: 1 })
         .toArray(),
+      this.passesCollection
+        ?.find({ fromUserId: currentUserId })
+        .project<{ toUserId: ObjectId }>({ toUserId: 1 })
+        .toArray() ?? [],
     ]);
 
     const excluded = new Map<string, ObjectId>();
 
-    for (const like of likes) {
-      excluded.set(like.toUserId.toString(), like.toUserId);
+    for (const { toUserId } of [...likes, ...passes]) {
+      excluded.set(toUserId.toString(), toUserId);
     }
 
     for (const match of matches) {
@@ -258,7 +286,7 @@ export class DiscoveryService {
         mediaType: { $in: ["profile_image", "profile_video"] },
         moderationStatus: "approved",
       })
-      .sort({ order: 1 })
+      .sort({ createdAt: 1, _id: 1 }) // The first photo is the cover everywhere
       .toArray();
 
     // Group media by profile ID
@@ -279,16 +307,28 @@ export class DiscoveryService {
   }
 
   /**
+   * Members who turned off "Show distance on profile"
+   */
+  private async getUsersHidingDistance(userIds: ObjectId[]): Promise<Set<string>> {
+    const users = await this.usersCollection
+      ?.find({ _id: { $in: userIds }, "preferences.privacy.showDistance": false })
+      .project<{ _id: ObjectId }>({ _id: 1 })
+      .toArray();
+    return new Set(users?.map((user) => user._id.toString()));
+  }
+
+  /**
    * Convert profile to discovery candidate with ranking
    */
   private async profileToCandidate(
     profile: Profile,
     media: Media[],
     filters: DiscoveryFilters,
+    hidesDistance: boolean,
   ): Promise<DiscoveryCandidate> {
     // Calculate distance if location provided
-    let distance = 0;
-    if (filters.location) {
+    let distance: number | undefined;
+    if (!hidesDistance && filters.location && hasKnownLocation(profile.location)) {
       distance = calculateDistance(
         filters.location.coordinates[1],
         filters.location.coordinates[0],
@@ -338,13 +378,13 @@ export class DiscoveryService {
   private calculateMatchScore(
     profile: Profile,
     filters: DiscoveryFilters,
-    distance: number,
+    distance?: number,
   ): number {
     const weights = DEFAULT_DISCOVERY_CONFIG.rankingWeights;
     let score = 0;
 
     // Distance score (closer is better)
-    if (filters.location && filters.maxDistance) {
+    if (distance !== undefined && filters.maxDistance) {
       const distanceScore = Math.max(
         0,
         100 - (distance / filters.maxDistance) * 100,

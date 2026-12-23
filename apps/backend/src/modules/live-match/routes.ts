@@ -9,6 +9,7 @@ import { logger } from "../../config/logger";
 import { RATE_LIMITS } from "../../config/rate-limits";
 import { requireAuth } from "../../middleware/auth";
 import { userRateLimit } from "../../middleware/rate-limit";
+import { LiveKitService } from "../../lib/livekit-service";
 import { LiveMatchService } from "../../lib/live-match-service";
 import {
   liveMatchEvents,
@@ -18,7 +19,6 @@ import {
 import { verifyAccessToken } from "../../lib/jwt";
 import {
   liveKitTokenSchema,
-  liveKitWebhookSchema,
   liveMatchCancelSchema,
   liveMatchSearchSchema,
 } from "./schemas";
@@ -34,6 +34,7 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
       const service = new LiveMatchService(getDatabase());
       const result = await service.search({
         userId: new ObjectId(user.userId),
+        mode: validatedBody.mode,
         region: validatedBody.region,
         intent: validatedBody.intent,
         interests: validatedBody.interests,
@@ -64,13 +65,14 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
           t.Literal("friendship"),
           t.Literal("networking"),
         ]),
-        interests: t.Array(t.String()),
+        interests: t.Optional(t.Array(t.String())),
+        mode: t.Optional(t.Union([t.Literal("interests"), t.Literal("random")])),
         idempotencyKey: t.String(),
       }),
       detail: {
         tags: ["Live Match"],
         summary: "Start live match search",
-        description: "Reserve tokens and search for a compatible live match",
+        description: "Search by interest (reserves delts) or at random (free)",
       },
     },
   )
@@ -110,6 +112,89 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
       },
     },
   )
+  .post(
+    "/leave",
+    async (context) => {
+      const { user, body } = context as any;
+      const session = await new LiveMatchService(getDatabase()).leave(
+        new ObjectId(user.userId),
+        body.sessionId,
+      );
+      return { success: true, data: serializeSession(session) };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.LIVE_MATCH),
+      body: t.Object({ sessionId: t.String() }),
+      detail: {
+        tags: ["Live Match"],
+        summary: "Leave or turn down a live call",
+        description: "Ends the call for both people. Refunds both if it never started.",
+      },
+    },
+  )
+  .post(
+    "/decision",
+    async (context) => {
+      const { user, body } = context as any;
+      const connection = await new LiveMatchService(getDatabase()).decide(
+        new ObjectId(user.userId),
+        body.sessionId,
+        body.decision,
+      );
+      return { success: true, data: connection };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.LIVE_MATCH),
+      body: t.Object({
+        sessionId: t.String(),
+        decision: t.Union([t.Literal("add"), t.Literal("skip")]),
+      }),
+      detail: {
+        tags: ["Live Match"],
+        summary: "Add or skip the other person",
+        description: "Two adds make a match, which opens a chat. Skips stay private.",
+      },
+    },
+  )
+  .get(
+    "/connection/:sessionId",
+    async (context) => {
+      const { user, params } = context as any;
+      const connection = await new LiveMatchService(getDatabase()).getConnection(
+        new ObjectId(user.userId),
+        params.sessionId,
+      );
+      return { success: true, data: connection };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.LIVE_STATUS),
+      params: t.Object({ sessionId: t.String() }),
+      detail: {
+        tags: ["Live Match"],
+        summary: "Your choice after a call, and the match if both added",
+      },
+    },
+  )
+  .get(
+    "/incoming",
+    async (context) => {
+      const { user } = context as any;
+      const incoming = await new LiveMatchService(getDatabase()).getIncomingCall(
+        new ObjectId(user.userId),
+      );
+      return {
+        success: true,
+        data: { call: incoming && { ...incoming, session: serializeSession(incoming.session) } },
+      };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.LIVE_STATUS),
+      detail: {
+        tags: ["Live Match"],
+        summary: "The call from a match that is ringing now, or null",
+      },
+    },
+  )
   .get(
     "/status/:ticketId",
     async (context) => {
@@ -131,7 +216,7 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
       };
     },
     {
-      beforeHandle: userRateLimit(RATE_LIMITS.API),
+      beforeHandle: userRateLimit(RATE_LIMITS.LIVE_STATUS),
       params: t.Object({ ticketId: t.String() }),
       detail: {
         tags: ["Live Match"],
@@ -142,6 +227,33 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
   );
 
 export const liveKitRoutes = new Elysia({ prefix: "/livekit" })
+  // Called by LiveKit, not by a signed-in user, so it must stay above
+  // requireAuth. LiveKit signs the exact body, which is why it is read as text.
+  .post(
+    "/webhook",
+    async ({ body, headers }) => {
+      const event = await new LiveKitService().verifyWebhook(
+        body as string,
+        headers.authorization,
+      );
+      const session = await new LiveMatchService(getDatabase()).handleLiveKitEvent({
+        id: event.id,
+        event: event.event,
+        roomName: event.room?.name,
+        identity: event.participant?.identity,
+      });
+
+      return { success: true, handled: Boolean(session) };
+    },
+    {
+      parse: "text",
+      detail: {
+        tags: ["Live Match"],
+        summary: "LiveKit webhook",
+        description: "Handle signed LiveKit participant events",
+      },
+    },
+  )
   .use(requireAuth)
   .post(
     "/token",
@@ -166,64 +278,6 @@ export const liveKitRoutes = new Elysia({ prefix: "/livekit" })
         tags: ["Live Match"],
         summary: "Create LiveKit participant token",
         description: "Create a LiveKit token for a matched live session",
-      },
-    },
-  )
-  .post(
-    "/webhook",
-    async (context) => {
-      const { body } = context as any;
-      const validatedBody = liveKitWebhookSchema.parse(body);
-      const service = new LiveMatchService(getDatabase());
-      const sessionId = validatedBody.room?.name || validatedBody.roomName;
-      const participantIdentity =
-        validatedBody.participant?.identity || validatedBody.participantIdentity;
-
-      if (!sessionId) {
-        throw new ValidationError("Missing LiveKit room/session ID");
-      }
-
-      if (!participantIdentity || !ObjectId.isValid(participantIdentity)) {
-        return {
-          success: true,
-          message: "Webhook ignored",
-        };
-      }
-
-      const userId = new ObjectId(participantIdentity);
-      const event = validatedBody.event.toLowerCase();
-      const session =
-        event.includes("left") || event.includes("disconnected")
-          ? await service.handleParticipantLeft({
-              sessionId,
-              userId,
-              payload: body,
-            })
-          : await service.handleParticipantJoined({
-              sessionId,
-              userId,
-              payload: body,
-            });
-
-      return {
-        success: true,
-        data: serializeSession(session),
-      };
-    },
-    {
-      body: t.Object({
-        event: t.String(),
-        room: t.Optional(t.Object({ name: t.Optional(t.String()) })),
-        participant: t.Optional(
-          t.Object({ identity: t.Optional(t.String()) }),
-        ),
-        roomName: t.Optional(t.String()),
-        participantIdentity: t.Optional(t.String()),
-      }),
-      detail: {
-        tags: ["Live Match"],
-        summary: "LiveKit webhook",
-        description: "Handle LiveKit participant events",
       },
     },
   );

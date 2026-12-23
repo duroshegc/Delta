@@ -11,6 +11,8 @@ import { RATE_LIMITS } from "../../config/rate-limits";
 import { requireAuth } from "../../middleware/auth";
 import { userRateLimit } from "../../middleware/rate-limit";
 import { ChatService } from "../../lib/chat-service";
+import { serializeSession } from "../../lib/live-match-events";
+import { LiveMatchService } from "../../lib/live-match-service";
 import {
   conversationsQuerySchema,
   messagesQuerySchema,
@@ -156,6 +158,36 @@ export const chatRoutes = new Elysia()
         summary: "Send message",
         description:
           "Send a text and/or media message to an active matched conversation",
+      },
+    },
+  )
+  .post(
+    "/conversations/:conversationId/call",
+    async (context) => {
+      const { user, params } = context as any;
+
+      if (!ObjectId.isValid(params.conversationId)) {
+        throw new ValidationError("Invalid conversation ID");
+      }
+
+      const session = await new LiveMatchService(getDatabase()).call(
+        new ObjectId(user.userId),
+        new ObjectId(params.conversationId),
+      );
+      logger.info(
+        { userId: user.userId, sessionId: session.sessionId },
+        "Calling a match",
+      );
+      return { success: true, data: serializeSession(session) };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.DIRECT_CALL),
+      params: t.Object({ conversationId: t.String() }),
+      detail: {
+        tags: ["Chat"],
+        summary: "Video call the other person",
+        description:
+          "Free. Rings for 45 seconds. Join with /livekit/token; hang up or decline with /live-match/leave.",
       },
     },
   );

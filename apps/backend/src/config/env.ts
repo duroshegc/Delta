@@ -67,10 +67,6 @@ const envSchema = z.object({
     .default("false")
     .transform((val) => val === "true"),
 
-  // Workers
-  WORKER_PORT: z.string().default("3003").transform(Number),
-  JOIN_TIMEOUT_SECONDS: z.string().default("20").transform(Number),
-
   // Push Notifications
   PUSH_FCM_SERVER_KEY: z.string().optional().or(z.literal("")),
 

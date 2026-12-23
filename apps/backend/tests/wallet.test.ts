@@ -7,6 +7,19 @@ import { InMemoryDb } from "./helpers/in-memory-db.ts";
 import { WalletService } from "../src/lib/wallet-service.ts";
 
 describe("wallet", () => {
+  it("starts everyone with 100 delts, once", async () => {
+    const db = new InMemoryDb();
+    const userId = new ObjectId();
+    const walletService = new WalletService(db as any);
+    await walletService.ensureWallet(userId);
+    const { wallet, ledgerBalance, transactions } = await walletService.getWallet(userId);
+
+    assert.equal(wallet.balance, 100);
+    assert.equal(ledgerBalance, 100);
+    assert.equal(transactions.length, 1);
+    assert.ok(wallet.nextAllowanceAt! > new Date());
+  });
+
   it("credits purchases idempotently and reports ledger balance", async () => {
     const db = new InMemoryDb();
     const userId = new ObjectId();
@@ -30,10 +43,10 @@ describe("wallet", () => {
     });
     const summary = await walletService.getWallet(userId);
 
-    assert.equal(first.wallet.balance, 100);
-    assert.equal(second.wallet.balance, 100);
-    assert.equal(summary.transactions.length, 1);
-    assert.equal(summary.ledgerBalance, 100);
+    assert.equal(first.wallet.balance, 200);
+    assert.equal(second.wallet.balance, 200);
+    assert.equal(summary.transactions.length, 2);
+    assert.equal(summary.ledgerBalance, 200);
   });
 
   it("credits a store purchase once even under a new idempotency key", async () => {
@@ -68,9 +81,9 @@ describe("wallet", () => {
       /already been credited/,
     );
 
-    assert.equal(retried.wallet.balance, 100);
-    assert.equal((await walletService.getWallet(owner)).transactions.length, 1);
-    assert.equal((await walletService.getWallet(attacker)).wallet.balance, 0);
+    assert.equal(retried.wallet.balance, 200);
+    assert.equal((await walletService.getWallet(owner)).transactions.length, 2);
+    assert.equal((await walletService.getWallet(attacker)).wallet.balance, 100);
   });
 
   it("reserves, settles, and refunds tokens with idempotent ledger entries", async () => {
@@ -96,7 +109,7 @@ describe("wallet", () => {
       ttlSeconds: 900,
     });
 
-    assert.equal(reservation.wallet.balance, 265);
+    assert.equal(reservation.wallet.balance, 365);
     assert.equal(reservation.wallet.reservedBalance, 10);
 
     const settled = await walletService.settleReservation(
@@ -110,10 +123,10 @@ describe("wallet", () => {
       "settle-key-1",
     );
 
-    assert.equal(settled.wallet.balance, 265);
+    assert.equal(settled.wallet.balance, 365);
     assert.equal(settled.wallet.reservedBalance, 0);
     assert.equal(settled.wallet.lifetimeSpent, 10);
-    assert.equal(settledAgain.wallet.balance, 265);
+    assert.equal(settledAgain.wallet.balance, 365);
 
     const secondReservation = await walletService.createReservation({
       userId,
@@ -128,12 +141,12 @@ describe("wallet", () => {
       "refund-key-1",
     );
 
-    assert.equal(refunded.wallet.balance, 265);
+    assert.equal(refunded.wallet.balance, 365);
     assert.equal(refunded.wallet.reservedBalance, 0);
 
     const summary = await walletService.getWallet(userId, 20);
-    assert.equal(summary.wallet.balance, 265);
-    assert.equal(summary.ledgerBalance, 265);
+    assert.equal(summary.wallet.balance, 365);
+    assert.equal(summary.ledgerBalance, 365);
   });
 });
 

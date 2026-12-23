@@ -1,6 +1,18 @@
 import type { ObjectId } from "mongodb";
 import type { DatingIntent } from "./database";
 
+/**
+ * "interests": pick what to talk about, for delts.
+ * "random": free, with whoever is there.
+ */
+export type LiveMatchMode = "interests" | "random";
+
+/** "direct": free, one match calling another from their chat. */
+export type LiveSessionMode = LiveMatchMode | "direct";
+
+/** After (or during) a call. Two "add"s make a match. */
+export type LiveDecision = "add" | "skip";
+
 export type LiveMatchTicketStatus =
   | "searching"
   | "matched"
@@ -19,19 +31,25 @@ export type LiveSessionBillingStatus =
   | "reserved"
   | "settled"
   | "refunded"
-  | "failed";
+  | "failed"
+  | "free";
 
 export interface LiveMatchTicket {
   _id: ObjectId;
   userId: ObjectId;
   status: LiveMatchTicketStatus;
+  /** Missing on tickets from before random calls */
+  mode?: LiveMatchMode;
   region: string;
   intent: DatingIntent;
   interests: string[];
   poolKeys: string[];
-  reservationId: ObjectId;
+  /** Only when the call costs delts */
+  reservationId?: ObjectId;
   matchedTicketId?: ObjectId;
   sessionId?: string;
+  /** The last time the app asked how the search is going */
+  lastSeenAt: Date;
   expiresAt: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -41,15 +59,22 @@ export interface LiveSession {
   _id: ObjectId;
   sessionId: string;
   roomName: string;
+  /** In a direct call the caller comes first. */
   participants: ObjectId[];
   ticketIds: ObjectId[];
   reservationIds: ObjectId[];
   status: LiveSessionStatus;
   billingStatus: LiveSessionBillingStatus;
-  region: string;
-  intent: DatingIntent;
+  mode?: LiveSessionMode;
+  /** Only on direct calls: the chat it was made from */
+  conversationId?: ObjectId;
+  /** Missing on direct calls, which nobody searched for */
+  region?: string;
+  intent?: DatingIntent;
   interest?: string;
   joinedParticipants: ObjectId[];
+  /** By user id. Private: never tell someone they were skipped. */
+  decisions?: Record<string, LiveDecision>;
   startedAt?: Date;
   endedAt?: Date;
   durationSeconds?: number;

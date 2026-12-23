@@ -2,7 +2,6 @@
 node_modules/
 dist/
 .next/
-.expo/
 .turbo/
 coverage/
 *.log
@@ -10,7 +9,6 @@ coverage/
 .env
 .env.local
 .env.*.local
-apps/mobile/.env
 apps/dashboard/.env.local
 apps/backend/.env
 apps/marketing/.env.local

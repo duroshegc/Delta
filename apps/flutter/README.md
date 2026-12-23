@@ -1,0 +1,88 @@
+# Delta mobile app
+
+The Delta app for iOS and Android.
+
+## Features
+
+- **Auth:** Welcome, Sign in / Create account, Forgot password & reset, Email verification, secure token storage with automatic 401 refresh.
+- **Onboarding:** Name, Birth date (18+ validation), Gender / Interested in / Dating intent.
+- **Discovery:** Animated swipe card deck (like, pass, super-like) with distance and shared interests, match screen, feed pagination.
+- **Matches & Chat:** New matches rail, conversation list, messaging, free video calls to a match, unmatch, report handoff. Calls ring while the app is open.
+- **Live Match:** One-to-one video calls with LiveKit. Surprise calls are free and leave nothing to choose; calls about shared interests cost 10 delts. During or after a call you can add, skip, report or block the other person. Two people who add each other become a match and can chat.
+- **Profile:** Your profile as others see it, and an editor with a 6-slot photo grid (ImageKit upload/delete via `image_picker`), bio & identity editor.
+- **Wallet:** Balance, weekly free delts, token packages, transaction history.
+- **Appearance:** System, light or dark, each with an optional glass look. Kept on the device. Colours live in `lib/core/theme/app_colors.dart`; `test/theme_test.dart` checks that text stays readable in all four.
+- **Safety & Settings:** Report user, block/unblock list, community guidelines, show/hide distance, delete account confirmation.
+
+## Run
+
+```bash
+cd apps/flutter
+flutter pub get
+flutter run --dart-define=API_BASE_URL=https://api.example.com
+```
+
+For local backend dev:
+- Android emulator defaults to `http://10.0.2.2:3000`
+- iOS simulator / Web defaults to `http://127.0.0.1:3000`
+
+If the API runs on another port, pass it: `--dart-define=API_BASE_URL=http://10.0.2.2:3100`.
+
+## Verify
+
+```bash
+flutter analyze
+flutter test
+```
+
+`test/live_api_test.dart` walks through the real API (sign-up to account deletion) and is skipped
+unless you point it at a **development** backend, because it creates accounts:
+
+```bash
+flutter test test/live_api_test.dart --dart-define=DELTA_E2E_URL=http://127.0.0.1:3000
+```
+
+## Release builds
+
+`API_BASE_URL` is required in release builds. The app ID is `com.delta.mobile` on both platforms.
+
+### Android
+
+Create an upload key once and keep it safe, since Google Play ties updates to it:
+
+```bash
+keytool -genkey -v -keystore upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+```
+
+Then add `android/key.properties` (ignored by git):
+
+```properties
+storeFile=C:/path/to/upload.jks
+storePassword=...
+keyAlias=upload
+keyPassword=...
+```
+
+```bash
+flutter build appbundle --release --dart-define=API_BASE_URL=https://api.example.com
+```
+
+Without `key.properties` the build is signed with the debug key and Google Play will reject it.
+
+### iOS
+
+Needs a Mac with Xcode and an Apple Developer team selected in `ios/Runner.xcworkspace`:
+
+```bash
+flutter build ipa --release --dart-define=API_BASE_URL=https://api.example.com
+```
+
+## Not built yet
+
+See [TODO.md](../../TODO.md).
+
+## Demo members
+
+`bun run db:seed --for you@example.com` in `apps/backend` fills a **development** database with
+realistic members, matches and chats for that account. The photos are stock pictures, so do not use
+them on a live service or in store screenshots.

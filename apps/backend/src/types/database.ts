@@ -11,6 +11,7 @@ export const COLLECTIONS = {
   PROFILES: "profiles",
   MEDIA: "media",
   LIKES: "likes",
+  PASSES: "passes",
   MATCHES: "matches",
   CONVERSATIONS: "conversations",
   MESSAGES: "messages",

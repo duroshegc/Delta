@@ -106,13 +106,16 @@ export function userRateLimit(config: RateLimitConfig) {
     config,
     keyGenerator: (context) => {
       // Assumes auth middleware has set context.user
+      // One counter per limit. A shared counter let ordinary traffic use up
+      // small budgets such as reports (10 per hour).
+      const scope = `${config.max}:${config.window}`;
       const userId = context.user?.userId || context.user?.id || context.userId;
       if (!userId) {
         // Fallback to IP if no user
         const ip = getClientIp(context.request);
-        return `ip:${ip}`;
+        return `ip:${ip}:${scope}`;
       }
-      return `user:${userId}`;
+      return `user:${userId}:${scope}`;
     },
   });
 }

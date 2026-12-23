@@ -1,4 +1,5 @@
 import type { ObjectId } from "mongodb";
+import type { GeoLocation } from "../types/database";
 import type { Profile, ProfileCompletionScore } from "../types/profile";
 
 /**
@@ -111,6 +112,13 @@ export function isProfileComplete(profile: Partial<Profile>): boolean {
     (profile.interests?.length ?? 0) >= 3 &&
     profile.location !== undefined
   );
+}
+
+/**
+ * New profiles are stored at 0,0 until the member shares a location
+ */
+export function hasKnownLocation(location?: GeoLocation): boolean {
+  return Boolean(location && location.coordinates.some((value) => value !== 0));
 }
 
 /**

@@ -27,6 +27,10 @@ export interface DiscoveryFilters {
     | "other"
     | "prefer-not-to-say"
     | "all";
+  /** Genders the viewer is interested in, when genderPreference is not set */
+  genders?: Gender[];
+  /** Only show people who are interested in this gender */
+  viewerGender?: Gender;
   /** Interests to match */
   interests?: string[];
   /** Minimum profile completion percentage */
@@ -66,7 +70,7 @@ export interface DiscoveryCandidate {
     answer: string;
   }[];
   /** Distance from user in kilometers */
-  distance: number;
+  distance?: number;
   /** Profile completion percentage */
   completionScore: number;
   /** Is profile verified */

@@ -30,7 +30,6 @@ import { ConflictError } from "../../utils/errors";
 
 export const authRoutes = new Elysia({ prefix: "/auth" })
   // Sign up with email
-  .onBeforeHandle(rateLimitMiddleware.auth())
   .post(
     "/signup",
     async ({ body }) => {
@@ -60,6 +59,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       };
     },
     {
+      beforeHandle: rateLimitMiddleware.auth(),
       body: t.Object({
         email: t.String({ format: "email" }),
         password: t.String({ minLength: 8 }),
@@ -97,6 +97,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       };
     },
     {
+      beforeHandle: rateLimitMiddleware.auth(),
       body: t.Object({
         email: t.String({ format: "email" }),
         password: t.String({ minLength: 1 }),
@@ -106,33 +107,6 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
         summary: "Sign in with email",
         description:
           "Authenticate using email and password. Returns access and refresh tokens.",
-      },
-    },
-  )
-
-  // Sign out
-  .use(requireAuth)
-  .post(
-    "/signout",
-    async (context) => {
-      const { user } = context as any;
-
-      if (user.sessionId) {
-        await signout(user.sessionId);
-      }
-
-      logger.info({ userId: user.userId }, "User signed out");
-
-      return {
-        success: true,
-        message: "Signed out successfully",
-      };
-    },
-    {
-      detail: {
-        tags: ["Auth"],
-        summary: "Sign out",
-        description: "End the current session and invalidate tokens",
       },
     },
   )
@@ -156,6 +130,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       };
     },
     {
+      beforeHandle: rateLimitMiddleware.auth(),
       body: t.Object({
         refreshToken: t.String({ minLength: 1 }),
       }),
@@ -169,7 +144,6 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
   )
 
   // Verify email
-  .onBeforeHandle(rateLimitMiddleware.emailVerification())
   .post(
     "/verify-email",
     async ({ body }) => {
@@ -183,6 +157,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       };
     },
     {
+      beforeHandle: rateLimitMiddleware.emailVerification(),
       body: t.Object({
         token: t.String({ minLength: 1 }),
       }),
@@ -195,7 +170,6 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
   )
 
   // Request password reset
-  .onBeforeHandle(rateLimitMiddleware.passwordReset())
   .post(
     "/password/reset-request",
     async ({ body }) => {
@@ -209,6 +183,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       };
     },
     {
+      beforeHandle: rateLimitMiddleware.passwordReset(),
       body: t.Object({
         email: t.String({ format: "email" }),
       }),
@@ -242,6 +217,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       };
     },
     {
+      beforeHandle: rateLimitMiddleware.auth(),
       body: t.Object({
         token: t.String({ minLength: 1 }),
         newPassword: t.String({ minLength: 8 }),
@@ -255,8 +231,37 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
     },
   )
 
-  // Get current session
+  // Everything below needs a signed-in user. Keep public routes above this
+  // line: requireAuth and hooks apply to every route registered after them.
   .use(requireAuth)
+
+  // Sign out
+  .post(
+    "/signout",
+    async (context) => {
+      const { user } = context as any;
+
+      if (user.sessionId) {
+        await signout(user.sessionId);
+      }
+
+      logger.info({ userId: user.userId }, "User signed out");
+
+      return {
+        success: true,
+        message: "Signed out successfully",
+      };
+    },
+    {
+      detail: {
+        tags: ["Auth"],
+        summary: "Sign out",
+        description: "End the current session and invalidate tokens",
+      },
+    },
+  )
+
+  // Get current session
   .get(
     "/session",
     async (context) => {

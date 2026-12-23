@@ -12,9 +12,10 @@ export interface RateLimitConfig {
 }
 
 export const RATE_LIMITS = {
-  // Global rate limit for all requests
+  // Per IP address, for all requests. Phones on one mobile network often share an
+  // address, so this only stops floods; the limits below are the strict ones
   GLOBAL: {
-    max: 1000,
+    max: 10_000,
     window: 3600, // 1 hour
     message: "Too many requests from this IP, please try again later",
   },
@@ -55,10 +56,26 @@ export const RATE_LIMITS = {
   },
 
   // Live matching endpoints
+  // Every skip to the next person is a search and a leave
   LIVE_MATCH: {
-    max: 50,
+    max: 300,
     window: 3600, // 1 hour
     message: "Too many live match requests, please try again later",
+  },
+
+  // The app asks every few seconds while searching, so this needs far more room
+  // than ordinary requests, and its own counter
+  LIVE_STATUS: {
+    max: 600,
+    window: 900, // 15 minutes
+    message: "Rate limit exceeded, please slow down",
+  },
+
+  // Calling a match. Low, because every call makes someone's phone ring
+  DIRECT_CALL: {
+    max: 40,
+    window: 3600, // 1 hour
+    message: "Too many calls, please try again later",
   },
 
   // Messaging endpoints
@@ -71,6 +88,11 @@ export const RATE_LIMITS = {
   // Profile discovery/swiping
   DISCOVERY: {
     max: 500,
+    window: 3600, // 1 hour
+    message: "Too many profile views, please take a break",
+  },
+  PASS: {
+    max: 1000,
     window: 3600, // 1 hour
     message: "Too many profile views, please take a break",
   },

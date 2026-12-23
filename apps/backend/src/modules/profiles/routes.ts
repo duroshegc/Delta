@@ -2,7 +2,8 @@ import { Elysia, t } from "elysia";
 import { ObjectId } from "mongodb";
 import { getDatabase } from "../../config/database";
 import { logger } from "../../config/logger";
-import { requireAuth, optionalAuth } from "../../middleware/auth";
+import { requireAuth } from "../../middleware/auth";
+import { SafetyService } from "../../lib/safety-service";
 import {
   NotFoundError,
   ConflictError,
@@ -15,14 +16,16 @@ import {
   calculateProfileCompletion,
   isProfileComplete,
   sanitizeProfileForPublic,
+  hasKnownLocation,
 } from "../../lib/profile-service";
+import type { Media } from "../../types/media";
 import type { Profile } from "../../types/profile";
 
 /**
  * Profile management routes
  *
  * Endpoints:
- * - GET /profiles/:userId - Get profile by user ID (public)
+ * - GET /profiles/:userId - Get another member's profile
  * - GET /profiles/me - Get own profile
  * - PUT /profiles - Create or update own profile
  * - DELETE /profiles/me - Delete own profile
@@ -31,67 +34,87 @@ import type { Profile } from "../../types/profile";
  */
 
 export const profileRoutes = new Elysia({ prefix: "/profiles" })
-  // Get profile by user ID (public view)
+  .use(requireAuth)
+  // Get profile by user ID (as another member sees it)
   .get(
     "/:userId",
     async (context) => {
-      const { params } = context as any;
-      const { user } = context as any; // Optional auth
+      const { params, user } = context as any;
       const db = getDatabase();
 
       if (!ObjectId.isValid(params.userId)) {
         throw new ValidationError("Invalid user ID");
       }
 
-      const profile = await db
-        .collection<Profile>(COLLECTIONS.PROFILES)
-        .findOne({
-          userId: new ObjectId(params.userId),
+      const userId = new ObjectId(params.userId);
+      const [profile, blocked] = await Promise.all([
+        db.collection<Profile>(COLLECTIONS.PROFILES).findOne({
+          userId,
           visibility: "active", // Only show active profiles
-        });
+        }),
+        new SafetyService(db).getBlockedUserIds(new ObjectId(user.userId)),
+      ]);
 
-      if (!profile) {
+      if (!profile || blocked.some((id) => id.equals(userId))) {
         throw new NotFoundError("Profile not found");
       }
 
-      // Get viewer's location if authenticated
-      let viewerLocation;
-      if (user) {
-        const viewerProfile = await db
+      const [viewerProfile, media, owner] = await Promise.all([
+        db
           .collection<Profile>(COLLECTIONS.PROFILES)
-          .findOne({ userId: new ObjectId(user.userId) });
-        if (viewerProfile?.location) {
-          viewerLocation = {
-            latitude: viewerProfile.location.coordinates[1],
-            longitude: viewerProfile.location.coordinates[0],
-          };
-        }
-      }
+          .findOne({ userId: new ObjectId(user.userId) }),
+        db
+          .collection<Media>(COLLECTIONS.MEDIA)
+          .find({ userId, mediaType: "profile_image", moderationStatus: "approved" })
+          .sort({ createdAt: 1, _id: 1 })
+          .toArray(),
+        db
+          .collection(COLLECTIONS.USERS)
+          .findOne({ _id: userId }, { projection: { preferences: 1 } }),
+      ]);
+      const viewerLocation =
+        owner?.preferences?.privacy?.showDistance !== false &&
+        viewerProfile &&
+        hasKnownLocation(viewerProfile.location) &&
+        hasKnownLocation(profile.location)
+          ? {
+              latitude: viewerProfile.location.coordinates[1],
+              longitude: viewerProfile.location.coordinates[0],
+            }
+          : undefined;
 
       const publicProfile = sanitizeProfileForPublic(profile, viewerLocation);
 
       logger.debug(
-        { profileId: profile._id.toString(), viewerId: user?.userId },
+        { profileId: profile._id.toString(), viewerId: user.userId },
         "Profile viewed",
       );
 
       return {
         success: true,
-        data: publicProfile,
+        data: {
+          ...publicProfile,
+          userId: profile.userId.toString(),
+          isVerified: profile.verificationStatus === "verified",
+          location: { city: profile.city, country: profile.country },
+          media: media.map((m, order) => ({
+            id: m._id.toString(),
+            url: m.url,
+            type: m.mediaType,
+            order,
+          })),
+        },
       };
     },
     {
       detail: {
         tags: ["Profiles"],
         summary: "Get profile by user ID",
-        description: "Retrieve a user's public profile information",
+        description: "Retrieve another member's profile and photos",
       },
     },
   )
-  .use(optionalAuth)
-
   // Get own profile
-  .use(requireAuth)
   .get(
     "/me",
     async (context) => {

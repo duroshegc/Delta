@@ -25,7 +25,7 @@ The dashboard calls the deployed backend admin API where endpoints exist:
 
 `NEXT_PUBLIC_USE_MOCKS=false` requires live backend responses and is the default for the admin dashboard. Set `NEXT_PUBLIC_USE_MOCKS=true` only for isolated local UI development.
 
-The rest of the completed admin surfaces are ready against typed mock-backed adapters until matching backend endpoints are added:
+These screens exist but have no API endpoints yet. They are empty unless mocks are on:
 
 - Moderation cases and appeals
 - Media review and verification review

@@ -9,6 +9,16 @@ export type LikeType = "like" | "super_like";
 export type LikeStatus = "active" | "withdrawn";
 export type MatchStatus = "active" | "unmatched";
 
+/** Someone passed on; hidden from discovery until it expires */
+export interface Pass {
+  fromUserId: ObjectId;
+  toUserId: ObjectId;
+  passedAt: Date;
+}
+
+/** How long a pass hides someone: 30 days */
+export const PASS_TTL_SECONDS = 30 * 24 * 60 * 60;
+
 export interface Like {
   _id: ObjectId;
   fromUserId: ObjectId;

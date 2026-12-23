@@ -1,0 +1,171 @@
+const genderLabels = <String, String>{
+  'female': 'Woman',
+  'male': 'Man',
+  'nonbinary': 'Non-binary',
+  'other': 'Other',
+};
+
+/// For "I would like to meet".
+const genderPluralLabels = <String, String>{
+  'female': 'Women',
+  'male': 'Men',
+  'nonbinary': 'Non-binary people',
+  'other': 'Others',
+};
+
+const intentLabels = <String, String>{
+  'serious': 'Long-term',
+  'casual': 'Short-term',
+  'friendship': 'Friends',
+  'networking': 'Networking',
+};
+
+/// Must match PROMPT_QUESTIONS in apps/backend/src/types/profile.ts.
+const promptQuestions = <String>[
+  'My ideal first date',
+  "I'm looking for someone who",
+  'My perfect weekend',
+  "I'm passionate about",
+  'My hidden talent',
+  'The way to my heart',
+  "I'm weirdly attracted to",
+  'My simple pleasures',
+  'I geek out on',
+  'My go-to karaoke song',
+  "I'm overly competitive about",
+  'The best way to ask me out',
+  'My most controversial opinion',
+  'I want someone who',
+  'My love language is',
+];
+
+const promptCount = 3;
+const minPhotos = 2;
+const minInterests = 3;
+const maxInterests = 10;
+const minTextLength = 10;
+
+class ProfilePrompt {
+  const ProfilePrompt({required this.question, required this.answer});
+
+  final String question;
+  final String answer;
+}
+
+class ProfilePhoto {
+  const ProfilePhoto({
+    required this.id,
+    required this.url,
+    required this.position,
+  });
+
+  final String id;
+  final String url;
+  final int position;
+}
+
+class Profile {
+  const Profile({
+    required this.userId,
+    required this.displayName,
+    required this.birthDate,
+    this.gender,
+    this.interestedIn = const [],
+    this.intent,
+    this.bio = '',
+    this.interests = const [],
+    this.photos = const [],
+    this.prompts = const [],
+    this.visible = false,
+    this.verified = false,
+    this.city,
+    this.ageMin = 18,
+    this.ageMax = 100,
+    this.distanceKm = 50,
+    this.latitude,
+    this.longitude,
+  });
+
+  final String userId;
+  final String displayName;
+  final String birthDate;
+  final String? gender;
+  final List<String> interestedIn;
+  final String? intent;
+  final String bio;
+  final List<String> interests;
+  final List<ProfilePhoto> photos;
+  final List<ProfilePrompt> prompts;
+  final bool visible;
+  final bool verified;
+  final String? city;
+  final int ageMin;
+  final int ageMax;
+  final int distanceKm;
+
+  /// Null until the member shares their location.
+  final double? latitude;
+  final double? longitude;
+
+  bool get hasLocation => latitude != null && longitude != null;
+
+  /// What the backend still needs before it shows this profile to anyone.
+  /// Mirrors isProfileComplete in apps/backend/src/lib/profile-service.ts.
+  List<String> get missingForVisibility => [
+        if (photos.length < minPhotos) 'Add at least $minPhotos photos',
+        if (bio.trim().length < minTextLength) 'Write a bio of $minTextLength+ characters',
+        if (interests.length < minInterests) 'List at least $minInterests interests',
+        if (prompts.length != promptCount) 'Answer $promptCount prompts',
+      ];
+
+  bool get isOnboardingComplete =>
+      displayName.trim().isNotEmpty &&
+      birthDate.trim().isNotEmpty &&
+      gender != null &&
+      intent != null &&
+      interestedIn.isNotEmpty;
+}
+
+class ProfileDraft {
+  const ProfileDraft({
+    this.displayName,
+    this.birthDate,
+    this.gender,
+    this.interestedIn,
+    this.intent,
+    this.bio,
+    this.interests,
+    this.prompts,
+  });
+
+  final String? displayName;
+  final String? birthDate;
+  final String? gender;
+  final List<String>? interestedIn;
+  final String? intent;
+  final String? bio;
+  final List<String>? interests;
+  final List<ProfilePrompt>? prompts;
+
+  ProfileDraft copyWith({
+    String? displayName,
+    String? birthDate,
+    String? gender,
+    List<String>? interestedIn,
+    String? intent,
+    String? bio,
+    List<String>? interests,
+    List<ProfilePrompt>? prompts,
+  }) {
+    return ProfileDraft(
+      displayName: displayName ?? this.displayName,
+      birthDate: birthDate ?? this.birthDate,
+      gender: gender ?? this.gender,
+      interestedIn: interestedIn ?? this.interestedIn,
+      intent: intent ?? this.intent,
+      bio: bio ?? this.bio,
+      interests: interests ?? this.interests,
+      prompts: prompts ?? this.prompts,
+    );
+  }
+}

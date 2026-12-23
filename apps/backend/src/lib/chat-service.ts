@@ -6,6 +6,7 @@
 import { ObjectId, type Collection, type Db } from "mongodb";
 import { COLLECTIONS, type ModerationStatus } from "../types/database";
 import type {
+  CallOutcome,
   Conversation,
   ConversationFeed,
   ConversationListItem,
@@ -14,6 +15,7 @@ import type {
   MessagesFeed,
   MessageType,
 } from "../types/chat";
+import type { LiveSession } from "../types/live-match";
 import type { Match } from "../types/matching";
 import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
@@ -22,12 +24,16 @@ import {
   NotFoundError,
   ValidationError,
 } from "../utils/errors";
+import { SafetyService } from "./safety-service";
 
 interface SendMessageInput {
   text?: string;
   mediaIds: ObjectId[];
   metadata?: Record<string, unknown>;
 }
+
+/** How long a call rings. The worker's JOIN_TIMEOUT_SECONDS ends it for good. */
+export const RING_MS = 45 * 1000;
 
 const FLAGGED_TEXT_PATTERNS = [
   /\b(?:kill yourself|kys)\b/i,
@@ -87,8 +93,9 @@ export class ChatService {
     limit: number,
     cursor?: string,
   ): Promise<ConversationFeed> {
+    const blocked = await new SafetyService(this.db).getBlockedUserIds(userId);
     const query: any = {
-      participants: userId,
+      participants: blocked.length > 0 ? { $eq: userId, $nin: blocked } : userId,
       status: "active",
     };
 
@@ -163,21 +170,7 @@ export class ChatService {
     conversationId: ObjectId,
     input: SendMessageInput,
   ): Promise<MessageListItem> {
-    const conversation = await this.getConversationForParticipant(
-      conversationId,
-      senderId,
-    );
-
-    const match = await this.matchesCollection.findOne({
-      _id: conversation.matchId,
-      status: "active",
-      participants: senderId,
-    });
-
-    if (!match) {
-      throw new AuthorizationError("You can only message active matches");
-    }
-
+    const conversation = await this.requireOpenChat(senderId, conversationId);
     const mediaIds = await this.validateMessageMedia(senderId, input.mediaIds);
     const moderation = moderateMessageText(input.text);
     const recipientIds = conversation.participants.filter(
@@ -221,6 +214,83 @@ export class ChatService {
     }
 
     return this.messageToListItem(created);
+  }
+
+  /** The conversation, when these two may still write to and call each other. */
+  async requireOpenChat(userId: ObjectId, conversationId: ObjectId): Promise<Conversation> {
+    const conversation = await this.getConversationForParticipant(conversationId, userId);
+
+    const match = await this.matchesCollection.findOne({
+      _id: conversation.matchId,
+      status: "active",
+      participants: userId,
+    });
+
+    if (!match) {
+      throw new AuthorizationError("You can only reach active matches");
+    }
+
+    const blocked = await new SafetyService(this.db).getBlockedUserIds(userId);
+    if (
+      conversation.participants.some((participant) =>
+        blocked.some((id) => id.equals(participant)),
+      )
+    ) {
+      throw new AuthorizationError("This interaction is blocked");
+    }
+
+    return conversation;
+  }
+
+  /** Leaves a trace of the call in the chat, so a missed one is not lost. */
+  async recordCall(
+    conversation: Conversation,
+    callerId: ObjectId,
+    sessionId: string,
+  ): Promise<void> {
+    const recipientIds = conversation.participants.filter((id) => !id.equals(callerId));
+    const now = new Date();
+    const text = "Video call";
+    const { insertedId } = await this.messagesCollection.insertOne({
+      conversationId: conversation._id,
+      matchId: conversation.matchId,
+      senderId: callerId,
+      recipientIds,
+      type: "call",
+      text,
+      mediaIds: [],
+      callSessionId: sessionId,
+      moderationStatus: "approved",
+      deliveryStatus: "sent",
+      readBy: [callerId],
+      createdAt: now,
+      updatedAt: now,
+    } as Omit<Message, "_id"> as Message);
+    await this.updateConversationAfterMessage(
+      conversation,
+      insertedId,
+      callerId,
+      recipientIds,
+      text,
+      0,
+      now,
+    );
+  }
+
+  private async getCall(sessionId: string): Promise<MessageListItem["call"]> {
+    const session = await this.db
+      .collection<LiveSession>(COLLECTIONS.LIVE_SESSIONS)
+      .findOne({ sessionId });
+    const outcome: CallOutcome = session?.startedAt
+      ? session.status === "active"
+        ? "active"
+        : "ended"
+      : session &&
+          ["created", "waiting"].includes(session.status) &&
+          Date.now() - session.createdAt.getTime() < RING_MS
+        ? "ringing"
+        : "missed";
+    return { outcome, durationSeconds: session?.durationSeconds };
   }
 
   private async getConversationForParticipant(
@@ -391,6 +461,7 @@ export class ChatService {
           mediaType: item.mediaType,
           mimeType: item.mimeType,
         })),
+      ...(message.callSessionId ? { call: await this.getCall(message.callSessionId) } : {}),
       metadata: message.metadata,
       moderationStatus: message.moderationStatus,
       deliveryStatus: message.deliveryStatus,
@@ -399,7 +470,7 @@ export class ChatService {
     };
   }
 
-  private async getConversationProfileSummary(userId: ObjectId) {
+  async getConversationProfileSummary(userId: ObjectId) {
     const profile = await this.profilesCollection.findOne({ userId });
 
     if (!profile) {

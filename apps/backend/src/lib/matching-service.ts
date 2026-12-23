@@ -6,6 +6,7 @@
 import { ObjectId, type Collection, type Db } from "mongodb";
 import { logger } from "../config/logger";
 import { COLLECTIONS } from "../types/database";
+import type { Conversation } from "../types/chat";
 import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
 import type {
@@ -118,8 +119,7 @@ export class MatchingService {
       const match = await this.createMutualMatch(
         fromUserId,
         toUserId,
-        likeResult.insertedId,
-        reverseLike._id,
+        [likeResult.insertedId, reverseLike._id],
         now,
       );
       await new ChatService(this.db).ensureConversationForMatch(match);
@@ -146,6 +146,32 @@ export class MatchingService {
       matched,
       match: matchItem,
     };
+  }
+
+  /**
+   * Two people who added each other after a call. Also brings back a match one
+   * of them had ended: both have just asked for it.
+   */
+  async matchAfterCall(userA: ObjectId, userB: ObjectId): Promise<Match> {
+    const now = new Date();
+    let match = await this.createMutualMatch(userA, userB, [], now);
+    if (match.status !== "active") {
+      match = (await this.matchesCollection.findOneAndUpdate(
+        { _id: match._id },
+        {
+          $set: { status: "active", matchedAt: now, updatedAt: now },
+          $unset: { unmatchedAt: "", unmatchedBy: "" },
+        },
+        { returnDocument: "after" },
+      ))!;
+    }
+    const conversation = await new ChatService(this.db).ensureConversationForMatch(match);
+    if (conversation.status !== "active") {
+      await this.db
+        .collection<Conversation>(COLLECTIONS.CONVERSATIONS)
+        .updateOne({ _id: conversation._id }, { $set: { status: "active", updatedAt: now } });
+    }
+    return match;
   }
 
   async listMatches(
@@ -217,6 +243,12 @@ export class MatchingService {
         },
       },
     );
+    await this.db
+      .collection<Conversation>(COLLECTIONS.CONVERSATIONS)
+      .updateOne(
+        { matchId },
+        { $set: { status: "closed", updatedAt: unmatchedAt } },
+      );
 
     return {
       id: matchId.toString(),
@@ -228,8 +260,7 @@ export class MatchingService {
   private async createMutualMatch(
     userA: ObjectId,
     userB: ObjectId,
-    likeAId: ObjectId,
-    likeBId: ObjectId,
+    likeIds: ObjectId[],
     now: Date,
   ): Promise<Match> {
     const participantKey = buildParticipantKey(userA, userB);
@@ -237,13 +268,13 @@ export class MatchingService {
       a.toString().localeCompare(b.toString()),
     );
 
-    const result = await this.matchesCollection.findOneAndUpdate(
+    const upsert = () => this.matchesCollection.findOneAndUpdate(
       { participantKey },
       {
         $setOnInsert: {
           participants,
           participantKey,
-          likeIds: [likeAId, likeBId],
+          likeIds,
           status: "active",
           matchedAt: now,
           createdAt: now,
@@ -257,6 +288,11 @@ export class MatchingService {
         returnDocument: "after",
       },
     );
+    // Both people can get here at once; the slower insert then finds the match.
+    const result = await upsert().catch((error) => {
+      if (error?.code === 11000) return upsert();
+      throw error;
+    });
 
     if (!result) {
       throw new ConflictError("Unable to create match");

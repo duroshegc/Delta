@@ -5,18 +5,21 @@
 
 import { ObjectId, type Collection, type Db } from "mongodb";
 import { COLLECTIONS } from "../types/database";
+import type { Match } from "../types/matching";
 import type { Profile } from "../types/profile";
 import type {
+  LiveDecision,
+  LiveMatchMode,
   LiveMatchTicket,
   LiveSession,
   LiveSessionEvent,
 } from "../types/live-match";
-import { env } from "../config/env";
 import { WalletService } from "./wallet-service";
 import { LiveKitService } from "./livekit-service";
 import { liveMatchEvents } from "./live-match-events";
 import { SafetyService } from "./safety-service";
-import { addTicketToPools, removeTicketFromPools } from "./live-match-pool";
+import { ChatService, RING_MS } from "./chat-service";
+import { buildParticipantKey, MatchingService } from "./matching-service";
 import {
   AuthorizationError,
   ConflictError,
@@ -26,13 +29,38 @@ import {
 
 const LIVE_MATCH_COST = 10;
 const TICKET_TTL_SECONDS = 120;
+/** The app asks every 4 seconds. Silence means it was closed or lost its connection. */
+const SEARCH_SILENCE_MS = 12 * 1000;
+/** Don't put the same two people together again straight away. */
+const REMATCH_COOLDOWN_MS = 5 * 60 * 1000;
+/** How long after a call someone can still add the other person. */
+const DECISION_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** An open call older than this lost its ending somewhere; ignore it. */
+const LONGEST_CALL_MS = 4 * 60 * 60 * 1000;
+const ROOM_PREFIX = "delta-live-";
+const OPEN_SESSION_STATUSES: LiveSession["status"][] = ["created", "waiting", "active"];
 
 interface SearchInput {
   userId: ObjectId;
+  mode?: LiveMatchMode;
   region: string;
   intent: Profile["intent"];
   interests: string[];
   idempotencyKey: string;
+}
+
+export interface LiveConnection {
+  /** The caller's own choice */
+  decision: LiveDecision | null;
+  /** Set once both people added each other */
+  matchId: string | null;
+}
+
+export interface LiveKitEvent {
+  id?: string;
+  event: string;
+  roomName?: string;
+  identity?: string;
 }
 
 export class LiveMatchService {
@@ -60,19 +88,27 @@ export class LiveMatchService {
     ticket: LiveMatchTicket;
     session?: LiveSession;
   }> {
+    const mode = input.mode ?? "interests";
+    // Random calls are free because nobody chooses: not even by interest.
+    const interests = mode === "random" ? [] : input.interests;
+    if (mode === "interests" && interests.length === 0) {
+      throw new ValidationError("Pick at least one interest");
+    }
+    const poolKeys = buildPoolKeys(mode, input.region, input.intent, interests);
+
     const existingTicket = await this.ticketsCollection.findOne({
       userId: input.userId,
       status: "searching",
     });
-
     if (existingTicket) {
-      const session = existingTicket.sessionId
-        ? await this.sessionsCollection.findOne({ sessionId: existingTicket.sessionId })
-        : undefined;
-      return {
-        ticket: existingTicket,
-        session: session || undefined,
-      };
+      if (
+        existingTicket.expiresAt > new Date() &&
+        existingTicket.poolKeys.join() === poolKeys.join()
+      ) {
+        return this.getStatus(input.userId, existingTicket._id);
+      }
+      // Left over from a different search.
+      await this.closeTicket(existingTicket, "cancelled", "live-match-replaced");
     }
 
     const profile = await this.profilesCollection.findOne({
@@ -85,53 +121,46 @@ export class LiveMatchService {
     }
     await new SafetyService(this.db).assertCanLiveMatch(input.userId);
 
-    const reservation = await this.walletService.createReservation({
-      userId: input.userId,
-      amount: LIVE_MATCH_COST,
-      action: "live_match",
-      idempotencyKey: `live-match:${input.idempotencyKey}`,
-      ttlSeconds: TICKET_TTL_SECONDS + 60,
-    });
+    const reservationId =
+      mode === "random"
+        ? undefined
+        : (
+            await this.walletService.createReservation({
+              userId: input.userId,
+              amount: LIVE_MATCH_COST,
+              action: "live_match",
+              idempotencyKey: `live-match:${input.idempotencyKey}`,
+              ttlSeconds: TICKET_TTL_SECONDS + 60,
+            })
+          ).reservation._id;
     const now = new Date();
     const ticket: Omit<LiveMatchTicket, "_id"> = {
       userId: input.userId,
       status: "searching",
+      mode,
       region: input.region,
       intent: input.intent,
-      interests: input.interests,
-      poolKeys: buildPoolKeys(input.region, input.intent, input.interests),
-      reservationId: reservation.reservation._id,
+      interests,
+      poolKeys,
+      ...(reservationId ? { reservationId } : {}),
+      lastSeenAt: now,
       expiresAt: new Date(now.getTime() + TICKET_TTL_SECONDS * 1000),
       createdAt: now,
       updatedAt: now,
     };
-    const ticketResult = await this.ticketsCollection.insertOne(ticket as LiveMatchTicket);
-    const createdTicket = (await this.ticketsCollection.findOne({
-      _id: ticketResult.insertedId,
-    }))!;
-    await addTicketToPools(createdTicket);
-    const candidate = await this.findCompatibleTicket(createdTicket);
+    const { insertedId } = await this.ticketsCollection.insertOne(ticket as LiveMatchTicket);
+    const createdTicket = (await this.ticketsCollection.findOne({ _id: insertedId }))!;
 
-    if (!candidate) {
-      liveMatchEvents.publishTicket(createdTicket);
-      return { ticket: createdTicket };
+    let session: LiveSession | null;
+    try {
+      session = await this.tryToPair(createdTicket);
+    } catch (error) {
+      await this.closeTicket(createdTicket, "cancelled", "live-match-failed");
+      throw error;
     }
-
-    const session = await this.createSession(createdTicket, candidate);
-    const updatedTicket = (await this.ticketsCollection.findOne({
-      _id: createdTicket._id,
-    }))!;
-
-    liveMatchEvents.publishTicket(updatedTicket, session);
-    const matchedTicket = await this.ticketsCollection.findOne({
-      _id: candidate._id,
-    });
-    if (matchedTicket) {
-      liveMatchEvents.publishTicket(matchedTicket, session);
-    }
-    liveMatchEvents.publishSession(session);
-
-    return { ticket: updatedTicket, session };
+    const updatedTicket = (await this.ticketsCollection.findOne({ _id: insertedId }))!;
+    if (!session) liveMatchEvents.publishTicket(updatedTicket);
+    return { ticket: updatedTicket, session: session ?? undefined };
   }
 
   async cancel(input: {
@@ -153,29 +182,42 @@ export class LiveMatchService {
       throw new ConflictError(`Ticket is already ${ticket.status}`);
     }
 
-    await this.walletService.releaseReservation(
-      input.userId,
-      ticket.reservationId,
-      `live-match-cancel:${input.idempotencyKey}`,
-    );
-
-    const now = new Date();
-    await this.ticketsCollection.updateOne(
-      { _id: ticket._id },
-      { $set: { status: "cancelled", updatedAt: now } },
-    );
+    if (!(await this.closeTicket(ticket, "cancelled", `live-match-cancel:${input.idempotencyKey}`))) {
+      throw new ConflictError("Ticket is no longer searching");
+    }
 
     const updatedTicket = (await this.ticketsCollection.findOne({ _id: ticket._id }))!;
-    await removeTicketFromPools(updatedTicket);
     liveMatchEvents.publishTicket(updatedTicket);
     return updatedTicket;
+  }
+
+  /** Stops a search and gives the delts back. False when it already found someone. */
+  private async closeTicket(
+    ticket: LiveMatchTicket,
+    status: "cancelled",
+    reason: string,
+  ): Promise<boolean> {
+    const closed = await this.ticketsCollection.findOneAndUpdate(
+      { _id: ticket._id, status: "searching" },
+      { $set: { status, updatedAt: new Date() } },
+      { returnDocument: "after" },
+    );
+    if (!closed) return false;
+    if (ticket.reservationId) {
+      await this.walletService.releaseReservation(
+        ticket.userId,
+        ticket.reservationId,
+        `${reason}:${ticket._id.toString()}`,
+      );
+    }
+    return true;
   }
 
   async getStatus(userId: ObjectId, ticketId: ObjectId): Promise<{
     ticket: LiveMatchTicket;
     session?: LiveSession;
   }> {
-    const ticket = await this.ticketsCollection.findOne({ _id: ticketId });
+    let ticket = await this.ticketsCollection.findOne({ _id: ticketId });
 
     if (!ticket) {
       throw new NotFoundError("Live match ticket");
@@ -185,11 +227,106 @@ export class LiveMatchService {
       throw new AuthorizationError("You can only view your own live match ticket");
     }
 
+    // Two people who start at the same moment can miss each other, so every
+    // check looks again.
+    if (ticket.status === "searching" && ticket.expiresAt > new Date()) {
+      await this.ticketsCollection.updateOne(
+        { _id: ticketId },
+        { $set: { lastSeenAt: new Date() } },
+      );
+      await this.tryToPair(ticket);
+      ticket = (await this.ticketsCollection.findOne({ _id: ticketId }))!;
+    }
+
     const session = ticket.sessionId
       ? await this.sessionsCollection.findOne({ sessionId: ticket.sessionId })
       : undefined;
 
     return { ticket, session: session || undefined };
+  }
+
+  /** Calls the other person in a chat. Free, since they already matched. */
+  async call(userId: ObjectId, conversationId: ObjectId): Promise<LiveSession> {
+    const chat = new ChatService(this.db);
+    const conversation = await chat.requireOpenChat(userId, conversationId);
+    await new SafetyService(this.db).assertCanLiveMatch(userId);
+    const calleeId = conversation.participants.find((id) => !id.equals(userId))!;
+
+    const now = new Date();
+    const open = (
+      await this.sessionsCollection
+        .find({
+          participants: calleeId,
+          status: { $in: OPEN_SESSION_STATUSES },
+          createdAt: { $gte: new Date(now.getTime() - LONGEST_CALL_MS) },
+        })
+        .toArray()
+    ).filter((s) => s.status === "active" || now.getTime() - s.createdAt.getTime() < RING_MS);
+    // They may be calling us at this very moment: join them.
+    const ours = open.find(
+      (s) => s.mode === "direct" && s.participants.some((id) => id.equals(userId)),
+    );
+    if (ours) return ours;
+    if (open.length > 0) throw new ConflictError("They are on another call right now");
+
+    const sessionId = new ObjectId().toString();
+    const roomName = `${ROOM_PREFIX}${sessionId}`;
+    await this.liveKitService.ensureRoom(roomName);
+    await this.sessionsCollection.insertOne({
+      sessionId,
+      roomName,
+      participants: [userId, calleeId],
+      ticketIds: [],
+      reservationIds: [],
+      status: "created",
+      billingStatus: "free",
+      mode: "direct",
+      conversationId: conversation._id,
+      joinedParticipants: [],
+      createdAt: now,
+      updatedAt: now,
+    } as Omit<LiveSession, "_id"> as LiveSession);
+    await this.recordEvent(sessionId, "session_created", userId, { mode: "direct" });
+    await chat.recordCall(conversation, userId, sessionId);
+
+    const created = (await this.sessionsCollection.findOne({ sessionId }))!;
+    liveMatchEvents.publishSession(created);
+    return created;
+  }
+
+  /** The call that is ringing for this person right now, if any. */
+  async getIncomingCall(userId: ObjectId): Promise<{
+    session: LiveSession;
+    conversationId: string;
+    caller: { userId: string; displayName: string; photoUrl?: string };
+  } | null> {
+    const ringing = await this.sessionsCollection
+      .find({
+        participants: userId,
+        mode: "direct",
+        status: { $in: ["created", "waiting"] },
+        createdAt: { $gte: new Date(Date.now() - RING_MS) },
+      })
+      .toArray();
+    const session = ringing.find(
+      (s) =>
+        !s.participants[0]!.equals(userId) &&
+        !s.joinedParticipants.some((id) => id.equals(userId)),
+    );
+    if (!session) return null;
+
+    const callerId = session.participants[0]!;
+    const caller = await new ChatService(this.db).getConversationProfileSummary(callerId);
+    if (!caller || !session.conversationId) return null;
+    return {
+      session,
+      conversationId: session.conversationId.toString(),
+      caller: {
+        userId: caller.userId,
+        displayName: caller.displayName,
+        photoUrl: caller.photoUrl,
+      },
+    };
   }
 
   async createParticipantToken(userId: ObjectId, sessionId: string) {
@@ -203,10 +340,38 @@ export class LiveMatchService {
       throw new AuthorizationError("You can only join your own live session");
     }
 
+    if (!OPEN_SESSION_STATUSES.includes(session.status)) {
+      throw new ConflictError("This call has already ended");
+    }
+
     return this.liveKitService.createParticipantToken({
       roomName: session.roomName,
       userId: userId.toString(),
     });
+  }
+
+  /** Applies a verified LiveKit webhook event. Returns null when it is irrelevant. */
+  async handleLiveKitEvent(event: LiveKitEvent): Promise<LiveSession | null> {
+    const { roomName, identity } = event;
+    if (!roomName?.startsWith(ROOM_PREFIX) || !identity || !ObjectId.isValid(identity)) {
+      return null;
+    }
+
+    const input = {
+      sessionId: roomName.slice(ROOM_PREFIX.length),
+      userId: new ObjectId(identity),
+      payload: { event: event.event, id: event.id },
+    };
+    switch (event.event) {
+      case "participant_joined":
+        return this.handleParticipantJoined(input);
+      // Not "participant_connection_aborted": that is one failed attempt, and the
+      // app tries again. The join timeout covers people who never make it.
+      case "participant_left":
+        return this.handleParticipantLeft(input);
+      default:
+        return null;
+    }
   }
 
   async handleParticipantJoined(input: {
@@ -226,19 +391,33 @@ export class LiveMatchService {
       throw new AuthorizationError("Participant is not part of this session");
     }
 
-    const now = new Date();
-    const joined = dedupeObjectIds([...session.joinedParticipants, input.userId]);
-    const nextStatus = joined.length === session.participants.length ? "active" : "waiting";
+    // A late join must not revive a session that has already ended.
+    if (!OPEN_SESSION_STATUSES.includes(session.status)) {
+      return session;
+    }
 
+    // Both people usually join within the same moment, so add each one
+    // atomically and decide the status from what is stored afterwards.
+    const now = new Date();
     await this.sessionsCollection.updateOne(
-      { _id: session._id },
+      { _id: session._id, status: { $in: OPEN_SESSION_STATUSES } },
       {
-        $set: {
-          joinedParticipants: joined,
-          status: nextStatus,
-          startedAt: nextStatus === "active" ? session.startedAt || now : session.startedAt,
-          updatedAt: now,
-        },
+        $addToSet: { joinedParticipants: input.userId },
+        $set: { updatedAt: now },
+      },
+    );
+    const current = (await this.sessionsCollection.findOne({ _id: session._id }))!;
+    const everyoneJoined =
+      dedupeObjectIds(current.joinedParticipants).length === current.participants.length;
+    await this.sessionsCollection.updateOne(
+      {
+        _id: session._id,
+        status: { $in: everyoneJoined ? OPEN_SESSION_STATUSES : ["created"] },
+      },
+      {
+        $set: everyoneJoined
+          ? { status: "active", startedAt: current.startedAt || now }
+          : { status: "waiting" },
       },
     );
     await this.recordEvent(input.sessionId, "participant_joined", input.userId, input.payload);
@@ -253,6 +432,74 @@ export class LiveMatchService {
 
     liveMatchEvents.publishSession(updated);
     return updated;
+  }
+
+  /**
+   * Says whether to stay in touch with the other person. When both add each
+   * other they become a match and can write to each other.
+   */
+  async decide(
+    userId: ObjectId,
+    sessionId: string,
+    decision: LiveDecision,
+  ): Promise<LiveConnection> {
+    const { session, otherUserId } = await this.requireCall(userId, sessionId);
+    if (!session.startedAt) {
+      throw new ConflictError("You can add someone once you have met");
+    }
+    if (Date.now() - session.startedAt.getTime() > DECISION_WINDOW_MS) {
+      throw new ConflictError("This call was too long ago");
+    }
+    if (decision === "add") {
+      await new SafetyService(this.db).assertUsersCanInteract(userId, otherUserId);
+    }
+
+    const updated = await this.sessionsCollection.findOneAndUpdate(
+      { _id: session._id },
+      { $set: { [`decisions.${userId.toString()}`]: decision } },
+      { returnDocument: "after" },
+    );
+    if (updated?.participants.every((id) => updated.decisions?.[id.toString()] === "add")) {
+      await new MatchingService(this.db).matchAfterCall(userId, otherUserId);
+    }
+    return this.getConnection(userId, sessionId);
+  }
+
+  /** Where the two people stand. Says nothing about the other one's choice. */
+  async getConnection(userId: ObjectId, sessionId: string): Promise<LiveConnection> {
+    const { session, otherUserId } = await this.requireCall(userId, sessionId);
+    const match = await this.db.collection<Match>(COLLECTIONS.MATCHES).findOne({
+      participantKey: buildParticipantKey(userId, otherUserId),
+      status: "active",
+    });
+    return {
+      decision: session.decisions?.[userId.toString()] ?? null,
+      matchId: match?._id.toString() ?? null,
+    };
+  }
+
+  private async requireCall(userId: ObjectId, sessionId: string) {
+    const session = await this.sessionsCollection.findOne({ sessionId });
+    if (!session) {
+      throw new NotFoundError("Live session");
+    }
+    if (!session.participants.some((participant) => participant.equals(userId))) {
+      throw new AuthorizationError("This is not your call");
+    }
+    const otherUserId = session.participants.find((id) => !id.equals(userId))!;
+    return { session, otherUserId };
+  }
+
+  /** Turns down a call before joining it, or leaves it. */
+  async leave(userId: ObjectId, sessionId: string): Promise<LiveSession> {
+    const session = await this.sessionsCollection.findOne({ sessionId });
+    if (!session) {
+      throw new NotFoundError("Live session");
+    }
+    if (!session.participants.some((participant) => participant.equals(userId))) {
+      throw new AuthorizationError("You can only leave your own live session");
+    }
+    return this.handleParticipantLeft({ sessionId, userId, payload: { event: "declined" } });
   }
 
   async handleParticipantLeft(input: {
@@ -271,8 +518,14 @@ export class LiveMatchService {
     const now = new Date();
     await this.recordEvent(input.sessionId, "participant_left", input.userId, input.payload);
 
-    if (session.status === "completed" || session.status === "cancelled") {
+    if (!OPEN_SESSION_STATUSES.includes(session.status)) {
       return session;
+    }
+
+    // Someone left before the call started: nobody pays for it.
+    const refund = session.status !== "active" && session.billingStatus === "reserved";
+    if (refund) {
+      await this.releaseSessionReservations(session, "live-session-left");
     }
 
     const durationSeconds = session.startedAt
@@ -283,142 +536,130 @@ export class LiveMatchService {
       {
         $set: {
           status: "completed",
+          ...(refund ? { billingStatus: "refunded" as const } : {}),
           endedAt: now,
           durationSeconds,
           updatedAt: now,
         },
       },
     );
+    // Calls are one-to-one, so don't leave the other person in an empty room.
+    await this.liveKitService.closeRoom(session.roomName);
 
     const updated = (await this.sessionsCollection.findOne({ _id: session._id }))!;
     liveMatchEvents.publishSession(updated);
     return updated;
   }
 
-  async expireSearchingTickets(now = new Date()): Promise<number> {
-    const tickets = await this.ticketsCollection
-      .find({ status: "searching", expiresAt: { $lte: now } })
-      .toArray();
+  /** Pairs a searching ticket with the person who has waited longest, if any. */
+  private async tryToPair(ticket: LiveMatchTicket): Promise<LiveSession | null> {
+    const now = new Date();
+    const [candidates, blocked, recent] = await Promise.all([
+      this.ticketsCollection
+        .find({
+          status: "searching",
+          poolKeys: { $in: ticket.poolKeys },
+          expiresAt: { $gt: now },
+          lastSeenAt: { $gt: new Date(now.getTime() - SEARCH_SILENCE_MS) },
+        })
+        .sort({ createdAt: 1 })
+        .toArray(),
+      new SafetyService(this.db).getBlockedUserIds(ticket.userId),
+      this.sessionsCollection
+        .find({
+          participants: ticket.userId,
+          createdAt: { $gte: new Date(now.getTime() - REMATCH_COOLDOWN_MS) },
+        })
+        .toArray(),
+    ]);
+    // Includes the searcher, who takes part in all of their own calls.
+    const avoid = new Set(
+      [ticket.userId, ...blocked, ...recent.flatMap((s) => s.participants)].map(String),
+    );
 
-    for (const ticket of tickets) {
-      try {
-        await this.walletService.releaseReservation(
-          ticket.userId,
-          ticket.reservationId,
-          `live-match-expire:${ticket._id.toString()}`,
-        );
-      } catch (error) {
-        if (!(error instanceof ConflictError)) throw error;
+    for (const candidate of candidates) {
+      if (avoid.has(candidate.userId.toString())) continue;
+      const sessionId = new ObjectId().toString();
+      const claimed = await this.claimPair(ticket, candidate, sessionId);
+      if (claimed === "self-taken") {
+        return null;
       }
-      await this.ticketsCollection.updateOne(
-        { _id: ticket._id },
-        { $set: { status: "expired", updatedAt: now } },
-      );
-      const updated = (await this.ticketsCollection.findOne({ _id: ticket._id }))!;
-      await removeTicketFromPools(updated);
-      liveMatchEvents.publishTicket(updated);
+      if (claimed) return this.createSession(ticket, candidate, sessionId);
     }
-
-    return tickets.length;
+    return null;
   }
 
-  async timeoutUnjoinedSessions(now = new Date()): Promise<number> {
-    const cutoff = new Date(now.getTime() - env.JOIN_TIMEOUT_SECONDS * 1000);
-    const sessions = await this.sessionsCollection
-      .find({
-        status: { $in: ["created", "waiting"] },
-        createdAt: { $lte: cutoff },
-      })
-      .toArray();
-
-    for (const session of sessions) {
-      if (session.joinedParticipants.length === session.participants.length) {
-        continue;
-      }
-
-      for (const reservationId of session.reservationIds) {
-        const userId =
-          session.participants[session.reservationIds.indexOf(reservationId)]!;
-        try {
-          await this.walletService.releaseReservation(
-            userId,
-            reservationId,
-            `live-session-timeout:${session.sessionId}:${reservationId.toString()}`,
-          );
-        } catch (error) {
-          if (!(error instanceof ConflictError)) throw error;
-        }
-      }
-
-      await this.sessionsCollection.updateOne(
-        { _id: session._id },
+  /**
+   * Takes both tickets out of the search, or neither. Everyone claims the lower
+   * id first, so two people who pick each other cannot block one another.
+   */
+  private async claimPair(
+    ticket: LiveMatchTicket,
+    candidate: LiveMatchTicket,
+    sessionId: string,
+  ): Promise<boolean | "self-taken"> {
+    const claim = (own: LiveMatchTicket, other: LiveMatchTicket) =>
+      this.ticketsCollection.findOneAndUpdate(
+        { _id: own._id, status: "searching" },
         {
           $set: {
-            status: "timeout",
-            billingStatus: "refunded",
-            endReason: "join_timeout",
-            endedAt: now,
-            updatedAt: now,
+            status: "matched",
+            sessionId,
+            matchedTicketId: other._id,
+            updatedAt: new Date(),
           },
         },
+        { returnDocument: "after" },
       );
-      await this.ticketsCollection.updateMany(
-        { _id: { $in: session.ticketIds } },
-        { $set: { status: "expired", updatedAt: now } },
-      );
-      await this.liveKitService.closeRoom(session.roomName);
-      await this.recordEvent(session.sessionId, "join_timeout", undefined, {
-        joined: session.joinedParticipants.map((id) => id.toString()),
-      });
-      const updated = (await this.sessionsCollection.findOne({ _id: session._id }))!;
-      liveMatchEvents.publishSession(updated);
-    }
 
-    return sessions.length;
+    const [first, second] = [ticket, candidate].sort((a, b) =>
+      a._id.toString().localeCompare(b._id.toString()),
+    ) as [LiveMatchTicket, LiveMatchTicket];
+    if (!(await claim(first, second))) return first === ticket ? "self-taken" : false;
+    if (await claim(second, first)) return true;
+
+    await this.reopenTickets(sessionId);
+    return second === ticket ? "self-taken" : false;
   }
 
-  private async findCompatibleTicket(
-    ticket: LiveMatchTicket,
-  ): Promise<LiveMatchTicket | null> {
-    const activeTickets = await this.ticketsCollection
-      .find({
-        status: "searching",
-        region: ticket.region,
-        intent: ticket.intent,
-      })
-      .sort({ createdAt: 1 })
-      .toArray();
-
-    return (
-      activeTickets.find(
-        (candidate) =>
-          !candidate._id.equals(ticket._id) &&
-          !candidate.userId.equals(ticket.userId) &&
-          candidate.poolKeys.some((poolKey) => ticket.poolKeys.includes(poolKey)),
-      ) || null
+  private async reopenTickets(sessionId: string): Promise<void> {
+    await this.ticketsCollection.updateMany(
+      { sessionId },
+      {
+        $set: { status: "searching", updatedAt: new Date() },
+        $unset: { sessionId: "", matchedTicketId: "" },
+      },
     );
   }
 
   private async createSession(
     ticketA: LiveMatchTicket,
     ticketB: LiveMatchTicket,
+    sessionId: string,
   ): Promise<LiveSession> {
     const now = new Date();
-    const sessionId = new ObjectId().toString();
+    const mode = ticketA.mode ?? "interests";
     const commonInterest = ticketA.interests.find((interest) =>
       ticketB.interests.includes(interest),
     );
-    const roomName = `delta-live-${sessionId}`;
-    await this.liveKitService.ensureRoom(roomName);
+    const roomName = `${ROOM_PREFIX}${sessionId}`;
+    try {
+      await this.liveKitService.ensureRoom(roomName);
+    } catch (error) {
+      await this.reopenTickets(sessionId);
+      throw error;
+    }
 
     const session: Omit<LiveSession, "_id"> = {
       sessionId,
       roomName,
       participants: [ticketA.userId, ticketB.userId],
       ticketIds: [ticketA._id, ticketB._id],
-      reservationIds: [ticketA.reservationId, ticketB.reservationId],
+      // Same order as the participants. Empty when the call is free.
+      reservationIds: [ticketA, ticketB].flatMap((t) => t.reservationId ?? []),
       status: "created",
-      billingStatus: "reserved",
+      billingStatus: mode === "random" ? "free" : "reserved",
+      mode,
       region: ticketA.region,
       intent: ticketA.intent,
       interest: commonInterest,
@@ -428,41 +669,49 @@ export class LiveMatchService {
     };
 
     const result = await this.sessionsCollection.insertOne(session as LiveSession);
-    await removeTicketFromPools(ticketA);
-    await removeTicketFromPools(ticketB);
-    await this.ticketsCollection.updateMany(
-      { _id: { $in: [ticketA._id, ticketB._id] } },
-      {
-        $set: {
-          status: "matched",
-          sessionId,
-          updatedAt: now,
-        },
-      },
-    );
-    await this.ticketsCollection.updateOne(
-      { _id: ticketA._id },
-      { $set: { matchedTicketId: ticketB._id } },
-    );
-    await this.ticketsCollection.updateOne(
-      { _id: ticketB._id },
-      { $set: { matchedTicketId: ticketA._id } },
-    );
     await this.recordEvent(sessionId, "session_created", undefined, {
       ticketIds: [ticketA._id.toString(), ticketB._id.toString()],
     });
 
-    return (await this.sessionsCollection.findOne({ _id: result.insertedId }))!;
+    const created = (await this.sessionsCollection.findOne({ _id: result.insertedId }))!;
+    for (const { _id } of [ticketA, ticketB]) {
+      const matched = await this.ticketsCollection.findOne({ _id });
+      if (matched) liveMatchEvents.publishTicket(matched, created);
+    }
+    liveMatchEvents.publishSession(created);
+    return created;
+  }
+
+  private async releaseSessionReservations(
+    session: LiveSession,
+    reason: string,
+  ): Promise<void> {
+    for (const [index, reservationId] of session.reservationIds.entries()) {
+      try {
+        await this.walletService.releaseReservation(
+          session.participants[index]!,
+          reservationId,
+          `${reason}:${session.sessionId}:${reservationId.toString()}`,
+        );
+      } catch (error) {
+        if (!(error instanceof ConflictError)) throw error;
+      }
+    }
   }
 
   private async settleSessionReservations(session: LiveSession): Promise<void> {
     for (const reservationId of session.reservationIds) {
       const userId = session.participants[session.reservationIds.indexOf(reservationId)]!;
-      await this.walletService.settleReservation(
-        userId,
-        reservationId,
-        `live-session-settle:${session.sessionId}:${reservationId.toString()}`,
-      );
+      try {
+        await this.walletService.settleReservation(
+          userId,
+          reservationId,
+          `live-session-settle:${session.sessionId}:${reservationId.toString()}`,
+        );
+      } catch (error) {
+        // The other participant's join event already settled it.
+        if (!(error instanceof ConflictError)) throw error;
+      }
     }
 
     await this.sessionsCollection.updateOne(
@@ -493,14 +742,14 @@ export class LiveMatchService {
 }
 
 export function buildPoolKeys(
+  mode: LiveMatchMode,
   region: string,
   intent: string,
   interests: string[],
 ): string[] {
-  return interests.map(
-    (interest) =>
-      `pool:${region.toLowerCase()}:${intent}:${interest.trim().toLowerCase()}`,
-  );
+  const pool = `pool:${region.toLowerCase()}`;
+  if (mode === "random") return [`${pool}:random`];
+  return interests.map((interest) => `${pool}:${intent}:${interest.trim().toLowerCase()}`);
 }
 
 function dedupeObjectIds(ids: ObjectId[]): ObjectId[] {

@@ -1,6 +1,7 @@
 import { ObjectId } from "mongodb";
 import { getDatabase } from "../config/database";
 import { getRedis } from "../config/redis";
+import { WalletService } from "./wallet-service";
 import { logger } from "../config/logger";
 import {
   generateTokenPair,
@@ -93,6 +94,8 @@ export async function signup(data: SignupData): Promise<AuthResult> {
   };
 
   await db.collection("users").insertOne(user);
+  // Opens the wallet with the welcome delts and starts the weekly allowance.
+  await new WalletService(db).ensureWallet(userId);
 
   logger.info(
     { userId: userId.toString(), email: data.email },
@@ -259,6 +262,9 @@ async function createSession(
   };
 }
 
+/** How long a just-replaced refresh token is still accepted. */
+const REFRESH_RETRY_SECONDS = 60;
+
 /**
  * Refresh access token using refresh token (with rotation)
  */
@@ -289,7 +295,16 @@ export async function refreshAccessToken(
   const redis = getRedis();
   const storedToken = await redis.get(`refresh_token:${decoded.sessionId}`);
 
-  if (storedToken !== refreshToken) {
+  // The app may have been closed, or lost its connection, before it could save
+  // the last rotation. Give it the current token again instead of treating the
+  // retry as theft, which signs the person out everywhere.
+  const previousToken = await redis.get(`refresh_token_previous:${decoded.sessionId}`);
+  const isRetry =
+    storedToken !== refreshToken &&
+    typeof storedToken === "string" &&
+    previousToken === refreshToken;
+
+  if (storedToken !== refreshToken && !isRetry) {
     // Token has been rotated or is invalid - possible token theft
     logger.warn(
       { userId: decoded.userId, sessionId: decoded.sessionId },
@@ -313,6 +328,16 @@ export async function refreshAccessToken(
   };
 
   const newTokens = generateTokenPair(payload);
+
+  if (isRetry) {
+    return { ...newTokens, refreshToken: storedToken };
+  }
+
+  await redis.setex(
+    `refresh_token_previous:${decoded.sessionId}`,
+    REFRESH_RETRY_SECONDS,
+    refreshToken,
+  );
 
   // Update refresh token in Redis (rotation)
   await redis.setex(

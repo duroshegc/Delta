@@ -1,0 +1,278 @@
+import 'dart:math';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/api/api_client.dart';
+import '../../core/config/env.dart';
+import '../../core/providers.dart';
+import '../../core/storage/token_storage.dart';
+
+/// What someone asked for: anyone at all, or a person who shares an interest.
+class LiveSearch {
+  const LiveSearch.random() : interests = const [];
+  const LiveSearch.interests(this.interests);
+
+  /// Empty for a random call, which is free and leaves nothing to choose.
+  final List<String> interests;
+
+  bool get isRandom => interests.isEmpty;
+}
+
+/// Where you stand with someone you met on a call.
+class LiveConnection {
+  const LiveConnection({required this.added, required this.matched});
+
+  /// Whether you added them. Whether they added you stays private until both did.
+  final bool added;
+  final bool matched;
+
+  factory LiveConnection.fromJson(Map<String, dynamic> json) => LiveConnection(
+        added: json['decision'] == 'add',
+        matched: json['matchId'] != null,
+      );
+}
+
+class LiveTicket {
+  const LiveTicket({
+    required this.id,
+    required this.status,
+    this.sessionId,
+    required this.expiresAt,
+  });
+
+  final String id;
+  final String status;
+  final String? sessionId;
+  final String expiresAt;
+
+  factory LiveTicket.fromJson(Map<String, dynamic> json) => LiveTicket(
+        id: (json['id'] ?? '').toString(),
+        status: (json['status'] ?? 'searching').toString(),
+        sessionId: json['sessionId']?.toString(),
+        expiresAt: (json['expiresAt'] ?? '').toString(),
+      );
+}
+
+class LiveSession {
+  const LiveSession({
+    required this.sessionId,
+    required this.roomName,
+    this.interest,
+    required this.status,
+    this.participants = const [],
+  });
+
+  final String sessionId;
+  final String roomName;
+  final String? interest;
+  final String status;
+
+  /// The user ids of both people.
+  final List<String> participants;
+
+  factory LiveSession.fromJson(Map<String, dynamic> json) => LiveSession(
+        sessionId: (json['sessionId'] ?? json['id'] ?? '').toString(),
+        roomName: (json['roomName'] ?? 'Delta live room').toString(),
+        interest: json['interest']?.toString(),
+        status: (json['status'] ?? 'created').toString(),
+        participants: ((json['participants'] as List?) ?? const []).map((e) => '$e').toList(),
+      );
+}
+
+class LiveMatchResult {
+  const LiveMatchResult({required this.ticket, this.session});
+
+  final LiveTicket ticket;
+  final LiveSession? session;
+
+  factory LiveMatchResult.fromJson(Map<String, dynamic> json) => LiveMatchResult(
+        ticket: LiveTicket.fromJson(json['ticket'] as Map<String, dynamic>),
+        session: json['session'] is Map<String, dynamic>
+            ? LiveSession.fromJson(json['session'] as Map<String, dynamic>)
+            : null,
+      );
+}
+
+class LiveKitTokenResult {
+  const LiveKitTokenResult({
+    required this.token,
+    required this.url,
+    required this.provider,
+  });
+
+  final String token;
+  final String url;
+  final String provider;
+}
+
+/// A call to one of your matches, ready to join.
+class DirectCall {
+  const DirectCall({
+    required this.sessionId,
+    required this.conversationId,
+    required this.partnerId,
+    required this.partnerName,
+    required this.token,
+    this.incoming = false,
+  });
+
+  /// They called you.
+  final bool incoming;
+  final String sessionId;
+  final String conversationId;
+  final String partnerId;
+  final String partnerName;
+  final LiveKitTokenResult token;
+}
+
+/// A match who is calling you right now.
+class IncomingCall {
+  const IncomingCall({
+    required this.sessionId,
+    required this.conversationId,
+    required this.callerId,
+    required this.callerName,
+    this.callerPhotoUrl,
+  });
+
+  final String sessionId;
+  final String conversationId;
+  final String callerId;
+  final String callerName;
+  final String? callerPhotoUrl;
+
+  factory IncomingCall.fromJson(Map<String, dynamic> json) {
+    final caller = json['caller'] as Map<String, dynamic>;
+    return IncomingCall(
+      sessionId: LiveSession.fromJson(json['session'] as Map<String, dynamic>).sessionId,
+      conversationId: json['conversationId'].toString(),
+      callerId: caller['userId'].toString(),
+      callerName: caller['displayName'].toString(),
+      callerPhotoUrl: caller['photoUrl'] as String?,
+    );
+  }
+}
+
+class LiveMatchApi {
+  LiveMatchApi(this._client, this._tokenStorage);
+
+  final ApiClient _client;
+  final TokenStorage _tokenStorage;
+
+  String _idempotencyKey(String prefix) {
+    final rand = Random().nextInt(1 << 30).toRadixString(36);
+    return '$prefix-${DateTime.now().millisecondsSinceEpoch}-$rand';
+  }
+
+  Future<LiveMatchResult> search(LiveSearch search) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      '/live-match/search',
+      data: {
+        'region': 'US',
+        'intent': 'serious',
+        'mode': search.isRandom ? 'random' : 'interests',
+        'interests': search.interests,
+        'idempotencyKey': _idempotencyKey('live-search'),
+      },
+    );
+    return LiveMatchResult.fromJson(res.data!);
+  }
+
+  Future<LiveMatchResult> status(String ticketId) async {
+    final res = await _client.dio.get<Map<String, dynamic>>('/live-match/status/$ticketId');
+    return LiveMatchResult.fromJson(res.data!);
+  }
+
+  Future<void> cancel(String ticketId) async {
+    await _client.dio.post<dynamic>(
+      '/live-match/cancel',
+      data: {
+        'ticketId': ticketId,
+        'idempotencyKey': _idempotencyKey('live-cancel'),
+      },
+    );
+  }
+
+  /// Ends the call for both people; nobody pays if it never started.
+  Future<void> leave(String sessionId) async {
+    await _client.dio.post<dynamic>('/live-match/leave', data: {'sessionId': sessionId});
+  }
+
+  /// Adds or skips the person you met. Adding matches you once both have.
+  Future<LiveConnection> decide(String sessionId, {required bool add}) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      '/live-match/decision',
+      data: {'sessionId': sessionId, 'decision': add ? 'add' : 'skip'},
+    );
+    return LiveConnection.fromJson(res.data!);
+  }
+
+  Future<LiveConnection> connection(String sessionId) async {
+    final res = await _client.dio.get<Map<String, dynamic>>('/live-match/connection/$sessionId');
+    return LiveConnection.fromJson(res.data!);
+  }
+
+  /// Rings the other person in a chat. Free, and joins their call if they are
+  /// ringing you at the same moment.
+  Future<DirectCall> callMatch({
+    required String conversationId,
+    required String partnerId,
+    required String partnerName,
+  }) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      '/conversations/$conversationId/call',
+    );
+    final sessionId = LiveSession.fromJson(res.data!).sessionId;
+    try {
+      return DirectCall(
+        sessionId: sessionId,
+        conversationId: conversationId,
+        partnerId: partnerId,
+        partnerName: partnerName,
+        token: await createLiveKitToken(sessionId),
+      );
+    } catch (_) {
+      // Don't leave them ringing for a call nobody is in.
+      leave(sessionId).ignore();
+      rethrow;
+    }
+  }
+
+  Future<IncomingCall?> incomingCall() async {
+    final res = await _client.dio.get<Map<String, dynamic>>('/live-match/incoming');
+    final call = res.data?['call'];
+    return call is Map<String, dynamic> ? IncomingCall.fromJson(call) : null;
+  }
+
+  Future<LiveKitTokenResult> createLiveKitToken(String sessionId) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      '/livekit/token',
+      data: {'sessionId': sessionId},
+    );
+    final data = res.data!;
+    return LiveKitTokenResult(
+      token: (data['token'] ?? '').toString(),
+      url: (data['url'] ?? '').toString(),
+      provider: (data['provider'] ?? 'livekit').toString(),
+    );
+  }
+
+  Future<Uri> eventUri({String? ticketId, String? sessionId}) async {
+    final token = await _tokenStorage.getAccessToken();
+    final base = Uri.parse(Env.websocketUrl);
+    final query = <String, String>{
+      ...base.queryParameters,
+      if (token != null && token.isNotEmpty) 'token': token,
+      if (ticketId != null && ticketId.isNotEmpty) 'ticketId': ticketId,
+      if (sessionId != null && sessionId.isNotEmpty) 'sessionId': sessionId,
+    };
+    return base.replace(queryParameters: query);
+  }
+}
+
+final liveMatchApiProvider = Provider<LiveMatchApi>((ref) {
+  return LiveMatchApi(
+    ref.watch(apiClientProvider),
+    ref.watch(tokenStorageProvider),
+  );
+});

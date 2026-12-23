@@ -24,7 +24,7 @@ Use `.env.example` as the source of truth. Production must provide:
 - `JWT_REFRESH_SECRET`
 - `SMTP_*`
 - `IMAGEKIT_*`
-- `LIVEKIT_*`
+- `LIVEKIT_*`. Also add `https://<api host>/livekit/webhook` as a webhook in the LiveKit project, signed with the same API key. Without it every live call ends after `JOIN_TIMEOUT_SECONDS`.
 - `APPLE_IAP_SHARED_SECRET`
 - `GOOGLE_PLAY_PACKAGE_NAME`
 - `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`
@@ -47,13 +47,7 @@ API:
 bun src/index.ts
 ```
 
-Worker (ticket expiry, join timeouts, reservation release):
-
-```bash
-bun src/workers/index.ts
-```
-
-Run one worker instance. Overlapping ticks in a process are skipped, and reservation release claims the row atomically. Extra worker processes are still wasted work.
+Worker (search expiry, join timeouts, refunds, weekly free delts): the Rust service in `apps/workers`. It needs `APP_ENV`, `MONGODB_URI`, `MONGODB_DB_NAME` and `LIVEKIT_*` from the list above; see `apps/workers/README.md`. One instance is enough, and more than one is safe.
 
 Health: `GET /health` on the API and `GET /health` on `WORKER_PORT` (default 3003).
 
@@ -65,7 +59,7 @@ Reservation and live-match ticket TTL indexes expire one day after `expiresAt`, 
 
 - HTTP API can run on Render, Railway, Fly, Koyeb, or Vercel.
 - WebSockets (`/live-match/events`) and the worker need a long-lived process. Do not run them as Vercel serverless functions.
-- Docker: `apps/backend/Dockerfile` (API, port 3000) and `apps/backend/Dockerfile.worker` (worker, port 3003). Build context is `apps/backend`. Both images install from `bun.lock` with `--frozen-lockfile --production` and default to `APP_ENV=production`; set `APP_ENV=staging` to override. `.dockerignore` keeps local `node_modules` and `.env` files out of the image, so pass secrets through the host's environment settings.
+- Docker: `apps/backend/Dockerfile` (API, port 3000) and `apps/workers/Dockerfile` (worker, port 3003). Each app's folder is its build context. Both images build from their lockfile and default to `APP_ENV=production`; set `APP_ENV=staging` to override. `.dockerignore` keeps local `node_modules` and `.env` files out of the image, so pass secrets through the host's environment settings.
 - Render blueprint: repo-root `render.yaml` (API web service + background worker). Set the secrets above on both services in the Render dashboard.
 - Fly: `apps/backend/fly.toml` (API only). Run `fly deploy` from `apps/backend` and set secrets with `fly secrets set`. Host the worker separately (for example the Render worker).
 

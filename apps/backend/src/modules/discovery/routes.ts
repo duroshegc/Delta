@@ -4,12 +4,12 @@
  */
 
 import { Elysia, t } from "elysia";
-import { ObjectId } from "mongodb";
+import { ObjectId, type Db } from "mongodb";
 import { getDatabase } from "../../config/database";
 import { COLLECTIONS } from "../../types/database";
 import type { Profile } from "../../types/profile";
 import type { Media } from "../../types/media";
-import type { Like, Match } from "../../types/matching";
+import type { Like, Match, Pass } from "../../types/matching";
 import { requireAuth } from "../../middleware/auth";
 import { DiscoveryService } from "../../lib/discovery-service";
 import { discoveryFeedQuerySchema } from "./schemas";
@@ -18,6 +18,19 @@ import { logger } from "../../config/logger";
 import { userRateLimit } from "../../middleware/rate-limit";
 import { RATE_LIMITS } from "../../config/rate-limits";
 import { SafetyService } from "../../lib/safety-service";
+import { hasKnownLocation } from "../../lib/profile-service";
+
+function createDiscoveryService(db: Db) {
+  return new DiscoveryService(
+    db.collection<Profile>(COLLECTIONS.PROFILES),
+    db.collection<Media>(COLLECTIONS.MEDIA),
+    db.collection<Like>(COLLECTIONS.LIKES),
+    db.collection<Match>(COLLECTIONS.MATCHES),
+    new SafetyService(db),
+    db.collection<Pass>(COLLECTIONS.PASSES),
+    db.collection(COLLECTIONS.USERS),
+  );
+}
 
 export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
   .use(requireAuth)
@@ -50,7 +63,6 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
         // Get user's profile to use their preferences
         const db = getDatabase();
         const profilesCollection = db.collection<Profile>(COLLECTIONS.PROFILES);
-        const mediaCollection = db.collection<Media>(COLLECTIONS.MEDIA);
 
         const userProfile = await profilesCollection.findOne({
           userId: new ObjectId(user.userId),
@@ -76,7 +88,7 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
           };
           filters.maxDistance =
             validatedQuery.maxDistance || userProfile.maxDistance;
-        } else if (userProfile.location) {
+        } else if (hasKnownLocation(userProfile.location)) {
           filters.location = userProfile.location;
           filters.maxDistance =
             validatedQuery.maxDistance || userProfile.maxDistance;
@@ -95,13 +107,10 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
         if (validatedQuery.genderPreference) {
           filters.genderPreference = validatedQuery.genderPreference;
         } else if (userProfile.lookingFor.length > 0) {
-          // Use user's gender preferences
-          if (userProfile.lookingFor.length === 1) {
-            filters.genderPreference = userProfile.lookingFor[0];
-          } else {
-            filters.genderPreference = "all";
-          }
+          filters.genders = userProfile.lookingFor;
         }
+
+        filters.viewerGender = userProfile.gender;
 
         // Interests filter
         if (validatedQuery.interests) {
@@ -117,13 +126,7 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
         }
 
         // Get discovery feed
-        const discoveryService = new DiscoveryService(
-          profilesCollection,
-          mediaCollection,
-          db.collection<Like>(COLLECTIONS.LIKES),
-          db.collection<Match>(COLLECTIONS.MATCHES),
-          new SafetyService(db),
-        );
+        const discoveryService = createDiscoveryService(db);
 
         const feed = await discoveryService.getDiscoveryFeed(
           new ObjectId(user.userId),
@@ -160,6 +163,30 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
         summary: "Get discovery feed",
         description:
           "Get a personalized feed of profile candidates based on preferences and filters. Uses geospatial queries and ranking algorithms.",
+      },
+    },
+  )
+  /**
+   * POST /discovery/pass
+   * Hide someone from the feed for 30 days
+   */
+  .post(
+    "/pass",
+    async (context) => {
+      const { body, user } = context as any;
+      await createDiscoveryService(getDatabase()).pass(
+        new ObjectId(user.userId),
+        new ObjectId(body.targetUserId),
+      );
+      return { success: true };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.PASS),
+      body: t.Object({ targetUserId: t.String({ pattern: "^[0-9a-fA-F]{24}$" }) }),
+      detail: {
+        tags: ["Discovery"],
+        summary: "Pass on someone",
+        description: "Hide someone from the discovery feed for 30 days.",
       },
     },
   );

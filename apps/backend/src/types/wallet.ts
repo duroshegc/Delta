@@ -4,6 +4,13 @@ import type { ObjectId } from "mongodb";
  * Wallet and token economy domain types.
  */
 
+/**
+ * Free delts. The weekly top-up (50, never past 200) is added by the worker:
+ * keep these in step with apps/workers/src/allowance.rs.
+ */
+export const WELCOME_DELTS = 100;
+export const ALLOWANCE_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+
 export type WalletTransactionType =
   | "purchase"
   | "bonus"
@@ -31,6 +38,8 @@ export interface Wallet {
   lifetimePurchased: number;
   lifetimeSpent: number;
   lastRechargeAt?: Date;
+  /** When the worker next adds the weekly free delts */
+  nextAllowanceAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }

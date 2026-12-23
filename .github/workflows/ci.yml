@@ -20,6 +20,25 @@ jobs:
       - run: bun run typecheck
       - run: bun test
 
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/workers
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      # Transactions need a replica set, which a service container can't set up.
+      - run: |
+          docker run -d --name mongo -p 27017:27017 mongo:8 mongod --replSet rs0 --bind_ip_all
+          until docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok'; do sleep 1; done
+          docker exec mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+        env:
+          TEST_MONGODB_URI: mongodb://127.0.0.1:27017/?directConnection=true
+
   dashboard:
     runs-on: ubuntu-latest
     defaults:
@@ -40,7 +59,6 @@ jobs:
           NEXT_PUBLIC_USE_MOCKS: "false"
 
   marketing:
-    if: hashFiles('apps/marketing/package.json') != ''
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -59,13 +77,18 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: apps/mobile
+        working-directory: apps/flutter
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-java@v4
         with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: apps/mobile/package-lock.json
-      - run: npm ci
-      - run: npx tsc --noEmit
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.8"
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build apk --debug

@@ -2,6 +2,7 @@ import { Db } from "mongodb";
 import type { IndexSpecification } from "mongodb";
 import { logger } from "../config";
 import { COLLECTIONS } from "../types/database";
+import { PASS_TTL_SECONDS } from "../types/matching";
 
 /**
  * Initialize MongoDB collections and indexes
@@ -67,6 +68,13 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { createdAt: 1 } },
     ]);
 
+    // Passes Collection: people come round again after a while
+    await ensureCollection(db, COLLECTIONS.PASSES);
+    await createIndexes(db, COLLECTIONS.PASSES, [
+      { key: { fromUserId: 1, toUserId: 1 }, unique: true },
+      { key: { passedAt: 1 }, expireAfterSeconds: PASS_TTL_SECONDS },
+    ]);
+
     // Matches Collection
     await ensureCollection(db, COLLECTIONS.MATCHES);
     await createIndexes(db, COLLECTIONS.MATCHES, [
@@ -89,11 +97,17 @@ export async function initializeDatabase(db: Db): Promise<void> {
 
     // Messages Collection
     await ensureCollection(db, COLLECTIONS.MESSAGES);
+    // MongoDB rejects every insert into a collection with an index over two
+    // array fields, so remove the one earlier versions created.
+    await db
+      .collection(COLLECTIONS.MESSAGES)
+      .dropIndex("recipientIds_1_readBy_1")
+      .catch(() => undefined);
     await createIndexes(db, COLLECTIONS.MESSAGES, [
       { key: { conversationId: 1, createdAt: 1 } },
       { key: { conversationId: 1, _id: -1 } },
       { key: { senderId: 1 } },
-      { key: { recipientIds: 1, readBy: 1 } },
+      { key: { conversationId: 1, recipientIds: 1 } },
       { key: { moderationStatus: 1 } },
     ]);
 
@@ -101,6 +115,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
     await ensureCollection(db, COLLECTIONS.WALLETS);
     await createIndexes(db, COLLECTIONS.WALLETS, [
       { key: { userId: 1 }, unique: true },
+      { key: { nextAllowanceAt: 1 } }, // The weekly free delts
     ]);
 
     // Wallet Transactions Collection

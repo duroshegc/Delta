@@ -70,7 +70,15 @@ export class InMemoryCollection<T extends Document = Document> {
     return options?.returnDocument === "before" ? before : clone(this.docs[index]!);
   }
 
-  async updateOne(query: Document, update: Document): Promise<{ matchedCount: number }> {
+  async updateOne(
+    query: Document,
+    update: Document,
+    options?: { upsert?: boolean },
+  ): Promise<{ matchedCount: number }> {
+    if (options?.upsert) {
+      await this.findOneAndUpdate(query, update, { upsert: true });
+      return { matchedCount: 1 };
+    }
     const doc = this.docs.find((item) => matches(item, query));
     if (!doc) {
       return { matchedCount: 0 };
@@ -161,6 +169,8 @@ function matches(doc: Document, query: Document): boolean {
             return actual >= (value as any);
           case "$lte":
             return actual <= (value as any);
+          case "$gt":
+            return actual > (value as any);
           case "$lt":
             return compareValues(actual, value) < 0;
           case "$near":
@@ -262,6 +272,10 @@ function applyUpdate(doc: Document, update: Document, isInsert: boolean): void {
     for (const [key, value] of Object.entries(update.$inc)) {
       setPath(doc, key, (getPath(doc, key) || 0) + Number(value));
     }
+  }
+
+  for (const key of Object.keys(update.$unset || {})) {
+    delete (doc as any)[key];
   }
 
   if (update.$addToSet) {

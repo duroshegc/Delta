@@ -3,9 +3,15 @@
  * Room and participant token helpers with development-safe fallbacks.
  */
 
-import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
+import {
+  AccessToken,
+  RoomServiceClient,
+  WebhookReceiver,
+  type WebhookEvent,
+} from "livekit-server-sdk";
 import { env } from "../config/env";
-import { ExternalServiceError } from "../utils/errors";
+import { logger } from "../config/logger";
+import { AuthenticationError, ExternalServiceError } from "../utils/errors";
 
 export class LiveKitService {
   private isConfigured(): boolean {
@@ -80,13 +86,31 @@ export class LiveKitService {
     };
   }
 
+  /** Checks that a webhook was signed by our LiveKit project and parses it. */
+  async verifyWebhook(rawBody: string, authHeader?: string): Promise<WebhookEvent> {
+    const config = this.getConfig();
+    try {
+      return await new WebhookReceiver(config.apiKey, config.apiSecret).receive(
+        rawBody,
+        authHeader,
+      );
+    } catch {
+      throw new AuthenticationError("Invalid LiveKit webhook signature");
+    }
+  }
+
+  /** Disconnects anyone still in the room. Never throws: the room may be gone. */
   async closeRoom(roomName: string): Promise<void> {
     if (!this.isConfigured()) {
       return;
     }
     const config = this.getConfig();
     const client = new RoomServiceClient(config.url, config.apiKey, config.apiSecret);
-    await client.deleteRoom(roomName);
+    try {
+      await client.deleteRoom(roomName);
+    } catch (error) {
+      logger.warn({ error, roomName }, "Could not close LiveKit room");
+    }
   }
 }
 

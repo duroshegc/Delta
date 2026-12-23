@@ -1,248 +1,86 @@
-# Delta Backend API
+# Delta API
 
-The core API service for Delta - a dating and live social discovery platform built with Bun runtime and ElysiaJS framework.
+Accounts, profiles, discovery, matches, chat, video calls, the delts wallet, safety and admin.
+Bun, Elysia and MongoDB, with Upstash Redis for rate limits, ImageKit for photos and LiveKit for
+video.
 
-## 🚀 Quick Start
+## Run
 
-### Prerequisites
-
-- [Bun](https://bun.sh) v1.0 or higher
-- MongoDB (local or Atlas)
-- Upstash Redis account (or local Redis)
-
-### Installation
+Needs Bun 1.x, MongoDB and Upstash Redis.
 
 ```bash
-# Install dependencies
 bun install
-
-# Copy environment variables
-cp .env.example .env
-
-# Edit .env with your configuration
+cp .env.example .env   # then fill it in
+bun run db:init        # collections and indexes
+bun run dev            # http://localhost:3000
 ```
 
-### Development
+`.env.example` lists every setting. Fill a **development** database with realistic members, matches
+and chats for your account:
 
 ```bash
-# Start development server with hot reload
-bun run dev
-
-# Start production server
-bun run start
-
-# Type check
-bun run typecheck
-
-# Build for production
-bun run build
+bun run db:seed --for you@example.com
 ```
 
-The server will start at `http://localhost:3000`
-
-### Master admin
-
-Create or reset the first `super_admin` account with:
+Create or reset the first `super_admin`, who can then add other admins:
 
 ```bash
 MASTER_ADMIN_EMAIL=owner@example.com MASTER_ADMIN_PASSWORD='StrongPassw0rd!' bun run admin:create-master
 ```
 
-Only a signed-in `super_admin` can create additional admin accounts through `POST /admin/admins`.
-
-## 📚 API Documentation
-
-- **API Root**: `http://localhost:3000/`
-- **Health Check**: `http://localhost:3000/health`
-- **Swagger Docs**: `http://localhost:3000/swagger`
-
-## 🏗️ Project Structure
-
-```
-apps/backend/
-├── src/
-│   ├── config/           # Configuration files
-│   │   ├── env.ts        # Environment variable validation
-│   │   ├── logger.ts     # Pino logger setup
-│   │   ├── database.ts   # MongoDB connection
-│   │   ├── redis.ts      # Upstash Redis connection
-│   │   └── index.ts      # Config exports
-│   ├── lib/              # Shared libraries
-│   ├── middleware/       # Express-like middleware
-│   ├── modules/          # Feature modules
-│   │   ├── auth/         # Authentication
-│   │   ├── users/        # User management
-│   │   ├── profiles/     # Profile management
-│   │   ├── discovery/    # Profile discovery
-│   │   ├── matches/      # Match management
-│   │   ├── chat/         # Chat & messaging
-│   │   ├── media/        # Media upload (ImageKit)
-│   │   ├── wallet/       # Delt token wallet
-│   │   ├── live-match/   # Live matching
-│   │   ├── livekit/      # LiveKit integration
-│   │   ├── moderation/   # Safety & moderation
-│   │   └── admin/        # Admin dashboard API
-│   ├── types/            # TypeScript types
-│   ├── utils/            # Utility functions
-│   ├── workers/          # Background workers
-│   └── index.ts          # Main application entry
-├── .env                  # Environment variables (gitignored)
-├── .env.example          # Environment template
-├── package.json          # Dependencies and scripts
-└── tsconfig.json         # TypeScript configuration
-```
-
-## 🔧 Configuration
-
-### Environment Variables
-
-See `.env.example` for all available configuration options.
-
-**Required:**
-- `MONGODB_URI` - MongoDB connection string
-- `UPSTASH_REDIS_REST_URL` - Upstash Redis URL
-- `UPSTASH_REDIS_REST_TOKEN` - Upstash Redis token
-- `BETTER_AUTH_SECRET` - Secret key for better-auth (min 32 chars)
-
-**Optional (for full functionality):**
-- `IMAGEKIT_*` - ImageKit credentials for media storage
-- `LIVEKIT_*` - LiveKit credentials for video/audio
-- `APPLE_IAP_SHARED_SECRET` - iOS in-app purchase verification
-- `GOOGLE_PLAY_PACKAGE_NAME` - Android package name
-- `PUSH_FCM_SERVER_KEY` - Firebase Cloud Messaging key
-
-## 🛠️ Technology Stack
-
-- **Runtime**: [Bun](https://bun.sh) - Fast JavaScript runtime
-- **Framework**: [ElysiaJS](https://elysiajs.com) - Fast & type-safe web framework
-- **Database**: [MongoDB Atlas](https://www.mongodb.com/atlas) - Document database
-- **Cache/Queue**: [Upstash Redis](https://upstash.com) - Serverless Redis
-- **Auth**: [Better Auth](https://www.better-auth.com) - Modern authentication
-- **Validation**: [Zod](https://zod.dev) - TypeScript-first schema validation
-- **Logger**: [Pino](https://getpino.io) - Fast JSON logger
-- **Media**: [ImageKit](https://imagekit.io) - Image & video CDN
-- **Live Video**: [LiveKit](https://livekit.io) - Real-time video/audio
-
-## 📋 Development Phases
-
-### ✅ Phase 1.1: Project Setup (COMPLETED)
-- [x] Bun + TypeScript project initialized
-- [x] ElysiaJS with CORS and Swagger
-- [x] Environment configuration with Zod validation
-- [x] MongoDB connection with graceful shutdown
-- [x] Upstash Redis connection
-- [x] Structured logging with Pino
-- [x] Health check endpoint
-- [x] Error handling middleware
-
-### 🔄 Phase 1.2: Database Schema & Indexes (NEXT)
-- [ ] MongoDB collections setup
-- [ ] Indexes for optimal query performance
-- [ ] Database seed scripts
-- [ ] Migration system
-
-### 📝 Phase 1.3: Shared Utilities (NEXT)
-- [ ] Better-auth configuration
-- [ ] Request validation middleware
-- [ ] Rate limiting with Upstash
-- [ ] Additional error handlers
-
-## 🔐 Security Features
-
-- Environment variable validation on startup
-- CORS configuration for production
-- Structured error handling (no stack traces in production)
-- Graceful shutdown handlers
-- Rate limiting (coming soon)
-- JWT-based authentication (coming soon)
-
-## 📊 Health Check
-
-The `/health` endpoint returns:
-
-```json
-{
-  "status": "ok",
-  "timestamp": "2026-05-02T05:27:37.000Z",
-  "environment": "development",
-  "services": {
-    "api": "ok",
-    "database": "ok",
-    "redis": "ok"
-  }
-}
-```
-
-Status can be:
-- `ok` - All services healthy
-- `degraded` - Some services unavailable
-- `error` - Critical failure
-
-## 🐛 Debugging
-
-### View Logs
-
-Logs are formatted with Pino Pretty in development:
+## Check
 
 ```bash
-bun run dev
+bun run typecheck
+bun run test
 ```
 
-### Check Service Health
+`GET /health` reports the database and Redis. Hosting is covered in [DEPLOYMENT.md](DEPLOYMENT.md).
 
-```bash
-curl http://localhost:3000/health | jq .
-```
+## Endpoints
 
-### View API Documentation
+`/swagger` has the full, current list. Send `Authorization: Bearer <accessToken>`; tokens last 15
+minutes and `/auth/refresh` renews them.
 
-Open `http://localhost:3000/swagger` in your browser
+| Area | Paths |
+| --- | --- |
+| Accounts | `/auth/*`, `/users/me/*` |
+| Profiles and photos | `/profiles/*`, `/media/*` |
+| Discovery and matches | `/discovery/feed`, `/likes`, `/matches` |
+| Chat | `/conversations`, `/conversations/:id/messages`, `/conversations/:id/call` |
+| Live calls | `/live-match/*`, `/livekit/token`, `/livekit/webhook` |
+| Wallet | `/wallet/*` |
+| Safety | `/reports`, `/blocks` |
+| Admin and website | `/admin/*`, `/waitlist` |
 
-## 🚢 Deployment
+`WS /live-match/events?token=<accessToken>` sends live call updates, including incoming calls.
 
-### Build
+## Layout
 
-```bash
-bun run build
-```
+| Folder in `src` | What is in it |
+| --- | --- |
+| `modules` | Routes and request schemas, one folder per area |
+| `lib` | The services that do the work |
+| `middleware`, `utils/errors.ts` | Sign-in, rate limits and errors |
+| `config` | Settings, connections and `rate-limits.ts` |
+| `scripts` | Database setup, demo data and the first admin |
 
-### Production Start
+Throw the classes in `utils/errors.ts`; the error handler turns them into responses. Each limit in
+`rate-limits.ts` has its own counter per user.
 
-```bash
-bun run start
-```
+## Video calls
 
-### Recommended Platforms
+- **Random** calls are free. **Interest** calls reserve 10 delts from each person and charge them once
+  both have joined. Two people who add each other become a match.
+- **Direct** calls go from one match to another, from their chat, for free. They ring for 45 seconds
+  and leave an entry in the chat.
+- LiveKit's webhook tells the API who joined and left. The Rust worker in `apps/workers` ends calls
+  nobody joined and gives the delts back.
 
-- [Render](https://render.com) - Web Service
-- [Railway](https://railway.app) - Service
-- [Fly.io](https://fly.io) - App
-- [Koyeb](https://koyeb.com) - Web Service
+## When something is wrong
 
-See `docs/Delta_Developer_Documentation.docx` Section 4 for detailed deployment guidance.
-
-## 📖 API Modules (Coming Soon)
-
-- **Auth** - Email/phone authentication with OTP
-- **Users** - Account management
-- **Profiles** - Dating profiles with media
-- **Discovery** - Profile feed with filters
-- **Matches** - Like/match system
-- **Chat** - Messaging with media
-- **Media** - ImageKit upload flow
-- **Wallet** - Delt token economy
-- **Live Match** - Real-time video matching
-- **Moderation** - Safety & trust system
-- **Admin** - Dashboard API
-
-## 🤝 Contributing
-
-This is an internal project. Follow the development plan in `PLAN.md`.
-
-## 📄 License
-
-Proprietary - Delta Platform
-
----
-
-**Status**: Phase 1.1 Complete ✅ | Next: Phase 1.2 Database Schema
+- **Every call ends after 45 seconds:** the LiveKit webhook does not reach `/livekit/webhook`.
+- **Searches or calls never expire:** the worker is not running.
+- **Nobody is found on Live:** both people need a finished, visible profile and must be searching at
+  the same time. They are not paired again within five minutes, or if one blocked the other.
+- **Photos do not upload:** check the three `IMAGEKIT_*` settings.

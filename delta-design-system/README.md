@@ -1,5 +1,8 @@
 # CODING AGENTS: READ THIS FIRST
 
+> These are the first prototypes. The app has since moved on: its current colours and type are in
+> `apps/flutter/lib/core/theme/`. Follow those where they differ.
+
 This is a **handoff bundle** from Claude Design (claude.ai/design).
 
 A user mocked up designs in HTML/CSS/JS using an AI design tool, then exported this bundle so a coding agent can implement the designs for real.
