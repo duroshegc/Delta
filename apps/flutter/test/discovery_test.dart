@@ -1,6 +1,7 @@
 import 'package:delta_flutter/features/auth/auth_provider.dart';
 import 'package:delta_flutter/features/discovery/discovery_provider.dart';
 import 'package:delta_flutter/features/discovery/screens/discovery_screen.dart';
+import 'package:delta_flutter/features/discovery/widgets/swipe_card.dart';
 import 'package:delta_flutter/features/matches_chat/matches_provider.dart';
 import 'package:delta_flutter/features/profile/profile_models.dart';
 import 'package:delta_flutter/features/profile/profile_provider.dart';
@@ -36,7 +37,7 @@ LikeAllowance _likes(int left) => LikeAllowance(
 class _FakeDiscovery implements DiscoveryApi {
   _FakeDiscovery(this.left, {this.serverLeft});
 
-  final int left;
+  int left;
 
   /// When the server knows better, for example after likes from another phone.
   final int? serverLeft;
@@ -81,52 +82,51 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  const outOfLikes = "That's all your likes for today";
+  const done = "That's all for today";
 
-  testWidgets('counts down the likes of today, but not for a pass', (tester) async {
-    final api = _FakeDiscovery(2);
+  void expectNobodyShown() {
+    expect(find.text(done), findsOneWidget);
+    expect(find.textContaining('in 5 hours'), findsOneWidget);
+    expect(find.byType(SwipeCard), findsNothing);
+    expect(find.byTooltip('Like'), findsNothing);
+    expect(find.byTooltip('Pass'), findsNothing);
+  }
+
+  testWidgets('shows nobody after the last like of the day, and no count before', (tester) async {
+    final api = _FakeDiscovery(1);
     await open(tester, api);
-    expect(find.text('2 likes left today'), findsOneWidget);
+    expect(find.textContaining('left'), findsNothing);
 
     await tester.tap(find.byTooltip('Pass'));
     await tester.pumpAndSettle();
-    expect(find.text('2 likes left today'), findsOneWidget);
+    expect(find.text('Cleo, 30'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Like'));
     await tester.pumpAndSettle();
-    expect(find.text('1 like left today'), findsOneWidget);
+    expectNobodyShown();
     expect(api.swipes, [('Ben', SwipeDirection.pass), ('Cleo', SwipeDirection.like)]);
   });
 
-  testWidgets('without likes left the card springs back, and passing still works', (tester) async {
-    final api = _FakeDiscovery(0);
-    await open(tester, api);
-    expect(find.text('No likes left. More in 5 hours'), findsOneWidget);
-
-    await tester.drag(find.text('Ben, 30'), const Offset(300, 0));
-    await tester.pumpAndSettle();
-    expect(find.text(outOfLikes), findsOneWidget);
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byTooltip('Super like'));
-    await tester.pumpAndSettle();
-    expect(find.text(outOfLikes), findsOneWidget);
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-    expect(api.swipes, isEmpty);
-
-    await tester.tap(find.byTooltip('Pass'));
-    await tester.pumpAndSettle();
-    expect(api.swipes, [('Ben', SwipeDirection.pass)]);
+  testWidgets('shows nobody when the app opens without likes left', (tester) async {
+    await open(tester, _FakeDiscovery(0));
+    expectNobodyShown();
   });
 
-  testWidgets('brings the card back when the server says the likes are used up', (tester) async {
+  testWidgets('shows nobody when the server says the likes are used up', (tester) async {
     await open(tester, _FakeDiscovery(3, serverLeft: 0));
     await tester.tap(find.byTooltip('Like'));
     await tester.pumpAndSettle();
-    expect(find.text(outOfLikes), findsOneWidget);
+    expectNobodyShown();
+  });
+
+  testWidgets('people come back by themselves when the new day starts', (tester) async {
+    final api = _FakeDiscovery(0);
+    await open(tester, api);
+    expectNobodyShown();
+    api.left = 20;
+    await tester.pump(const Duration(hours: 5, seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text(done), findsNothing);
     expect(find.text('Ben, 30'), findsOneWidget);
-    expect(find.text('No likes left. More in 5 hours'), findsOneWidget);
   });
 }

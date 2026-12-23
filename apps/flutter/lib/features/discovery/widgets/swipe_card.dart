@@ -20,7 +20,6 @@ class SwipeCard extends ConsumerStatefulWidget {
     required this.card,
     required this.isTop,
     required this.onSwipe,
-    this.allowSwipe,
     this.externalAction,
     this.onExternalActionConsumed,
   });
@@ -28,9 +27,6 @@ class SwipeCard extends ConsumerStatefulWidget {
   final DiscoveryCard card;
   final bool isTop;
   final ValueChanged<SwipeDirection> onSwipe;
-
-  /// Asked before the card leaves. On false it springs back.
-  final bool Function(SwipeDirection)? allowSwipe;
   final SwipeDirection? externalAction;
   final VoidCallback? onExternalActionConsumed;
 
@@ -94,7 +90,6 @@ class _SwipeCardState extends ConsumerState<SwipeCard> with SingleTickerProvider
 
   void _flyOff(SwipeDirection direction) {
     if (_pendingDirection != null) return;
-    if (!(widget.allowSwipe?.call(direction) ?? true)) return _snapBack();
     HapticFeedback.mediumImpact();
     final width = MediaQuery.of(context).size.width;
     _startOffset = _offset;

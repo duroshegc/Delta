@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -59,8 +61,9 @@ class LikeAllowance {
     return LikeAllowance(left: left.toInt(), resetsAt: resetsAt);
   }
 
-  bool get isOver => !DateTime.now().isBefore(resetsAt);
-  bool get usedUp => left <= 0 && !isOver;
+  bool get usedUp => left <= 0 && DateTime.now().isBefore(resetsAt);
+
+  LikeAllowance get afterOne => LikeAllowance(left: left - 1, resetsAt: resetsAt);
 
   /// "in 5 hours"
   String get moreIn {
@@ -182,6 +185,9 @@ class DiscoveryState {
   /// Null until the server has said.
   final LikeAllowance? likes;
 
+  /// Nobody is shown once today's likes are used up.
+  bool get doneForToday => likes?.usedUp ?? false;
+
   DiscoveryState copyWith({
     List<DiscoveryCard>? cards,
     bool? loading,
@@ -216,6 +222,7 @@ final discoveryProvider =
 class DiscoveryNotifier extends Notifier<DiscoveryState> {
   /// The feed can arrive before a pass is saved, so filter them here too.
   final _passed = <String>{};
+  Timer? _newDay;
 
   @override
   DiscoveryState build() {
@@ -223,7 +230,18 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     // account never sees another account's data.
     ref.watch(authProvider.select((auth) => auth.user?.id));
     _passed.clear();
+    ref.onDispose(() => _newDay?.cancel());
     return const DiscoveryState();
+  }
+
+  /// Brings people back by itself when the new day starts.
+  void _setLikes(LikeAllowance? likes) {
+    if (likes == null) return;
+    state = state.copyWith(likes: likes);
+    _newDay?.cancel();
+    if (likes.usedUp) {
+      _newDay = Timer(likes.resetsAt.difference(DateTime.now()) + const Duration(seconds: 1), load);
+    }
   }
 
   Future<void> load() async {
@@ -232,9 +250,9 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
       final feed = await ref.read(discoveryApiProvider).fetchFeed();
       state = state.copyWith(
         cards: feed.cards.where((c) => !_passed.contains(c.userId)).toList(),
-        likes: feed.likes,
         loading: false,
       );
+      _setLikes(feed.likes);
     } catch (err) {
       state = state.copyWith(loading: false, error: getApiErrorMessage(err));
     }
@@ -244,21 +262,31 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     if (state.cards.isEmpty) return;
     final top = state.cards.first;
     final rest = state.cards.sublist(1);
-    state = state.copyWith(cards: rest);
+    final likes = state.likes;
+    // Counted right away, so that the next person does not show for a moment.
+    state = state.copyWith(
+      cards: rest,
+      likes: direction == SwipeDirection.pass ? null : likes?.afterOne,
+    );
     if (direction == SwipeDirection.pass) _passed.add(top.userId);
 
     try {
       final result = await ref.read(discoveryApiProvider).swipe(top.userId, direction);
-      state = state.copyWith(likes: result.likes, lastMatch: result.matched ? top : null);
-    } catch (err) {
-      if (err is OutOfLikesException) state = state.copyWith(likes: err.likes);
+      if (result.matched) state = state.copyWith(lastMatch: top);
+      _setLikes(result.likes);
+    } on OutOfLikesException catch (err) {
+      state = state.copyWith(cards: [top, ...state.cards]);
+      _setLikes(err.likes);
+      return;
+    } catch (_) {
+      _setLikes(likes);
       _passed.remove(top.userId);
       state = state.copyWith(cards: [top, ...state.cards]);
       rethrow;
     }
 
     try {
-      if (rest.length < 3) {
+      if (rest.length < 3 && !state.doneForToday) {
         final more = (await ref.read(discoveryApiProvider).fetchFeed()).cards;
         final existing = state.cards.map((c) => c.userId).toSet();
         final unique = more

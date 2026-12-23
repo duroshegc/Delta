@@ -130,15 +130,21 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
         const discoveryService = createDiscoveryService(db);
 
         const userId = new ObjectId(user.userId);
-        const [feed, { used: _used, ...likes }] = await Promise.all([
-          discoveryService.getDiscoveryFeed(
-            userId,
-            filters,
-            validatedQuery.limit,
-            validatedQuery.cursor,
-          ),
-          getLikeAllowance(db.collection<Like>(COLLECTIONS.LIKES), userId, userProfile),
-        ]);
+        const { used: _used, ...likes } = await getLikeAllowance(
+          db.collection<Like>(COLLECTIONS.LIKES),
+          userId,
+          userProfile,
+        );
+        // Nobody to show to someone who cannot like them: they return tomorrow.
+        if (likes.left === 0) {
+          return { success: true, data: { candidates: [], hasMore: false, likes } };
+        }
+        const feed = await discoveryService.getDiscoveryFeed(
+          userId,
+          filters,
+          validatedQuery.limit,
+          validatedQuery.cursor,
+        );
 
         logger.info(
           {

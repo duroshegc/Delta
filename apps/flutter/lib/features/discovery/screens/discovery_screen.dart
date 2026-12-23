@@ -26,11 +26,26 @@ class DiscoveryScreen extends ConsumerStatefulWidget {
 class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
   SwipeDirection? _externalAction;
   bool _locating = false;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    // A sleeping phone can miss the start of the new day.
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if ((ref.read(discoveryProvider).likes?.left ?? 1) <= 0) {
+          ref.read(discoveryProvider.notifier).load();
+        }
+      },
+    );
     Future.microtask(_start);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   Future<void> _start() async {
@@ -70,37 +85,9 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     }
   }
 
-  bool _allowSwipe(SwipeDirection direction) {
-    if (direction == SwipeDirection.pass) return true;
-    final likes = ref.read(discoveryProvider).likes;
-    if (likes == null || !likes.usedUp) return true;
-    _showOutOfLikes(likes);
-    return false;
-  }
-
-  Future<void> _showOutOfLikes(LikeAllowance? likes) async {
-    final goLive = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text("That's all your likes for today"),
-        content: Text(
-          'You get more ${likes?.moreIn ?? 'tomorrow'}. Until then you can still pass, '
-          'chat with your matches or meet someone live.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('OK')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Go live')),
-        ],
-      ),
-    );
-    if (goLive == true && mounted) context.go('/live');
-  }
-
   Future<void> _handleSwipe(SwipeDirection direction) async {
     try {
       await ref.read(discoveryProvider.notifier).swipe(direction);
-    } on OutOfLikesException catch (err) {
-      if (mounted) await _showOutOfLikes(err.likes);
     } catch (err) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -139,21 +126,11 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _greeting(profile?.displayName),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.h1,
-                        ),
-                        if (state.likes case final likes? when !likes.isOver)
-                          Text(
-                            _likesLeft(likes),
-                            style: AppTypography.body.copyWith(color: AppColors.textSecondary),
-                          ),
-                      ],
+                    child: Text(
+                      _greeting(profile?.displayName),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.h1,
                     ),
                   ),
                   IconButton(
@@ -171,7 +148,16 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-                child: state.loading && state.cards.isEmpty
+                child: state.doneForToday
+                    ? EmptyState(
+                        icon: Icons.nightlight_outlined,
+                        title: "That's all for today",
+                        message: 'You can see more people ${state.likes!.moreIn}. Meanwhile, '
+                            'you can meet someone live.',
+                        actionLabel: 'Go live',
+                        onAction: () => context.go('/live'),
+                      )
+                    : state.loading && state.cards.isEmpty
                     ? Center(child: CircularProgressIndicator(color: AppColors.primary))
                     : state.error != null && state.cards.isEmpty
                         ? EmptyState(
@@ -201,7 +187,6 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                                       card: entry.value,
                                       isTop: isTop,
                                       onSwipe: _handleSwipe,
-                                      allowSwipe: _allowSwipe,
                                       externalAction: isTop ? _externalAction : null,
                                       onExternalActionConsumed: () =>
                                           setState(() => _externalAction = null),
@@ -211,7 +196,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                               ),
               ),
             ),
-            if (state.cards.isNotEmpty)
+            if (state.cards.isNotEmpty && !state.doneForToday)
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.xl,
@@ -269,12 +254,6 @@ String _greeting(String? name) {
               : 'Good evening';
   return (name ?? '').isEmpty ? hello : '$hello, $name';
 }
-
-String _likesLeft(LikeAllowance likes) => switch (likes.left) {
-      <= 0 => 'No likes left. More ${likes.moreIn}',
-      1 => '1 like left today',
-      final left => '$left likes left today',
-    };
 
 class _LocationBanner extends StatelessWidget {
   const _LocationBanner({required this.busy, required this.onTap});
