@@ -120,6 +120,18 @@ export class RateLimitError extends AppError {
   }
 }
 
+/** Someone used up their likes for today. The details say when there are more. */
+export class LikeLimitError extends AppError {
+  constructor(details: { limit: number; left: number; resetsAt: Date }) {
+    super({
+      message: `You have used your ${details.limit} likes for today`,
+      statusCode: 429,
+      code: "LIKE_LIMIT_REACHED",
+      details,
+    });
+  }
+}
+
 /**
  * Internal server error (500)
  * Used for unexpected server errors

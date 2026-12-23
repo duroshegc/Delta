@@ -55,7 +55,7 @@ export const likeRoutes = new Elysia({ prefix: "/likes" })
         tags: ["Matches"],
         summary: "Send like",
         description:
-          "Send a like or super like to a profile. Creates a match when the like is mutual.",
+          "Send a like or super like to a profile. Creates a match when the like is mutual. 20 a day, 200 on Saturdays and Sundays; after that 429 with code LIKE_LIMIT_REACHED.",
       },
     },
   );

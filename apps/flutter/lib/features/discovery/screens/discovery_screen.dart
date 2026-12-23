@@ -70,9 +70,37 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     }
   }
 
+  bool _allowSwipe(SwipeDirection direction) {
+    if (direction == SwipeDirection.pass) return true;
+    final likes = ref.read(discoveryProvider).likes;
+    if (likes == null || !likes.usedUp) return true;
+    _showOutOfLikes(likes);
+    return false;
+  }
+
+  Future<void> _showOutOfLikes(LikeAllowance? likes) async {
+    final goLive = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("That's all your likes for today"),
+        content: Text(
+          'You get more ${likes?.moreIn ?? 'tomorrow'}. Until then you can still pass, '
+          'chat with your matches or meet someone live.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('OK')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Go live')),
+        ],
+      ),
+    );
+    if (goLive == true && mounted) context.go('/live');
+  }
+
   Future<void> _handleSwipe(SwipeDirection direction) async {
     try {
       await ref.read(discoveryProvider.notifier).swipe(direction);
+    } on OutOfLikesException catch (err) {
+      if (mounted) await _showOutOfLikes(err.likes);
     } catch (err) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -111,11 +139,21 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
-                    child: Text(
-                      _greeting(profile?.displayName),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.h1,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _greeting(profile?.displayName),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.h1,
+                        ),
+                        if (state.likes case final likes? when !likes.isOver)
+                          Text(
+                            _likesLeft(likes),
+                            style: AppTypography.body.copyWith(color: AppColors.textSecondary),
+                          ),
+                      ],
                     ),
                   ),
                   IconButton(
@@ -163,6 +201,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                                       card: entry.value,
                                       isTop: isTop,
                                       onSwipe: _handleSwipe,
+                                      allowSwipe: _allowSwipe,
                                       externalAction: isTop ? _externalAction : null,
                                       onExternalActionConsumed: () =>
                                           setState(() => _externalAction = null),
@@ -230,6 +269,12 @@ String _greeting(String? name) {
               : 'Good evening';
   return (name ?? '').isEmpty ? hello : '$hello, $name';
 }
+
+String _likesLeft(LikeAllowance likes) => switch (likes.left) {
+      <= 0 => 'No likes left. More ${likes.moreIn}',
+      1 => '1 like left today',
+      final left => '$left likes left today',
+    };
 
 class _LocationBanner extends StatelessWidget {
   const _LocationBanner({required this.busy, required this.onTap});

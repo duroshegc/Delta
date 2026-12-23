@@ -46,7 +46,7 @@ minutes and `/auth/refresh` renews them.
 | --- | --- |
 | Accounts | `/auth/*`, `/users/me/*` |
 | Profiles and photos | `/profiles/*`, `/media/*` |
-| Discovery and matches | `/discovery/feed`, `/likes`, `/matches` |
+| Discovery and matches | `/discovery/feed`, `/likes` (20 a day, 200 on Saturdays and Sundays), `/matches` |
 | Chat | `/conversations`, `/conversations/:id/messages`, `/conversations/:id/call` |
 | Live calls | `/live-match/*`, `/livekit/token`, `/livekit/webhook` |
 | Wallet | `/wallet/*` |

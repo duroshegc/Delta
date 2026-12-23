@@ -6,7 +6,7 @@ The Delta app for iOS and Android.
 
 - **Auth:** Welcome, Sign in / Create account, Forgot password, secure token storage with automatic 401 refresh.
 - **Onboarding:** Name, Birth date (18+ validation), Gender / Interested in / Dating intent.
-- **Discovery:** Animated swipe card deck (like, pass, super-like) with distance and shared interests, match screen, feed pagination.
+- **Discovery:** Animated swipe card deck (like, pass, super-like) with distance and shared interests, match screen, feed pagination, likes left today.
 - **Matches & Chat:** New matches rail, conversation list, messaging, free video calls to a match, unmatch, report handoff. Calls ring while the app is open.
 - **Live Match:** One-to-one video calls with LiveKit. Surprise calls are free and leave nothing to choose; calls about shared interests cost 10 delts. During or after a call you can add, skip, report or block the other person. Two people who add each other become a match and can chat.
 - **Profile:** Your profile as others see it, and an editor with a 6-slot photo grid (ImageKit upload/delete via `image_picker`), bio & identity editor.

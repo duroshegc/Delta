@@ -19,6 +19,7 @@ import { userRateLimit } from "../../middleware/rate-limit";
 import { RATE_LIMITS } from "../../config/rate-limits";
 import { SafetyService } from "../../lib/safety-service";
 import { hasKnownLocation } from "../../lib/profile-service";
+import { getLikeAllowance } from "../../lib/like-allowance";
 
 function createDiscoveryService(db: Db) {
   return new DiscoveryService(
@@ -128,12 +129,16 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
         // Get discovery feed
         const discoveryService = createDiscoveryService(db);
 
-        const feed = await discoveryService.getDiscoveryFeed(
-          new ObjectId(user.userId),
-          filters,
-          validatedQuery.limit,
-          validatedQuery.cursor,
-        );
+        const userId = new ObjectId(user.userId);
+        const [feed, { used: _used, ...likes }] = await Promise.all([
+          discoveryService.getDiscoveryFeed(
+            userId,
+            filters,
+            validatedQuery.limit,
+            validatedQuery.cursor,
+          ),
+          getLikeAllowance(db.collection<Like>(COLLECTIONS.LIKES), userId, userProfile),
+        ]);
 
         logger.info(
           {
@@ -146,7 +151,7 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
 
         return {
           success: true,
-          data: feed,
+          data: { ...feed, likes },
         };
       } catch (error) {
         logger.error(

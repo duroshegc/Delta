@@ -19,10 +19,12 @@ import type {
 import {
   AuthorizationError,
   ConflictError,
+  LikeLimitError,
   NotFoundError,
   ValidationError,
 } from "../utils/errors";
 import { ChatService } from "./chat-service";
+import { getLikeAllowance, type LikeAllowance } from "./like-allowance";
 import { SafetyService } from "./safety-service";
 
 export interface SendLikeResult {
@@ -34,6 +36,8 @@ export interface SendLikeResult {
   };
   matched: boolean;
   match?: MatchListItem;
+  /** What is left for today, after this one. */
+  likes: LikeAllowance;
 }
 
 export class MatchingService {
@@ -53,6 +57,7 @@ export class MatchingService {
     fromUserId: ObjectId,
     toUserId: ObjectId,
     type: LikeType,
+    now = new Date(),
   ): Promise<SendLikeResult> {
     if (fromUserId.equals(toUserId)) {
       throw new ValidationError("You cannot like your own profile");
@@ -94,7 +99,10 @@ export class MatchingService {
       throw new ConflictError("You have already liked this profile");
     }
 
-    const now = new Date();
+    const allowance = () => getLikeAllowance(this.likesCollection, fromUserId, fromProfile, now);
+    const before = await allowance();
+    if (before.left === 0) throw new LikeLimitError(before);
+
     const like: Omit<Like, "_id"> = {
       fromUserId,
       toUserId,
@@ -105,6 +113,13 @@ export class MatchingService {
     };
 
     const likeResult = await this.likesCollection.insertOne(like as Like);
+
+    // Counted again: several likes can arrive at the same moment.
+    const { used, ...likes } = await allowance();
+    if (used > likes.limit) {
+      await this.likesCollection.deleteOne({ _id: likeResult.insertedId });
+      throw new LikeLimitError(likes);
+    }
 
     const reverseLike = await this.likesCollection.findOne({
       fromUserId: toUserId,
@@ -145,6 +160,7 @@ export class MatchingService {
       },
       matched,
       match: matchItem,
+      likes,
     };
   }
 

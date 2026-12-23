@@ -94,9 +94,12 @@ void main() {
 
   test('mutual likes create a match and a chat', () async {
     final feed = await DiscoveryApi(ada.client).fetchFeed(limit: 50);
-    expect(feed.map((c) => c.userId), contains(ben.id));
-    expect(await DiscoveryApi(ada.client).swipe(ben.id, SwipeDirection.like), isFalse);
-    expect(await DiscoveryApi(ben.client).swipe(ada.id, SwipeDirection.like), isTrue);
+    expect(feed.likes!.left, anyOf(20, 200));
+    expect(feed.cards.map((c) => c.userId), contains(ben.id));
+    final liked = await DiscoveryApi(ada.client).swipe(ben.id, SwipeDirection.like);
+    expect(liked.matched, isFalse);
+    expect(liked.likes!.left, feed.likes!.left - 1);
+    expect((await DiscoveryApi(ben.client).swipe(ada.id, SwipeDirection.like)).matched, isTrue);
 
     chatId = (await MatchesApi(ada.client, ada.id).list()).single.matchId;
     final sent = await MatchesApi(ada.client, ada.id).sendMessage(chatId, 'hi ben');

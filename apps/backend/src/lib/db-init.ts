@@ -65,6 +65,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { fromUserId: 1, toUserId: 1 }, unique: true },
       { key: { toUserId: 1 } },
       { key: { fromUserId: 1, status: 1 } },
+      { key: { fromUserId: 1, createdAt: 1 } },
       { key: { createdAt: 1 } },
     ]);
 

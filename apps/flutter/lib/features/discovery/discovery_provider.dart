@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
@@ -43,6 +44,47 @@ class DiscoveryCard {
   final bool verified;
 }
 
+/// How many likes are left today. Super likes count too, passing does not.
+class LikeAllowance {
+  const LikeAllowance({required this.left, required this.resetsAt});
+
+  final int left;
+  final DateTime resetsAt;
+
+  static LikeAllowance? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final left = json['left'];
+    final resetsAt = DateTime.tryParse('${json['resetsAt']}');
+    if (left is! num || resetsAt == null) return null;
+    return LikeAllowance(left: left.toInt(), resetsAt: resetsAt);
+  }
+
+  bool get isOver => !DateTime.now().isBefore(resetsAt);
+  bool get usedUp => left <= 0 && !isOver;
+
+  /// "in 5 hours"
+  String get moreIn {
+    final minutes = resetsAt.difference(DateTime.now()).inMinutes + 1;
+    if (minutes <= 1) return 'in a minute';
+    if (minutes < 60) return 'in $minutes minutes';
+    final hours = (minutes / 60).round();
+    return hours == 1 ? 'in an hour' : 'in $hours hours';
+  }
+}
+
+/// The server says today's likes are used up.
+class OutOfLikesException implements Exception {
+  const OutOfLikesException(this.likes);
+
+  final LikeAllowance? likes;
+
+  @override
+  String toString() => "You've used your likes for today";
+}
+
+typedef DiscoveryFeed = ({List<DiscoveryCard> cards, LikeAllowance? likes});
+typedef SwipeResult = ({bool matched, LikeAllowance? likes});
+
 class DiscoveryApi {
   DiscoveryApi(this._client);
 
@@ -79,7 +121,7 @@ class DiscoveryApi {
     );
   }
 
-  Future<List<DiscoveryCard>> fetchFeed({int limit = 10}) async {
+  Future<DiscoveryFeed> fetchFeed({int limit = 10}) async {
     final res = await _client.dio.get<Map<String, dynamic>>(
       '/discovery/feed',
       queryParameters: {'limit': limit},
@@ -88,7 +130,7 @@ class DiscoveryApi {
         .whereType<Map<String, dynamic>>()
         .map(_normalize)
         .toList();
-    return candidates;
+    return (cards: candidates, likes: LikeAllowance.fromJson(res.data?['likes']));
   }
 
   Future<DiscoveryCard> fetchMember(String userId) async {
@@ -96,19 +138,30 @@ class DiscoveryApi {
     return _normalize(res.data ?? const {});
   }
 
-  Future<bool> swipe(String targetUserId, SwipeDirection direction) async {
+  Future<SwipeResult> swipe(String targetUserId, SwipeDirection direction) async {
     if (direction == SwipeDirection.pass) {
       await _client.dio.post<dynamic>('/discovery/pass', data: {'targetUserId': targetUserId});
-      return false;
+      return (matched: false, likes: null);
     }
-    final res = await _client.dio.post<Map<String, dynamic>>(
-      '/likes/',
-      data: {
-        'targetUserId': targetUserId,
-        'type': direction == SwipeDirection.superLike ? 'super_like' : 'like',
-      },
-    );
-    return res.data?['matched'] == true;
+    try {
+      final res = await _client.dio.post<Map<String, dynamic>>(
+        '/likes/',
+        data: {
+          'targetUserId': targetUserId,
+          'type': direction == SwipeDirection.superLike ? 'super_like' : 'like',
+        },
+      );
+      return (
+        matched: res.data?['matched'] == true,
+        likes: LikeAllowance.fromJson(res.data?['likes']),
+      );
+    } on DioException catch (err) {
+      final body = err.response?.data;
+      if (body is Map && body['code'] == 'LIKE_LIMIT_REACHED') {
+        throw OutOfLikesException(LikeAllowance.fromJson(body['details']));
+      }
+      rethrow;
+    }
   }
 }
 
@@ -118,12 +171,16 @@ class DiscoveryState {
     this.loading = false,
     this.error,
     this.lastMatch,
+    this.likes,
   });
 
   final List<DiscoveryCard> cards;
   final bool loading;
   final String? error;
   final DiscoveryCard? lastMatch;
+
+  /// Null until the server has said.
+  final LikeAllowance? likes;
 
   DiscoveryState copyWith({
     List<DiscoveryCard>? cards,
@@ -132,12 +189,14 @@ class DiscoveryState {
     bool clearError = false,
     DiscoveryCard? lastMatch,
     bool clearLastMatch = false,
+    LikeAllowance? likes,
   }) {
     return DiscoveryState(
       cards: cards ?? this.cards,
       loading: loading ?? this.loading,
       error: clearError ? null : (error ?? this.error),
       lastMatch: clearLastMatch ? null : (lastMatch ?? this.lastMatch),
+      likes: likes ?? this.likes,
     );
   }
 }
@@ -170,9 +229,10 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
   Future<void> load() async {
     state = state.copyWith(loading: true, clearError: true);
     try {
-      final cards = await ref.read(discoveryApiProvider).fetchFeed();
+      final feed = await ref.read(discoveryApiProvider).fetchFeed();
       state = state.copyWith(
-        cards: cards.where((c) => !_passed.contains(c.userId)).toList(),
+        cards: feed.cards.where((c) => !_passed.contains(c.userId)).toList(),
+        likes: feed.likes,
         loading: false,
       );
     } catch (err) {
@@ -188,11 +248,10 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     if (direction == SwipeDirection.pass) _passed.add(top.userId);
 
     try {
-      final matched = await ref.read(discoveryApiProvider).swipe(top.userId, direction);
-      if (matched) {
-        state = state.copyWith(lastMatch: top);
-      }
-    } catch (_) {
+      final result = await ref.read(discoveryApiProvider).swipe(top.userId, direction);
+      state = state.copyWith(likes: result.likes, lastMatch: result.matched ? top : null);
+    } catch (err) {
+      if (err is OutOfLikesException) state = state.copyWith(likes: err.likes);
       _passed.remove(top.userId);
       state = state.copyWith(cards: [top, ...state.cards]);
       rethrow;
@@ -200,7 +259,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
 
     try {
       if (rest.length < 3) {
-        final more = await ref.read(discoveryApiProvider).fetchFeed();
+        final more = (await ref.read(discoveryApiProvider).fetchFeed()).cards;
         final existing = state.cards.map((c) => c.userId).toSet();
         final unique = more
             .where((c) => !existing.contains(c.userId) && !_passed.contains(c.userId))
