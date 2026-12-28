@@ -626,6 +626,10 @@ h2 {
   border-collapse: collapse;
 }
 
+.narrow-table .data-table {
+  min-width: 0;
+}
+
 .data-table th,
 .data-table td {
   padding: 14px 12px;
@@ -924,6 +928,27 @@ h2 {
   place-items: center;
   width: 100%;
   border-radius: var(--radius-md);
+}
+
+.photo-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.photo-strip img {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: var(--radius-md);
+}
+
+.wrap-cell {
+  max-width: 420px;
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .media-full {

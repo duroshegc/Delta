@@ -131,6 +131,14 @@ class AuthApi {
     }
   }
 
+  /// For a suspended or banned account, which cannot sign in.
+  Future<void> appeal(String email, String password, String message) async {
+    await _client.dio.post<dynamic>(
+      '/auth/appeal',
+      data: {'email': email, 'password': password, 'message': message},
+    );
+  }
+
   Future<String> requestPasswordReset(String email) async {
     final res = await _client.dio.post<Map<String, dynamic>>(
       '/auth/password/reset-request',

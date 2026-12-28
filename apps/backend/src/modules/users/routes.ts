@@ -11,7 +11,8 @@ import {
   verifyPassword,
   validatePasswordStrength,
 } from "../../lib/password";
-import { revokeAllUserSessions } from "../../lib/auth-service";
+import { resendConfirmation, revokeAllUserSessions } from "../../lib/auth-service";
+import { PushService } from "../../lib/push-service";
 import { AccountService } from "../../lib/account-service";
 import { sendEmailChangeEmail } from "../../lib/email";
 import { deleteFile } from "../../lib/imagekit";
@@ -199,6 +200,53 @@ export const userRoutes = new Elysia({ prefix: "/users" })
         description:
           "Change the authenticated user's password. All sessions will be revoked.",
       },
+    },
+  )
+
+  // Send the "confirm your email" message again
+  .post(
+    "/me/email/confirmation",
+    async (context) => {
+      await resendConfirmation((context as any).user.userId);
+      return { success: true, message: "Open the link we sent you to confirm your email." };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.CONFIRM_EMAIL),
+      detail: { tags: ["Users"], summary: "Send the confirmation email again" },
+    },
+  )
+
+  // The phone this app runs on, for push notifications
+  .put(
+    "/me/devices",
+    async (context) => {
+      const { user, body } = context as any;
+      await new PushService(getDatabase()).registerDevice(
+        new ObjectId(user.userId),
+        body.token,
+        body.platform,
+      );
+      return { success: true };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.API),
+      body: t.Object({
+        token: t.String({ minLength: 10, maxLength: 4096 }),
+        platform: t.Union([t.Literal("ios"), t.Literal("android")]),
+      }),
+      detail: { tags: ["Users"], summary: "Get push notifications on this phone" },
+    },
+  )
+  .delete(
+    "/me/devices",
+    async (context) => {
+      const { user, body } = context as any;
+      await new PushService(getDatabase()).removeDevice(new ObjectId(user.userId), body.token);
+      return { success: true };
+    },
+    {
+      body: t.Object({ token: t.String({ minLength: 10, maxLength: 4096 }) }),
+      detail: { tags: ["Users"], summary: "Stop push notifications on this phone" },
     },
   )
 

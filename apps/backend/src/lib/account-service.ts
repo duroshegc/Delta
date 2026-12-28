@@ -17,6 +17,23 @@ const CONFIRM_EMAIL_MS = 24 * 60 * 60 * 1000;
 export class AccountService {
   constructor(private db: Db) {}
 
+  /** Only the last link counts. */
+  async createConfirmation(userId: ObjectId): Promise<string> {
+    const tokens = this.db.collection(COLLECTIONS.VERIFICATION_TOKENS);
+    await tokens.deleteMany({ userId, type: "email_verification" });
+    const token = crypto.randomBytes(32).toString("hex");
+    const now = new Date();
+    await tokens.insertOne({
+      _id: new ObjectId(),
+      userId,
+      token,
+      type: "email_verification",
+      expiresAt: new Date(now.getTime() + CONFIRM_EMAIL_MS),
+      createdAt: now,
+    });
+    return token;
+  }
+
   /**
    * Remembers the address someone wants. It only becomes theirs once they open
    * the link sent to it, so a typo cannot lock them out.
@@ -150,6 +167,10 @@ export class AccountService {
       db.collection(COLLECTIONS.TRUST_SCORES).deleteOne({ userId }),
       db.collection(COLLECTIONS.VERIFICATION_TOKENS).deleteMany({ userId }),
       db.collection(COLLECTIONS.ANALYTICS_EVENTS).deleteMany({ userId }),
+      db.collection(COLLECTIONS.DEVICES).deleteMany({ userId }),
+      db.collection(COLLECTIONS.DAILY_ACTIVITY).deleteMany({ userId }),
+      db.collection(COLLECTIONS.STAFF_NOTES).deleteMany({ userId }),
+      db.collection(COLLECTIONS.APPEALS).deleteMany({ userId }),
       // The worker would otherwise keep adding delts every week.
       db.collection(COLLECTIONS.WALLETS).updateOne({ userId }, { $unset: { nextAllowanceAt: "" } }),
     ]);

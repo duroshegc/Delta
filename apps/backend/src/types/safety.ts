@@ -92,6 +92,29 @@ export interface AuditLog {
   createdAt: Date;
 }
 
+/** What staff wrote about a member, or (a warning) to them. */
+export interface StaffNote {
+  _id: ObjectId;
+  userId: ObjectId;
+  authorId: ObjectId;
+  kind: "note" | "warning";
+  body: string;
+  createdAt: Date;
+}
+
+export interface Appeal {
+  _id: ObjectId;
+  userId: ObjectId;
+  /** What they appeal against */
+  accountStatus: "suspended" | "banned";
+  message: string;
+  status: "open" | "approved" | "rejected";
+  answer?: string;
+  decidedBy?: ObjectId;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface AnalyticsEvent {
   _id: ObjectId;
   eventName: string;

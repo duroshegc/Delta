@@ -20,6 +20,8 @@ import {
 import { moderationRoutes } from "./modules/moderation/routes";
 import { adminRoutes } from "./modules/admin/routes";
 import { waitlistRoutes } from "./modules/waitlist/routes";
+import { startEventRelay, type RelayRedis } from "./lib/event-relay";
+import { recordRequest } from "./lib/request-metrics";
 import { ServiceUnavailableError } from "./utils/errors";
 
 function corsOriginConfig(): true | string[] {
@@ -58,7 +60,17 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
+const startedAt = new WeakMap<Request, number>();
+
 const app = new Elysia()
+  .onRequest(({ request }) => {
+    startedAt.set(request, performance.now());
+  })
+  .onAfterResponse({ as: "global" }, ({ request, route, set }) => {
+    const start = startedAt.get(request);
+    if (start === undefined || route === "/health" || request.method === "OPTIONS") return;
+    recordRequest(`${request.method} ${route}`, Number(set.status ?? 200), performance.now() - start);
+  })
   .use(
     cors({
       origin: corsOriginConfig(),
@@ -219,7 +231,8 @@ const app = new Elysia()
 async function startServer() {
   try {
     await mongoReady;
-    getRedis();
+    const redis = getRedis();
+    if (env.EVENT_RELAY) startEventRelay(redis as unknown as RelayRedis);
 
     // Start server
     app.listen(env.PORT, () => {

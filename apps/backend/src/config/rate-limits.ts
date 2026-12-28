@@ -49,6 +49,12 @@ export const RATE_LIMITS = {
     message: "Too many email changes, please try again later",
   },
 
+  CONFIRM_EMAIL: {
+    max: 3,
+    window: 3600, // 1 hour
+    message: "We already sent it a few times. Check your spam folder, or try again in an hour",
+  },
+
   // Standard API endpoints (per user)
   API: {
     max: 100,

@@ -79,6 +79,17 @@ class ProfilePhoto {
   final PhotoReview review;
 }
 
+/// Whether someone compared a selfie with the photos, and what they found.
+enum Verification {
+  none,
+  pending,
+  verified,
+  rejected;
+
+  static Verification fromApi(Object? value) =>
+      values.firstWhere((v) => v.name == value, orElse: () => none);
+}
+
 class Profile {
   const Profile({
     required this.userId,
@@ -92,7 +103,7 @@ class Profile {
     this.photos = const [],
     this.prompts = const [],
     this.visible = false,
-    this.verified = false,
+    this.verification = Verification.none,
     this.city,
     this.ageMin = 18,
     this.ageMax = 100,
@@ -112,7 +123,7 @@ class Profile {
   final List<ProfilePhoto> photos;
   final List<ProfilePrompt> prompts;
   final bool visible;
-  final bool verified;
+  final Verification verification;
   final String? city;
   final int ageMin;
   final int ageMax;
@@ -121,6 +132,8 @@ class Profile {
   /// Null until the member shares their location.
   final double? latitude;
   final double? longitude;
+
+  bool get verified => verification == Verification.verified;
 
   bool get hasLocation => latitude != null && longitude != null;
 

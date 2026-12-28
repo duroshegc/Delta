@@ -50,11 +50,15 @@ minutes and `/auth/refresh` renews them.
 | Chat | `/conversations`, `/conversations/:id/messages`, `/conversations/:id/call` |
 | Live calls | `/live-match/*`, `/livekit/token`, `/livekit/webhook` |
 | Wallet | `/wallet/*` |
-| Safety | `/reports`, `/blocks` |
+| Safety | `/reports`, `/blocks`, `/auth/appeal` (for a closed account) |
 | Admin and website | `/admin/*`, `/waitlist` |
 
 `WS /live-match/events?token=<accessToken>` sends live call updates, including
-incoming calls, and new chat messages.
+incoming calls, and new chat messages. If you run more than one API server, set `EVENT_RELAY=true` on
+all of them, so that these reach people connected to another one.
+
+Push notifications for matches, messages and calls go out once `FCM_SERVICE_ACCOUNT_JSON` is set. They
+never contain the text of a message.
 
 ## Layout
 
@@ -84,4 +88,6 @@ Throw the classes in `utils/errors.ts`; the error handler turns them into respon
 - **Searches or calls never expire:** the worker is not running.
 - **Nobody is found on Live:** both people need a finished, visible profile and must be searching at
   the same time. They are not paired again within five minutes, or if one blocked the other.
+- **Nobody gets push notifications:** set `FCM_SERVICE_ACCOUNT_JSON`, and build the app with the
+  Firebase settings in its README.
 - **Photos do not upload:** check the three `IMAGEKIT_*` settings.

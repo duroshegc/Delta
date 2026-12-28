@@ -69,7 +69,14 @@ const envSchema = z.object({
     .transform((val) => val === "true"),
 
   // Push Notifications
-  PUSH_FCM_SERVER_KEY: z.string().optional().or(z.literal("")),
+  /** JSON of a Firebase service account. Without it nothing is pushed. */
+  FCM_SERVICE_ACCOUNT_JSON: z.string().optional().or(z.literal("")),
+
+  /** "true" when more than one API server runs: passes events through Redis. */
+  EVENT_RELAY: z
+    .string()
+    .default("false")
+    .transform((val) => val === "true"),
 
   // Logging
   LOG_LEVEL: z

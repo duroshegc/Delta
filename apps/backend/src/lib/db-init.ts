@@ -246,6 +246,30 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { createdAt: 1 } },
     ]);
 
+    // Phones that get push notifications
+    await ensureCollection(db, COLLECTIONS.DEVICES);
+    await createIndexes(db, COLLECTIONS.DEVICES, [
+      { key: { token: 1 }, unique: true },
+      { key: { userId: 1, updatedAt: -1 } },
+    ]);
+
+    // One entry per member per day, for active users and retention
+    await ensureCollection(db, COLLECTIONS.DAILY_ACTIVITY);
+    await createIndexes(db, COLLECTIONS.DAILY_ACTIVITY, [
+      { key: { day: 1, userId: 1 }, unique: true },
+      { key: { userId: 1, day: 1 } },
+      { key: { createdAt: 1 }, expireAfterSeconds: 100 * 24 * 60 * 60 },
+    ]);
+
+    await ensureCollection(db, COLLECTIONS.STAFF_NOTES);
+    await createIndexes(db, COLLECTIONS.STAFF_NOTES, [{ key: { userId: 1, createdAt: -1 } }]);
+
+    await ensureCollection(db, COLLECTIONS.APPEALS);
+    await createIndexes(db, COLLECTIONS.APPEALS, [
+      { key: { userId: 1, status: 1 } },
+      { key: { status: 1, createdAt: 1 } },
+    ]);
+
     logger.info("Database initialization complete");
   } catch (error) {
     logger.error({ error }, "Failed to initialize database");

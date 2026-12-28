@@ -10,6 +10,7 @@ import { MatchingService } from "../src/lib/matching-service.ts";
 import { LiveMatchService } from "../src/lib/live-match-service.ts";
 import { WalletService } from "../src/lib/wallet-service.ts";
 import { AdminService } from "../src/lib/admin-service.ts";
+import { InsightsService } from "../src/lib/insights-service.ts";
 import { AuthorizationError } from "../src/utils/errors.ts";
 
 describe("safety and admin", () => {
@@ -88,7 +89,7 @@ describe("safety and admin", () => {
     assert.equal(updated?.status, "suspended");
     assert.equal(await db.collection(COLLECTIONS.AUDIT_LOGS).countDocuments(), 1);
 
-    const analytics = await admin.getAnalytics();
+    const analytics = await new InsightsService(db as any).getAnalytics();
     assert.equal(analytics.growth.users, 3);
     assert.equal(analytics.safety.reports, 1);
     assert.equal(analytics.safety.openReports, 1);
@@ -138,7 +139,7 @@ describe("safety and admin", () => {
     });
     const admin = new AdminService(db as any);
     assert.equal((await admin.listMedia(10))[0]?.userName, "Bob");
-    await admin.moderateMedia({ actorId: users.admin, mediaId, status: "approved" });
+    await admin.moderateMedia({ actorId: users.admin, mediaId, status: "approved", deleteFile: async () => {} });
     assert.equal((await admin.listMedia(10))[0]?.status, "approved");
   });
 

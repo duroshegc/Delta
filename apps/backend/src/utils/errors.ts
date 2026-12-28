@@ -120,6 +120,18 @@ export class RateLimitError extends AppError {
   }
 }
 
+/** Suspended or banned. The app offers an appeal on this code. */
+export class AccountClosedError extends AppError {
+  constructor(status: "suspended" | "banned") {
+    super({
+      message: `Your account has been ${status}`,
+      statusCode: 401,
+      code: "ACCOUNT_CLOSED",
+      details: { status },
+    });
+  }
+}
+
 /** Someone used up their likes for today. The details say when there are more. */
 export class LikeLimitError extends AppError {
   constructor(details: { limit: number; left: number; resetsAt: Date }) {

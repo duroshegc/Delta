@@ -25,6 +25,7 @@ import {
 } from "../utils/errors";
 import { ChatService } from "./chat-service";
 import { getLikeAllowance, type LikeAllowance } from "./like-allowance";
+import { PushService } from "./push-service";
 import { SafetyService } from "./safety-service";
 
 export interface SendLikeResult {
@@ -141,6 +142,13 @@ export class MatchingService {
 
       matched = true;
       matchItem = await this.matchToListItem(match, fromUserId);
+      // The one who just liked sees it on the screen.
+      new PushService(this.db).notify(toUserId, {
+        kind: "matches",
+        title: "It's a match",
+        body: `You and ${fromProfile.displayName} like each other`,
+        route: "/matches",
+      });
 
       logger.info(
         {

@@ -21,8 +21,10 @@ export type TrendPoint = {
   reports: number;
   sessions: number;
   revenue: number;
-  safety: number;
 };
+
+/** Null where there is not enough to go by yet. Rates are between 0 and 1. */
+type Known = number | null;
 
 export type Analytics = {
   growth: {
@@ -33,82 +35,67 @@ export type Analytics = {
     mau: number;
     signupsToday: number;
     signupsWeek: number;
-    profileCompletionRate: number;
-    verificationRate: number;
-    retentionD1: number;
-    retentionD7: number;
-    retentionD30: number;
-    churnRate: number;
+    profileCompletionRate: Known;
+    verificationRate: Known;
+    retentionD1: Known;
+    retentionD7: Known;
+    retentionD30: Known;
     regions: MetricBreakdown[];
   };
   datingFunnel: {
-    profilesViewed: number;
     likes: number;
     matches: number;
     chatsStarted: number;
-    replies: number;
-    videoDateConversion: number;
-    likeRate: number;
-    matchRate: number;
-    replyRate: number;
-    dropoff: MetricBreakdown[];
+    matchRate: Known;
+    replyRate: Known;
+    steps: MetricBreakdown[];
   };
   liveMatchFunnel: {
-    tickets: number;
-    poolEntries: number;
     sessions: number;
-    activeSessions: number;
-    averageWaitSeconds: number;
-    matchSuccessRate: number;
-    joinFailureRate: number;
-    averageDurationSeconds: number;
-    skipRate: number;
-    postCallMatchRate: number;
-    reportRate: number;
+    searches: number;
+    matchSuccessRate: Known;
+    averageWaitSeconds: Known;
+    averageDurationSeconds: Known;
+    reportRate: Known;
   };
   revenue: {
     today: number;
     week: number;
     month: number;
     year: number;
-    completedTransactions: number;
+    purchases: number;
     purchasedTokens: number;
-    circulationIssued: number;
-    circulationSpent: number;
-    circulationReserved: number;
-    purchaseConversionRate: number;
-    refundRate: number;
-    failedPaymentRate: number;
-    chargebackRate: number;
-    byRegion: MetricBreakdown[];
+    deltsInWallets: number;
+    deltsReserved: number;
+    buyerRate: Known;
     byPackage: MetricBreakdown[];
-    topSpenders: MetricBreakdown[];
-    usagePatterns: MetricBreakdown[];
   };
   safety: {
     reports: number;
     openReports: number;
-    safetyAlerts: number;
-    reportsPerThousandUsers: number;
-    reportsPerThousandSessions: number;
+    banned: number;
+    suspended: number;
     repeatOffenders: number;
-    banRate: number;
-    falsePositiveRate: number;
     categoryBreakdown: MetricBreakdown[];
-    moderatorPerformance: MetricBreakdown[];
   };
+  /** Of the server that answered, since it started */
   operational: {
-    apiLatencyP50: number;
-    apiLatencyP95: number;
-    apiLatencyP99: number;
-    errorRate: number;
-    workerLagSeconds: number;
-    redisQueueDepth: number;
-    mongoSlowQueries: number;
-    liveKitRoomFailures: number;
-    webhookRetryRate: number;
+    since: string;
+    requests: number;
+    p50: Known;
+    p95: Known;
+    p99: Known;
+    errorRate: Known;
     endpointErrors: MetricBreakdown[];
   };
+  rightNow: {
+    searching: number;
+    calls: number;
+    photosWaiting: number;
+    selfiesWaiting: number;
+    openAppeals: number;
+  };
+  trends: TrendPoint[];
   topInterests: MetricBreakdown[];
 };
 
@@ -121,6 +108,8 @@ export type InternalNote = {
   author: string;
   body: string;
   createdAt: string;
+  /** A warning went to the member, a note stays with staff. */
+  kind?: "note" | "warning";
 };
 
 export type AdminUser = {
@@ -258,7 +247,8 @@ export type MediaReviewItem = {
   url?: string;
   submittedAt: string;
   notes: InternalNote[];
-  relatedMediaIds: string[];
+  /** The member's other profile photos, to compare with */
+  otherPhotos: string[];
   guideline: string;
 };
 
@@ -319,26 +309,30 @@ export type AdminAccount = {
   lastActiveAt: string;
 };
 
-export type MonitoringSnapshot = {
-  poolDepths: MetricBreakdown[];
-  workers: Array<{ name: string; status: "healthy" | "degraded" | "down"; lagSeconds: number; queueDepth: number }>;
-  api: Array<{ endpoint: string; p95Ms: number; errorRate: number }>;
-  alerts: Array<{ id: string; label: string; severity: Tone; detail: string }>;
+export type Appeal = {
+  id: string;
+  userId: string;
+  userName: string;
+  accountStatus: "suspended" | "banned";
+  message: string;
+  status: "open" | "approved" | "rejected";
+  decidedBy: string;
+  answer: string;
+  createdAt: string;
+  updatedAt: string;
 };
 
+/** The rules the API works by. Changing them takes a new version of the API. */
 export type SystemSettings = {
-  featureFlags: Array<{ key: string; label: string; enabled: boolean }>;
-  rateLimits: Array<{ key: string; label: string; value: number; unit: string }>;
-  tokenPricing: Array<{ package: string; delt: number; priceUsd: number; active: boolean }>;
-  moderationPolicies: Array<{ key: string; label: string; value: string }>;
-  poolExpansionRules: Array<{ waitSeconds: number; behavior: string }>;
-  trustThresholds: Array<{ level: string; min: number; max: number }>;
-  notificationTemplates: Array<{ key: string; label: string; channel: string; enabled: boolean }>;
+  likes: { weekday: number; weekend: number };
+  delts: { welcome: number; weekly: number; weeklyUpTo: number; interestCall: number };
+  packages: Array<{ name: string; delts: number; priceUsd: number }>;
+  trust: Array<{ label: string; below: number }>;
+  rateLimits: Array<{ key: string; max: number; windowSeconds: number }>;
 };
 
 export type AdminDataset = {
   analytics: Analytics;
-  trends: TrendPoint[];
   users: AdminUser[];
   reports: AdminReport[];
   cases: ModerationCase[];
@@ -348,6 +342,6 @@ export type AdminDataset = {
   wallets: WalletSummary[];
   auditLogs: AuditLog[];
   adminAccounts: AdminAccount[];
-  monitoring: MonitoringSnapshot;
+  appeals: Appeal[];
   settings: SystemSettings;
 };

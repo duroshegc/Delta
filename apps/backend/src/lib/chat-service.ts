@@ -25,6 +25,7 @@ import {
   NotFoundError,
   ValidationError,
 } from "../utils/errors";
+import { PushService } from "./push-service";
 import { SafetyService } from "./safety-service";
 
 interface SendMessageInput {
@@ -216,6 +217,15 @@ export class ChatService {
 
     const item = await this.messageToListItem(created);
     liveMatchEvents.publishMessage(item);
+    const sender = await this.db.collection(COLLECTIONS.PROFILES).findOne({ userId: senderId });
+    for (const recipient of recipientIds) {
+      new PushService(this.db).notify(recipient, {
+        kind: "messages",
+        title: sender?.displayName ?? "New message",
+        body: "Sent you a message",
+        route: `/matches/chat/${conversation.matchId.toString()}`,
+      });
+    }
     return item;
   }
 

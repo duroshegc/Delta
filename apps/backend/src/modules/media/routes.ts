@@ -16,6 +16,7 @@ import {
   validateMediaConstraints,
 } from "./schemas";
 import { generateUploadAuth, deleteFile } from "../../lib/imagekit";
+import { VerificationService } from "../../lib/verification-service";
 import type { Media } from "../../types/media";
 import type { Profile } from "../../types/profile";
 import { MEDIA_LIMITS } from "../../types/media";
@@ -94,6 +95,10 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         throw new ValidationError(validation.error!);
       }
 
+      const isSelfie = validatedData.mediaType === "verification_selfie";
+      const verification = new VerificationService(db);
+      if (isSelfie) await verification.assertCanSubmit(new ObjectId(user.userId));
+
       // Check media count limits for profile media
       if (
         validatedData.mediaType === "profile_image" ||
@@ -161,6 +166,8 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
       const result = await db
         .collection<Media>(COLLECTIONS.MEDIA)
         .insertOne(media as any);
+
+      if (isSelfie) await verification.submitted(new ObjectId(user.userId));
 
       // If profile media, add to profile
       if (
@@ -376,6 +383,7 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         mediaId: new ObjectId(params.mediaId),
         status: validatedData.status,
         notes: validatedData.notes,
+        deleteFile,
       });
 
       logger.info(

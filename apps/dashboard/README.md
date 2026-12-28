@@ -23,7 +23,11 @@ check it often.
 
 `NEXT_PUBLIC_USE_MOCKS=false` requires live backend responses and is the default for the admin dashboard. Set `NEXT_PUBLIC_USE_MOCKS=true` only for isolated local UI development.
 
-Settings has no API yet and only shows with mocks. Figures the API does not measure show 0.
+A dash instead of a figure means there is not enough data yet. Request times are those of the API server
+that answered, since it started. Settings shows the rules the API runs with; they are changed in its code.
+
+People whose account was closed can ask for another look when they sign in. Answer them under
+**Appeals**; the answer is sent by email. Notes on a member are only for staff, a warning is emailed.
 
 ## Admin session
 

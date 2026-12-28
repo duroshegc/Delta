@@ -5,127 +5,17 @@ import type {
   AdminRole,
   AdminUser,
   Analytics,
+  Appeal,
   AuditLog,
   HistoryEntry,
   LiveSession,
   MediaReviewItem,
   ModerationCase,
+  SystemSettings,
   TrustScoreRecord,
   WalletSummary,
 } from "@/types/admin";
 import { mockAnalytics, mockDashboardData, mockReports, mockSessions, mockUsers } from "./mock-data";
-
-const emptyAnalytics: Analytics = {
-  growth: {
-    users: 0,
-    profiles: 0,
-    dau: 0,
-    wau: 0,
-    mau: 0,
-    signupsToday: 0,
-    signupsWeek: 0,
-    profileCompletionRate: 0,
-    verificationRate: 0,
-    retentionD1: 0,
-    retentionD7: 0,
-    retentionD30: 0,
-    churnRate: 0,
-    regions: [],
-  },
-  datingFunnel: {
-    profilesViewed: 0,
-    likes: 0,
-    matches: 0,
-    chatsStarted: 0,
-    replies: 0,
-    videoDateConversion: 0,
-    likeRate: 0,
-    matchRate: 0,
-    replyRate: 0,
-    dropoff: [],
-  },
-  liveMatchFunnel: {
-    tickets: 0,
-    poolEntries: 0,
-    sessions: 0,
-    activeSessions: 0,
-    averageWaitSeconds: 0,
-    matchSuccessRate: 0,
-    joinFailureRate: 0,
-    averageDurationSeconds: 0,
-    skipRate: 0,
-    postCallMatchRate: 0,
-    reportRate: 0,
-  },
-  revenue: {
-    today: 0,
-    week: 0,
-    month: 0,
-    year: 0,
-    completedTransactions: 0,
-    purchasedTokens: 0,
-    circulationIssued: 0,
-    circulationSpent: 0,
-    circulationReserved: 0,
-    purchaseConversionRate: 0,
-    refundRate: 0,
-    failedPaymentRate: 0,
-    chargebackRate: 0,
-    byRegion: [],
-    byPackage: [],
-    topSpenders: [],
-    usagePatterns: [],
-  },
-  safety: {
-    reports: 0,
-    openReports: 0,
-    safetyAlerts: 0,
-    reportsPerThousandUsers: 0,
-    reportsPerThousandSessions: 0,
-    repeatOffenders: 0,
-    banRate: 0,
-    falsePositiveRate: 0,
-    categoryBreakdown: [],
-    moderatorPerformance: [],
-  },
-  operational: {
-    apiLatencyP50: 0,
-    apiLatencyP95: 0,
-    apiLatencyP99: 0,
-    errorRate: 0,
-    workerLagSeconds: 0,
-    redisQueueDepth: 0,
-    mongoSlowQueries: 0,
-    liveKitRoomFailures: 0,
-    webhookRetryRate: 0,
-    endpointErrors: [],
-  },
-  topInterests: [],
-};
-
-const emptyDataset: AdminDataset = {
-  analytics: emptyAnalytics,
-  trends: [],
-  users: [],
-  reports: [],
-  cases: [],
-  sessions: [],
-  media: [],
-  trustScores: [],
-  wallets: [],
-  auditLogs: [],
-  adminAccounts: [],
-  monitoring: { poolDepths: [], workers: [], api: [], alerts: [] },
-  settings: {
-    featureFlags: [],
-    rateLimits: [],
-    tokenPricing: [],
-    moderationPolicies: [],
-    poolExpansionRules: [],
-    trustThresholds: [],
-    notificationTemplates: [],
-  },
-};
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -174,7 +64,7 @@ type BackendCase = Omit<ModerationCase, "status" | "history"> & {
 
 type BackendMedia = Pick<
   MediaReviewItem,
-  "id" | "userId" | "userName" | "mediaType" | "status" | "thumbnail" | "submittedAt"
+  "id" | "userId" | "userName" | "mediaType" | "status" | "thumbnail" | "submittedAt" | "otherPhotos"
 > & { url: string; note?: string };
 
 type BackendTrustScore = Pick<TrustScoreRecord, "userId" | "userName" | "score" | "riskLevel"> & {
@@ -307,21 +197,6 @@ async function withFallback<T>(fetcher: () => Promise<T>, fallback: T) {
   return fetcher();
 }
 
-function mergeAnalytics(value: Partial<Analytics>): Analytics {
-  const base = USE_MOCKS ? mockAnalytics : emptyAnalytics;
-  return {
-    ...base,
-    ...value,
-    growth: { ...base.growth, ...value.growth },
-    datingFunnel: { ...base.datingFunnel, ...value.datingFunnel },
-    liveMatchFunnel: { ...base.liveMatchFunnel, ...value.liveMatchFunnel },
-    revenue: { ...base.revenue, ...value.revenue },
-    safety: { ...base.safety, ...value.safety },
-    operational: { ...base.operational, ...value.operational },
-    topInterests: value.topInterests || base.topInterests,
-  };
-}
-
 function normalizeRestrictions(value?: BackendRestrictions): AdminUser["restrictions"] {
   return {
     shadowRestricted: false,
@@ -362,9 +237,8 @@ function normalizeMedia(item: BackendMedia): MediaReviewItem {
     thumbnail: `center / cover no-repeat url("${encodeURI(item.thumbnail).replace(/["()]/g, encodeURIComponent)}")`,
     source: "Member upload",
     notes: item.note ? [{ id: item.id, author: "Reviewer", body: item.note, createdAt: "" }] : [],
-    relatedMediaIds: [],
     guideline: item.mediaType.startsWith("verification")
-      ? "Shows the member's face clearly and matches their profile photos."
+      ? "Is this the same person as in the photos below? Approving gives the verified badge. The selfie is deleted either way."
       : "Shows the member, without nudity, violence, contact details or children on their own.",
   };
 }
@@ -497,7 +371,7 @@ export const adminApi = {
       body: JSON.stringify(body),
     }),
   analytics: () =>
-    withFallback(async () => mergeAnalytics(await request<Partial<Analytics>>("/admin/analytics")), mockAnalytics),
+    withFallback(() => request<Analytics>("/admin/analytics"), mockAnalytics),
   users: (status = "") => {
     const query = new URLSearchParams({ limit: "100" });
     if (status) query.set("status", status);
@@ -531,17 +405,18 @@ export const adminApi = {
     ]);
     if (USE_MOCKS) return { ...mockDashboardData, analytics, users, reports, sessions };
 
-    const [cases, media, trustScores, wallets, auditLogs, adminAccounts] = await Promise.all([
+    const [cases, media, trustScores, wallets, auditLogs, adminAccounts, appeals, settings] = await Promise.all([
       named("Cases", () => list<BackendCase>("cases?limit=100")),
       named("Media", () => list<BackendMedia>("media?limit=100")),
       named("Trust scores", () => list<BackendTrustScore>("trust-scores?limit=100")),
       named("Wallets", () => list<WalletSummary>("wallets?limit=50")),
       named("Audit logs", () => list<AuditLog>("audit-logs?limit=100")),
       named("Admins", () => list<AdminAccount>("admins")),
+      named("Appeals", () => list<Appeal>("appeals?limit=100")),
+      named("Settings", () => request<SystemSettings>("/admin/settings")),
     ]);
 
     return {
-      ...emptyDataset,
       analytics,
       users,
       reports,
@@ -552,6 +427,8 @@ export const adminApi = {
       wallets: wallets.map(normalizeWallet),
       auditLogs,
       adminAccounts,
+      appeals,
+      settings,
     };
   },
   updateUser: (id: string, body: { status?: AdminUser["status"]; verificationStatus?: string; reason: string }) =>
@@ -564,6 +441,12 @@ export const adminApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  addNote: (id: string, body: string) =>
+    request<unknown>(`/admin/users/${id}/notes`, { method: "POST", body: JSON.stringify({ body }) }),
+  warnUser: (id: string, body: string) =>
+    request<unknown>(`/admin/users/${id}/warnings`, { method: "POST", body: JSON.stringify({ body }) }),
+  decideAppeal: (id: string, body: { decision: "approved" | "rejected"; answer: string }) =>
+    request<unknown>(`/admin/appeals/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   actOnReport: (id: string, body: { action: string; reason: string }) =>
     request<unknown>(`/admin/reports/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   reviewMedia: (id: string, body: { status: MediaReviewItem["status"]; notes?: string }) =>

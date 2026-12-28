@@ -4,6 +4,7 @@ import { logger } from "../../config/logger";
 import { requireAuth } from "../../middleware/auth";
 import { rateLimitMiddleware } from "../../middleware/rate-limit";
 import {
+  appealWithPassword,
   signup,
   signin,
   signout,
@@ -153,6 +154,24 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
     detail: { tags: ["Auth"], summary: "Page to choose a new password" },
   })
 
+  // Ask for another look at a suspension or ban
+  .post(
+    "/appeal",
+    async ({ body }) => {
+      await appealWithPassword(body.email, body.password, body.message);
+      return { success: true, message: "We got your appeal and will answer by email." };
+    },
+    {
+      beforeHandle: rateLimitMiddleware.auth(),
+      body: t.Object({
+        email: t.String({ format: "email" }),
+        password: t.String({ minLength: 1, maxLength: 128 }),
+        message: t.String({ minLength: 10, maxLength: 2000 }),
+      }),
+      detail: { tags: ["Auth"], summary: "Appeal a suspension or ban" },
+    },
+  )
+
   // Verify email
   .post(
     "/verify-email",
@@ -284,6 +303,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
             id: user.userId,
             email: user.email,
             role: user.role || "user",
+            emailVerified: user.emailVerified,
           },
           sessionId: user.sessionId,
         },

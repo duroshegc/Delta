@@ -27,18 +27,17 @@ import {
   MapPin,
   MonitorCog,
   Radio,
+  Scale,
   Search,
   Settings,
   Shield,
   ShieldAlert,
   ShieldCheck,
-  SlidersHorizontal,
   UserCog,
   Users,
   Video,
   Wallet,
   XCircle,
-  Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ElementType, ReactElement, ReactNode } from "react";
@@ -60,11 +59,13 @@ import type {
   AdminReport,
   AdminRole,
   AdminUser,
+  Appeal,
   AuditLog,
   HistoryEntry,
   LiveSession,
   MediaReviewItem,
   ModerationCase,
+  SystemSettings,
   Tone,
   TrustScoreRecord,
   WalletSummary,
@@ -75,6 +76,7 @@ type ViewKey =
   | "users"
   | "reports"
   | "cases"
+  | "appeals"
   | "sessions"
   | "media"
   | "trust"
@@ -83,6 +85,8 @@ type ViewKey =
   | "audit"
   | "admins"
   | "settings";
+
+type OnMessage = (userId: string, kind: "note" | "warning") => void;
 
 type NavItem = {
   key: ViewKey;
@@ -106,6 +110,7 @@ const navItems: NavItem[] = [
   { key: "users", label: "Users", icon: Users, roles: "all" },
   { key: "reports", label: "Reports", icon: Flag, roles: ["super_admin", "admin", "trust_safety_manager", "moderator", "support"] },
   { key: "cases", label: "Cases", icon: ListChecks, roles: ["super_admin", "admin", "trust_safety_manager", "moderator"] },
+  { key: "appeals", label: "Appeals", icon: Scale, roles: ["super_admin", "admin", "trust_safety_manager", "moderator"] },
   { key: "sessions", label: "Live sessions", icon: Video, roles: ["super_admin", "admin", "trust_safety_manager", "moderator", "support", "analyst"] },
   { key: "media", label: "Media review", icon: Image, roles: ["super_admin", "admin", "trust_safety_manager", "moderator"] },
   { key: "trust", label: "Trust & safety", icon: ShieldCheck, roles: ["super_admin", "admin", "trust_safety_manager", "moderator"] },
@@ -210,7 +215,7 @@ export function AdminDashboard() {
     return () => window.clearInterval(interval);
   }, []);
 
-  const visibleNav = navItems.filter((item) => canAccess(item.roles, role) && (item.key !== "settings" || USE_MOCKS));
+  const visibleNav = navItems.filter((item) => canAccess(item.roles, role));
 
   /** Does something through the API, then shows what is true afterwards. */
   async function act(done: string, call: () => Promise<unknown>) {
@@ -245,6 +250,28 @@ export function AdminDashboard() {
     if (!reason) return;
     if (status !== "active" && !window.confirm(`Confirm ${humanize(action)} for ${user.name}`)) return;
     await act(`${user.name} is now ${status}`, () => adminApi.updateUser(userId, { status, reason }));
+  }
+
+  async function handleMessage(userId: string, kind: "note" | "warning") {
+    const body = window.prompt(kind === "note" ? "Note (only staff see it)" : "Warning. The member gets this text by email")?.trim();
+    if (!body) return;
+    if (body.length < 3) {
+      setToast("Write at least 3 characters");
+      return;
+    }
+    await act(kind === "note" ? "Note saved" : "Warning sent", () =>
+      kind === "note" ? adminApi.addNote(userId, body) : adminApi.warnUser(userId, body),
+    );
+  }
+
+  async function handleAppeal(id: string, decision: "approved" | "rejected") {
+    const answer = window.prompt(`${decision === "approved" ? "This opens the account again." : "The account stays closed."} Your answer goes to the member by email`)?.trim();
+    if (!answer) return;
+    if (answer.length < 3) {
+      setToast("Write at least 3 characters");
+      return;
+    }
+    await act(`Appeal ${decision}`, () => adminApi.decideAppeal(id, { decision, answer }));
   }
 
   async function handleReportAction(reportId: string, action: string) {
@@ -475,6 +502,7 @@ export function AdminDashboard() {
             onPageChange={setUserPage}
             onSelect={setSelectedUserId}
             onAction={handleUserAction}
+            onMessage={handleMessage}
           />
         )}
         {resolvedActiveView === "reports" && (
@@ -490,6 +518,7 @@ export function AdminDashboard() {
             onToggle={(id) => setSelectedReportIds((current) => toggleValue(current, id))}
             onBulk={handleBulkReports}
             onAction={handleReportAction}
+            onMessage={handleMessage}
           />
         )}
         {resolvedActiveView === "cases" && (
@@ -502,6 +531,9 @@ export function AdminDashboard() {
             onSelect={setSelectedReportId}
             onAction={handleReportAction}
           />
+        )}
+        {resolvedActiveView === "appeals" && (
+          <AppealsView appeals={data.appeals} role={role} onDecide={handleAppeal} />
         )}
         {resolvedActiveView === "sessions" && (
           <SessionsView
@@ -567,7 +599,7 @@ export function AdminDashboard() {
           <AdminsView accounts={data.adminAccounts} role={role} onAction={handleAdminAction} onCreate={createAdminAccount} />
         )}
         {resolvedActiveView === "settings" && (
-          <SettingsView data={data} />
+          <SettingsView settings={data.settings} />
         )}
       </section>
     </main>
@@ -582,16 +614,16 @@ function Overview({ data }: { data: AdminDataset }) {
         <Metric icon={Activity} label="DAU" value={formatNumber(analytics.growth.dau)} detail={`${formatNumber(analytics.growth.mau)} MAU`} tone="accent" />
         <Metric icon={Users} label="New signups" value={formatNumber(analytics.growth.signupsToday)} detail={`${formatNumber(analytics.growth.signupsWeek)} this week`} tone="success" />
         <Metric icon={Heart} label="Active matches" value={formatNumber(analytics.datingFunnel.matches)} detail={`${percent(analytics.datingFunnel.matchRate)} match rate`} tone="accent" />
-        <Metric icon={Video} label="Live sessions" value={formatNumber(analytics.liveMatchFunnel.activeSessions)} detail={`${formatNumber(analytics.liveMatchFunnel.sessions)} total`} tone="live" />
-        <Metric icon={Flag} label="Open reports" value={formatNumber(analytics.safety.openReports)} detail={`${analytics.safety.safetyAlerts} safety alerts`} tone="danger" />
-        <Metric icon={Coins} label="Revenue today" value={currency(analytics.revenue.today)} detail={`${formatNumber(analytics.revenue.purchasedTokens)} delt`} tone="delt" />
+        <Metric icon={Video} label="Live sessions" value={formatNumber(analytics.rightNow.calls)} detail={`${formatNumber(analytics.liveMatchFunnel.sessions)} total`} tone="live" />
+        <Metric icon={Flag} label="Open reports" value={formatNumber(analytics.safety.openReports)} detail={`${formatNumber(analytics.safety.reports)} in total`} tone="danger" />
+        <Metric icon={Coins} label="Sales today" value={currency(analytics.revenue.today)} detail={`${currency(analytics.revenue.week)} this week`} tone="delt" />
       </section>
 
       <section className="content-grid">
         <div className="panel chart-panel">
-          <PanelHeader title="Operating trend" subtitle="Growth, reports, live volume, and revenue" icon={BarChart3} />
+          <PanelHeader title="Operating trend" subtitle="New members, calls and reports a day" icon={BarChart3} />
           <ChartBox>
-            <BarChart data={data.trends}>
+            <BarChart data={analytics.trends}>
               <CartesianGrid stroke="rgba(160,160,184,0.12)" vertical={false} />
               <XAxis dataKey="label" tick={{ fill: "#A0A0B8", fontSize: 11 }} tickLine={false} axisLine={false} />
               <YAxis tick={{ fill: "#A0A0B8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -604,22 +636,22 @@ function Overview({ data }: { data: AdminDataset }) {
         </div>
 
         <div className="panel">
-          <PanelHeader title="Real-time monitoring" subtitle="Pools, workers, queues, and alerts" icon={Radio} />
-          <div className="stack-list">
-            {data.monitoring.alerts.map((alert) => (
-              <StatusRow key={alert.id} label={alert.label} value={alert.detail} tone={alert.severity} />
-            ))}
-            {data.monitoring.workers.map((worker) => (
-              <StatusRow key={worker.name} label={worker.name} value={`${worker.lagSeconds}s lag, ${worker.queueDepth} queued`} tone={worker.status === "healthy" ? "success" : worker.status === "degraded" ? "warning" : "danger"} />
-            ))}
-          </div>
+          <PanelHeader title="Right now" subtitle="Who is here and what waits for you" icon={Radio} />
+          <InfoList rows={[
+            ["Looking for a call", formatNumber(analytics.rightNow.searching)],
+            ["In a call", formatNumber(analytics.rightNow.calls)],
+            ["Photos to review", formatNumber(analytics.rightNow.photosWaiting)],
+            ["Selfies to check", formatNumber(analytics.rightNow.selfiesWaiting)],
+            ["Open reports", formatNumber(analytics.safety.openReports)],
+            ["Open appeals", formatNumber(analytics.rightNow.openAppeals)],
+          ]} />
         </div>
       </section>
 
       <section className="three-column-grid">
         <BreakdownPanel title="Geographic distribution" icon={MapPin} items={analytics.growth.regions} />
         <BreakdownPanel title="Top interests" icon={Compass} items={analytics.topInterests} />
-        <BreakdownPanel title="Pool depths" icon={Gauge} items={data.monitoring.poolDepths} />
+        <BreakdownPanel title="From like to chat" icon={Heart} items={analytics.datingFunnel.steps} />
       </section>
     </div>
   );
@@ -638,6 +670,7 @@ function UsersView({
   onPageChange,
   onSelect,
   onAction,
+  onMessage,
 }: {
   users: AdminUser[];
   allUsers: AdminUser[];
@@ -651,6 +684,7 @@ function UsersView({
   onPageChange: (page: number) => void;
   onSelect: (id: string) => void;
   onAction: (id: string, action: string) => void;
+  onMessage: OnMessage;
 }) {
   return (
     <div className="view-stack">
@@ -713,7 +747,14 @@ function UsersView({
             <InfoTile label="Photos" value={String(selectedUser.profile.media.length)} />
           </div>
 
+          <SectionTitle title="Notes and warnings" />
+          <div className="timeline">
+            {selectedUser.notes.length ? selectedUser.notes.map((note) => <TimelineItem key={note.id} label={note.kind === "warning" ? "Warning sent" : "Note"} detail={`${note.body} (${note.author} - ${formatDate(note.createdAt)})`} />) : <span className="muted">Nothing yet</span>}
+          </div>
+
           <div className="action-grid">
+            <ActionButton disabled={!canTakeUserAction(role)} icon={FileText} label="Add note" onClick={() => onMessage(selectedUser.id, "note")} />
+            <ActionButton disabled={!canTakeUserAction(role)} icon={AlertTriangle} label="Warn" onClick={() => onMessage(selectedUser.id, "warning")} />
             <ActionButton disabled={!canTakeUserAction(role)} icon={Clock3} label="Suspend" onClick={() => onAction(selectedUser.id, "suspend")} />
             <ActionButton disabled={!canTakeUserAction(role)} icon={Ban} label="Ban" onClick={() => onAction(selectedUser.id, "ban")} tone="danger" />
             <ActionButton disabled={!canTakeUserAction(role)} icon={CheckCircle2} label="Lift" onClick={() => onAction(selectedUser.id, "lift_suspension")} />
@@ -736,6 +777,7 @@ function ReportsView({
   onToggle,
   onBulk,
   onAction,
+  onMessage,
 }: {
   reports: AdminReport[];
   selectedReport: AdminReport | null;
@@ -748,6 +790,7 @@ function ReportsView({
   onToggle: (id: string) => void;
   onBulk: (action: "assign" | "dismiss") => void;
   onAction: (id: string, action: string) => void;
+  onMessage: OnMessage;
 }) {
   return (
     <div className="view-stack">
@@ -782,13 +825,13 @@ function ReportsView({
             ])}
           />
         </div>
-        {selectedReport ? <ReportDetail report={selectedReport} role={role} onAction={onAction} /> : <EmptyDetail title="No report selected" body="No reports matched this view yet" icon={ShieldAlert} />}
+        {selectedReport ? <ReportDetail report={selectedReport} role={role} onAction={onAction} onMessage={onMessage} /> : <EmptyDetail title="No report selected" body="No reports matched this view yet" icon={ShieldAlert} />}
       </section>
     </div>
   );
 }
 
-function ReportDetail({ report, role, onAction }: { report: AdminReport; role: AdminRole; onAction: (id: string, action: string) => void }) {
+function ReportDetail({ report, role, onAction, onMessage }: { report: AdminReport; role: AdminRole; onAction: (id: string, action: string) => void; onMessage: OnMessage }) {
   return (
     <div className="panel detail-panel">
       <PanelHeader title="Report detail" subtitle={report.id} icon={ShieldAlert} />
@@ -814,6 +857,7 @@ function ReportDetail({ report, role, onAction }: { report: AdminReport; role: A
       <div className="action-grid">
         <ActionButton disabled={!canModerate(role)} icon={UserCog} label="Assign" onClick={() => onAction(report.id, "assign")} />
         <ActionButton disabled={!canModerate(role)} icon={AlertTriangle} label="Escalate" onClick={() => onAction(report.id, "escalate")} />
+        <ActionButton disabled={!canModerate(role)} icon={Bell} label="Warn" onClick={() => onMessage(report.reportedUserId, "warning")} />
         <ActionButton disabled={!canModerate(role)} icon={Ban} label="Suspend" onClick={() => onAction(report.id, "suspend_user")} tone="danger" />
         <ActionButton disabled={!canModerate(role)} icon={CheckCircle2} label="Resolve" onClick={() => onAction(report.id, "resolve")} />
         <ActionButton disabled={!canModerate(role)} icon={XCircle} label="Dismiss" onClick={() => onAction(report.id, "dismiss")} />
@@ -990,6 +1034,17 @@ function MediaView({
           <InfoList rows={[["User", selectedMedia.userName], ["Type", humanize(selectedMedia.mediaType)], ["Source", selectedMedia.source], ["Submitted", formatDate(selectedMedia.submittedAt)]]} />
           <SectionTitle title="Guideline" />
           <p className="body-copy">{selectedMedia.guideline}</p>
+          {selectedMedia.otherPhotos.length > 0 && (
+            <>
+              <SectionTitle title="Their profile photos" />
+              <div className="photo-strip">
+                {selectedMedia.otherPhotos.map((url) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img key={url} src={url} alt={`${selectedMedia.userName} in their profile`} />
+                ))}
+              </div>
+            </>
+          )}
           <SectionTitle title="Reviewer notes" />
           <div className="timeline">
             {selectedMedia.notes.map((note) => <TimelineItem key={note.id} label={note.author} detail={`${note.body} - ${formatDate(note.createdAt)}`} />)}
@@ -1101,9 +1156,9 @@ function WalletView({
   return (
     <div className="view-stack">
       <section className="metric-grid compact">
-        <Metric icon={Coins} label="delt issued" value={formatNumber(analytics.revenue.circulationIssued)} detail={`${formatNumber(analytics.revenue.circulationReserved)} reserved`} tone="delt" />
-        <Metric icon={CircleDollarSign} label="Revenue month" value={currency(analytics.revenue.month)} detail={`${percent(analytics.revenue.purchaseConversionRate)} conversion`} tone="success" />
-        <Metric icon={AlertTriangle} label="Refund rate" value={percent(analytics.revenue.refundRate)} detail={`${percent(analytics.revenue.chargebackRate)} chargebacks`} tone="warning" />
+        <Metric icon={Coins} label="Delts in wallets" value={formatNumber(analytics.revenue.deltsInWallets)} detail={`${formatNumber(analytics.revenue.deltsReserved)} reserved for calls`} tone="delt" />
+        <Metric icon={CircleDollarSign} label="Sales in 30 days" value={currency(analytics.revenue.month)} detail="Before store fees and refunds" tone="success" />
+        <Metric icon={Users} label="Members who bought" value={percent(analytics.revenue.buyerRate)} detail={`${formatNumber(analytics.revenue.purchases)} purchases this year`} tone="accent" />
       </section>
       <FilterBar>
         <SearchField value={query} onChange={onQueryChange} placeholder="Search wallet by user" />
@@ -1144,55 +1199,54 @@ function WalletView({
         </div> : <EmptyDetail title="No wallet selected" body="No wallet records matched this view yet" icon={Coins} />}
       </section>
       <section className="three-column-grid">
-        <BreakdownPanel title="Revenue by region" icon={MapPin} items={analytics.revenue.byRegion} />
-        <BreakdownPanel title="Token packages" icon={Coins} items={analytics.revenue.byPackage} />
-        <BreakdownPanel title="Usage patterns" icon={Zap} items={analytics.revenue.usagePatterns} />
+        <BreakdownPanel title="Purchases by package" icon={Coins} items={analytics.revenue.byPackage} />
       </section>
     </div>
   );
 }
 
 function AnalyticsView({ data }: { data: AdminDataset }) {
-  const { analytics } = data;
+  const { growth, datingFunnel, liveMatchFunnel, operational, trends, safety } = data.analytics;
   return (
     <div className="view-stack">
       <section className="metric-grid overview-grid">
-        <Metric icon={Users} label="Profile completion" value={percent(analytics.growth.profileCompletionRate)} detail={`${percent(analytics.growth.verificationRate)} verified`} tone="success" />
-        <Metric icon={Calendar} label="D7 retention" value={percent(analytics.growth.retentionD7)} detail={`${percent(analytics.growth.retentionD30)} D30`} tone="accent" />
-        <Metric icon={Heart} label="Reply rate" value={percent(analytics.datingFunnel.replyRate)} detail={`${formatNumber(analytics.datingFunnel.chatsStarted)} chats`} tone="live" />
-        <Metric icon={Video} label="Avg live wait" value={`${analytics.liveMatchFunnel.averageWaitSeconds}s`} detail={`${percent(analytics.liveMatchFunnel.matchSuccessRate)} success`} tone="live" />
-        <Metric icon={MonitorCog} label="API p95" value={`${analytics.operational.apiLatencyP95}ms`} detail={`${percent(analytics.operational.errorRate)} errors`} tone="warning" />
-        <Metric icon={Database} label="Queue depth" value={formatNumber(analytics.operational.redisQueueDepth)} detail={`${analytics.operational.mongoSlowQueries} slow queries`} tone="delt" />
+        <Metric icon={Users} label="Profiles filled in" value={percent(growth.profileCompletionRate)} detail={`${percent(growth.verificationRate)} verified`} tone="success" />
+        <Metric icon={Calendar} label="Back after a week" value={percent(growth.retentionD7)} detail={`${percent(growth.retentionD1)} next day, ${percent(growth.retentionD30)} after 30 days`} tone="accent" />
+        <Metric icon={Heart} label="Chats with an answer" value={percent(datingFunnel.replyRate)} detail={`${formatNumber(datingFunnel.chatsStarted)} chats`} tone="live" />
+        <Metric icon={Video} label="Wait for a call" value={unit(liveMatchFunnel.averageWaitSeconds, " s")} detail={`${percent(liveMatchFunnel.matchSuccessRate)} find someone`} tone="live" />
+        <Metric icon={Clock3} label="Average call" value={liveMatchFunnel.averageDurationSeconds === null ? "–" : formatDuration(liveMatchFunnel.averageDurationSeconds)} detail={`${percent(liveMatchFunnel.reportRate)} reported`} tone="accent" />
+        <Metric icon={MonitorCog} label="API answers in" value={unit(operational.p95, " ms")} detail={`95% of requests, ${percent(operational.errorRate)} errors`} tone="warning" />
       </section>
+      <p className="muted">A dash means there is not enough to go by yet.</p>
       <section className="content-grid">
         <div className="panel chart-panel">
-          <PanelHeader title="Growth and revenue" subtitle="Daily acquisition against purchase activity" icon={BarChart3} />
+          <PanelHeader title="Last two weeks" subtitle="New members, calls and sales in dollars" icon={BarChart3} />
           <ChartBox>
-            <LineChart data={data.trends}>
+            <LineChart data={trends}>
               <CartesianGrid stroke="rgba(160,160,184,0.12)" vertical={false} />
               <XAxis dataKey="label" tick={{ fill: "#A0A0B8", fontSize: 11 }} tickLine={false} axisLine={false} />
               <YAxis tick={{ fill: "#A0A0B8", fontSize: 11 }} tickLine={false} axisLine={false} />
               <Tooltip contentStyle={tooltipStyle} />
-              <Line type="monotone" dataKey="users" stroke="#EC4899" strokeWidth={3} dot={false} />
-              <Line type="monotone" dataKey="revenue" stroke="#F59E0B" strokeWidth={3} dot={false} />
-              <Line type="monotone" dataKey="sessions" stroke="#00D4AA" strokeWidth={3} dot={false} />
+              <Line type="monotone" name="New members" dataKey="users" stroke="#EC4899" strokeWidth={3} dot={false} />
+              <Line type="monotone" name="Sales ($)" dataKey="revenue" stroke="#F59E0B" strokeWidth={3} dot={false} />
+              <Line type="monotone" name="Calls" dataKey="sessions" stroke="#00D4AA" strokeWidth={3} dot={false} />
             </LineChart>
           </ChartBox>
         </div>
         <div className="panel">
-          <PanelHeader title="Operational metrics" subtitle="API, workers, queues, and LiveKit" icon={MonitorCog} />
+          <PanelHeader title="API server" subtitle={`The one that answered, since ${formatDate(operational.since)}`} icon={MonitorCog} />
           <InfoList rows={[
-            ["p50 / p95 / p99", `${analytics.operational.apiLatencyP50}ms / ${analytics.operational.apiLatencyP95}ms / ${analytics.operational.apiLatencyP99}ms`],
-            ["Worker lag", `${analytics.operational.workerLagSeconds}s`],
-            ["Webhook retry", percent(analytics.operational.webhookRetryRate)],
-            ["LiveKit failures", String(analytics.operational.liveKitRoomFailures)],
+            ["Requests", formatNumber(operational.requests)],
+            ["Half answered within", unit(operational.p50, " ms")],
+            ["95% within", unit(operational.p95, " ms")],
+            ["99% within", unit(operational.p99, " ms")],
           ]} />
         </div>
       </section>
       <section className="three-column-grid">
-        <BreakdownPanel title="Acquisition funnel" icon={Users} items={analytics.growth.regions} />
-        <BreakdownPanel title="Dating funnel" icon={Heart} items={analytics.datingFunnel.dropoff} />
-        <BreakdownPanel title="Endpoint errors" icon={AlertTriangle} items={analytics.operational.endpointErrors} />
+        <BreakdownPanel title="Members by country" icon={MapPin} items={growth.regions} />
+        <BreakdownPanel title="Reports by kind" icon={Flag} items={safety.categoryBreakdown} />
+        <BreakdownPanel title="Requests that failed" icon={AlertTriangle} items={operational.endpointErrors} />
       </section>
     </div>
   );
@@ -1265,50 +1319,73 @@ function AdminsView({ accounts, role, onAction, onCreate }: { accounts: AdminAcc
   );
 }
 
-function SettingsView({ data }: { data: AdminDataset }) {
+function SettingsView({ settings }: { settings: SystemSettings }) {
+  const { likes, delts } = settings;
   return (
     <div className="view-stack">
+      <p className="muted">These rules are part of the API, so changing one takes a new version of it.</p>
       <section className="three-column-grid">
         <div className="panel">
-          <PanelHeader title="Feature flags" subtitle="Release and safety switches" icon={SlidersHorizontal} />
-          <div className="stack-list">
-            {data.settings.featureFlags.map((flag) => (
-              <label className="toggle-row" key={flag.key}>
-                <span>{flag.label}</span>
-                <input type="checkbox" checked={flag.enabled} disabled />
-              </label>
-            ))}
-          </div>
+          <PanelHeader title="Likes a day" subtitle="Super likes count too" icon={Heart} />
+          <InfoList rows={[["Monday to Friday", String(likes.weekday)], ["Saturday and Sunday", String(likes.weekend)]]} />
         </div>
         <div className="panel">
-          <PanelHeader title="Rate limits" subtitle="Admin and product controls" icon={Gauge} />
-          <div className="stack-list">
-            {data.settings.rateLimits.map((limit) => <StatusRow key={limit.key} label={limit.label} value={`${limit.value} ${limit.unit}`} tone="live" />)}
-          </div>
+          <PanelHeader title="Free delts" subtitle="And what a call costs" icon={Coins} />
+          <InfoList rows={[
+            ["On joining", String(delts.welcome)],
+            ["Every week", `${delts.weekly}, up to ${delts.weeklyUpTo}`],
+            ["Call by shared interests", String(delts.interestCall)],
+          ]} />
         </div>
         <div className="panel">
-          <PanelHeader title="Token pricing" subtitle="Active delt packages" icon={Coins} />
-          <div className="stack-list">
-            {data.settings.tokenPricing.map((pricing) => <StatusRow key={pricing.package} label={pricing.package} value={`${currency(pricing.priceUsd)} - ${pricing.delt} delt`} tone={pricing.active ? "delt" : "neutral"} />)}
-          </div>
+          <PanelHeader title="Packages" subtitle="List prices in the stores" icon={CircleDollarSign} />
+          <InfoList rows={settings.packages.map((item) => [`${item.name} (${item.delts} delts)`, currency(item.priceUsd)])} />
         </div>
       </section>
-      <section className="three-column-grid">
-        <BreakdownPanel title="Moderation policy" icon={Shield} items={data.settings.moderationPolicies.map((item) => ({ label: item.label, value: Number(item.value.replace(/\D/g, "")) || 1, detail: item.value }))} />
-        <BreakdownPanel title="Pool expansion" icon={Compass} items={data.settings.poolExpansionRules.map((item) => ({ label: `${item.waitSeconds}s`, value: item.waitSeconds, detail: item.behavior }))} />
-        <BreakdownPanel title="Trust thresholds" icon={ShieldCheck} items={data.settings.trustThresholds.map((item) => ({ label: item.level, value: item.min, detail: `${item.min}-${item.max}` }))} />
+      <section className="content-grid">
+        <div className="panel table-panel narrow-table">
+          <PanelHeader title="Rate limits" subtitle="Requests one person (or address) can make" icon={Gauge} />
+          <DataTable
+            headers={["For", "Requests", "In"]}
+            rows={settings.rateLimits.map((limit) => [
+              <strong key="key">{humanize(limit.key.toLowerCase())}</strong>,
+              <span key="max">{formatNumber(limit.max)}</span>,
+              <span key="window">{limit.windowSeconds / 60} minutes</span>,
+            ])}
+          />
+        </div>
+        <div className="panel">
+          <PanelHeader title="Trust score" subtitle="What a low score takes away" icon={ShieldCheck} />
+          <InfoList rows={settings.trust.map((rule) => [rule.label, `below ${rule.below}`])} />
+        </div>
       </section>
-      <div className="panel">
-        <PanelHeader title="Notification templates" subtitle="Operational messages by channel" icon={Bell} />
-        <DataTable
-          headers={["Template", "Channel", "Status"]}
-          rows={data.settings.notificationTemplates.map((template) => [
-            <strong key="label">{template.label}</strong>,
-            <span key="channel">{template.channel}</span>,
-            <Badge key="status" label={template.enabled ? "enabled" : "disabled"} tone={template.enabled ? "success" : "neutral"} />,
-          ])}
-        />
-      </div>
+    </div>
+  );
+}
+
+function AppealsView({ appeals, role, onDecide }: { appeals: Appeal[]; role: AdminRole; onDecide: (id: string, decision: "approved" | "rejected") => void }) {
+  const canDecide = ["super_admin", "admin", "trust_safety_manager"].includes(role);
+  return (
+    <div className="panel table-panel">
+      <PanelHeader title="Appeals" subtitle="People who ask us to open their account again, longest waiting first" icon={Scale} />
+      {appeals.length === 0 && <p className="muted">Nobody has appealed yet.</p>}
+      {appeals.length > 0 && <DataTable
+        headers={["Member", "Account", "What they say", "Sent", "Decision"]}
+        rows={appeals.map((appeal) => [
+          <strong key="user">{appeal.userName}</strong>,
+          <Badge key="account" label={appeal.accountStatus} tone="danger" />,
+          <p key="message" className="wrap-cell">{appeal.message}</p>,
+          <span key="sent">{formatDate(appeal.createdAt)}</span>,
+          appeal.status === "open" ? (
+            <div className="table-actions" key="actions">
+              <button className="table-action" type="button" disabled={!canDecide} onClick={() => onDecide(appeal.id, "approved")}>Open account</button>
+              <button className="table-action danger" type="button" disabled={!canDecide} onClick={() => onDecide(appeal.id, "rejected")}>Keep closed</button>
+            </div>
+          ) : (
+            <p key="answer" className="wrap-cell"><Badge label={appeal.status} tone={appeal.status === "approved" ? "success" : "neutral"} /> {appeal.answer} ({appeal.decidedBy})</p>
+          ),
+        ])}
+      />}
     </div>
   );
 }
@@ -1528,6 +1605,7 @@ function titleFor(view: ViewKey) {
     users: "User management",
     reports: "Report queue",
     cases: "Moderation cases",
+    appeals: "Appeals",
     sessions: "Live sessions",
     media: "Media review",
     trust: "Trust & safety",
@@ -1646,12 +1724,16 @@ function formatNumber(value: number) {
   return new Intl.NumberFormat("en-US").format(value);
 }
 
-function currency(value: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(value);
+function unit(value: number | null, suffix: string) {
+  return value === null ? "–" : `${formatNumber(value)}${suffix}`;
 }
 
-function percent(value: number) {
-  return `${Math.round(value * 100)}%`;
+function currency(value: number) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: value % 1 ? 2 : 0 }).format(value);
+}
+
+function percent(value: number | null) {
+  return value === null ? "–" : `${Math.round(value * 100)}%`;
 }
 
 function formatDate(value: string) {

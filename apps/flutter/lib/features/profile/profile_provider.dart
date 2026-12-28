@@ -142,6 +142,11 @@ class ProfileNotifier extends Notifier<ProfileState> {
     await load();
   }
 
+  Future<void> sendSelfie(List<int> bytes) async {
+    await ref.read(profileApiProvider).sendSelfie(bytes);
+    await load();
+  }
+
   Future<void> removePhoto(String photoId) async {
     await ref.read(profileApiProvider).removePhoto(photoId);
     await load();

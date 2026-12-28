@@ -7,14 +7,26 @@ import '../../core/providers.dart';
 class UserPreferences {
   const UserPreferences({
     this.showDistance = true,
+    this.matches = true,
+    this.messages = true,
+    this.calls = true,
   });
 
   final bool showDistance;
 
+  /// What to be notified about
+  final bool matches;
+  final bool messages;
+  final bool calls;
+
   factory UserPreferences.fromJson(Map<String, dynamic> json) {
     final privacy = json['privacy'] as Map<String, dynamic>?;
+    final notifications = json['notifications'] as Map<String, dynamic>?;
     return UserPreferences(
       showDistance: privacy?['showDistance'] != false,
+      matches: notifications?['matches'] != false,
+      messages: notifications?['messages'] != false,
+      calls: notifications?['liveMatch'] != false,
     );
   }
 }
@@ -31,6 +43,30 @@ class SettingsApi {
 
   Future<void> updatePreferences(Map<String, dynamic> patch) async {
     await _client.dio.patch<dynamic>('/users/me/preferences', data: patch);
+  }
+
+  Future<bool> isEmailConfirmed() async {
+    final res = await _client.dio.get<Map<String, dynamic>>('/auth/session');
+    return (res.data?['user'] as Map?)?['emailVerified'] == true;
+  }
+
+  Future<void> resendConfirmation() async {
+    await _client.dio.post<dynamic>('/users/me/email/confirmation');
+  }
+
+  Future<void> registerDevice(String token, {required bool ios}) async {
+    await _client.dio.put<dynamic>(
+      '/users/me/devices',
+      data: {'token': token, 'platform': ios ? 'ios' : 'android'},
+    );
+  }
+
+  Future<void> removeDevice(String token) async {
+    await _client.dio.delete<dynamic>(
+      '/users/me/devices',
+      data: {'token': token},
+      options: Options(contentType: Headers.jsonContentType),
+    );
   }
 
   /// The change happens once the link sent to [newEmail] is opened.

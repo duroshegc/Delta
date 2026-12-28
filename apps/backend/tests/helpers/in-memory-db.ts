@@ -119,8 +119,21 @@ export class InMemoryCollection<T extends Document = Document> {
       toArray: async () => {
         const matchStage = pipeline.find((stage) => stage.$match)?.$match || {};
         const docs = this.docs.filter((doc) => matches(doc, matchStage));
-        const balance = docs.reduce((sum, doc) => sum + (doc.amount || 0), 0);
-        return balance === 0 ? [] : ([{ balance }] as R[]);
+        const group = pipeline.find((stage) => stage.$group)?.$group;
+        const key = (doc: Document) => (group?._id ? String(getPath(doc, group._id.slice(1))) : "");
+        const rows = [...new Set(docs.map(key))].map((id) => {
+          const members = docs.filter((doc) => key(doc) === id);
+          const sums = Object.entries(group ?? {}).filter(([name]) => name !== "_id");
+          return Object.fromEntries(
+            sums.map(([name, sum]: [string, any]) => [
+              name,
+              members.reduce((total, doc) => total + (getPath(doc, sum.$sum.slice(1)) || 0), 0),
+            ]),
+          );
+        });
+        const count = pipeline.find((stage) => stage.$count)?.$count;
+        if (count) return (rows.length ? [{ [count]: rows.length }] : []) as R[];
+        return rows as R[];
       },
     };
   }

@@ -29,6 +29,8 @@ Use `.env.example` as the source of truth. Production must provide:
 - `APPLE_IAP_SHARED_SECRET` (only for receipts from old iOS versions)
 - `GOOGLE_PLAY_PACKAGE_NAME`
 - `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`
+- `FCM_SERVICE_ACCOUNT_JSON` for push notifications
+- `EVENT_RELAY=true` if more than one API server runs
 
 `IAP_SKIP_PROVIDER_VERIFY` is ignored when `APP_ENV=production`. Each store purchase (iOS transaction ID, Android purchase token) can be credited once; a replay from another account returns `409`.
 

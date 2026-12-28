@@ -75,7 +75,7 @@ class ProfileApi {
           )
           .toList(),
       visible: p['visibility'] == 'active',
-      verified: p['verificationStatus'] == 'verified',
+      verification: Verification.fromApi(p['verificationStatus']),
       city: p['city'] as String?,
       ageMin: (ageRange?['min'] as num?)?.toInt() ?? 18,
       ageMax: (ageRange?['max'] as num?)?.toInt() ?? 100,
@@ -138,9 +138,27 @@ class ProfileApi {
     required String fileName,
     required int position,
   }) async {
+    final completed = await _upload(bytes, fileName, 'profile_image', '/delta/profile');
+    return ProfilePhoto(
+      id: (completed['id'] ?? '').toString(),
+      url: (completed['url'] ?? '').toString(),
+      position: position,
+      review: PhotoReview.fromApi(completed['moderationStatus']),
+    );
+  }
+
+  Future<void> sendSelfie(List<int> bytes) =>
+      _upload(bytes, 'selfie.jpg', 'verification_selfie', '/delta/verification');
+
+  Future<Map<String, dynamic>> _upload(
+    List<int> bytes,
+    String fileName,
+    String mediaType,
+    String folder,
+  ) async {
     final authRes = await _client.dio.post<Map<String, dynamic>>(
       '/media/upload-auth',
-      data: const {'mediaType': 'profile_image'},
+      data: {'mediaType': mediaType},
     );
     final auth = authRes.data!;
     final uploadDio = Dio();
@@ -151,7 +169,7 @@ class ProfileApi {
       'signature': auth['signature'],
       'expire': auth['expire'].toString(),
       'token': auth['token'],
-      'folder': '/delta/profile',
+      'folder': folder,
     });
     final uploadRes = await uploadDio.post<Map<String, dynamic>>(
       'https://upload.imagekit.io/api/v1/files/upload',
@@ -164,20 +182,14 @@ class ProfileApi {
         'fileId': uploaded['fileId'],
         'url': uploaded['url'],
         'thumbnailUrl': uploaded['thumbnailUrl'] ?? uploaded['url'],
-        'mediaType': 'profile_image',
+        'mediaType': mediaType,
         'mimeType': 'image/jpeg',
         'size': uploaded['size'],
         'width': uploaded['width'],
         'height': uploaded['height'],
       },
     );
-    final completed = completeRes.data!;
-    return ProfilePhoto(
-      id: (completed['id'] ?? '').toString(),
-      url: (completed['url'] ?? '').toString(),
-      position: position,
-      review: PhotoReview.fromApi(completed['moderationStatus']),
-    );
+    return completeRes.data!;
   }
 
   Future<void> removePhoto(String photoId) async {

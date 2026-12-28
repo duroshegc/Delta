@@ -17,6 +17,7 @@ import type {
 import { WalletService } from "./wallet-service";
 import { LiveKitService } from "./livekit-service";
 import { liveMatchEvents } from "./live-match-events";
+import { PushService } from "./push-service";
 import { SafetyService } from "./safety-service";
 import { ChatService, RING_MS } from "./chat-service";
 import { buildParticipantKey, MatchingService } from "./matching-service";
@@ -27,7 +28,7 @@ import {
   ValidationError,
 } from "../utils/errors";
 
-const LIVE_MATCH_COST = 10;
+export const LIVE_MATCH_COST = 10;
 const TICKET_TTL_SECONDS = 120;
 /** The app asks every 4 seconds. Silence means it was closed or lost its connection. */
 const SEARCH_SILENCE_MS = 12 * 1000;
@@ -291,6 +292,14 @@ export class LiveMatchService {
 
     const created = (await this.sessionsCollection.findOne({ sessionId }))!;
     liveMatchEvents.publishSession(created);
+    const caller = await this.db.collection(COLLECTIONS.PROFILES).findOne({ userId });
+    new PushService(this.db).notify(calleeId, {
+      kind: "liveMatch",
+      title: `${caller?.displayName ?? "Your match"} is calling`,
+      body: "Open Delta to answer",
+      route: "/matches",
+      ttlSeconds: RING_MS / 1000,
+    });
     return created;
   }
 

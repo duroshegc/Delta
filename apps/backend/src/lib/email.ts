@@ -391,6 +391,16 @@ export function sendEmailChangedEmail(oldEmail: string): Promise<boolean> {
   });
 }
 
+/** What the team writes to a member. */
+export function sendTeamEmail(email: string, subject: string, message: string): Promise<boolean> {
+  return sendEmail({
+    to: email,
+    subject: `${subject} - Delta`,
+    text: `${message}\n\nThe Delta team`,
+    html: `<p>${escapeHtml(message).replace(/\n/g, "<br>")}</p><p>The Delta team</p>`,
+  });
+}
+
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }

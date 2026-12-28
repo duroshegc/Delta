@@ -5,13 +5,18 @@ import { RATE_LIMITS } from "../../config/rate-limits";
 import { requireAuth, requireRole } from "../../middleware/auth";
 import { userRateLimit } from "../../middleware/rate-limit";
 import { AdminService, MODERATOR_ROLES } from "../../lib/admin-service";
+import { sendTeamEmail } from "../../lib/email";
+import { InsightsService, getSettings } from "../../lib/insights-service";
+import { MemberCareService } from "../../lib/member-care-service";
 import {
   adminListQuerySchema,
+  adminMessageSchema,
   adminReportActionSchema,
   adminReportsQuerySchema,
   adminSessionsQuerySchema,
   adminUserActionSchema,
   adminUsersQuerySchema,
+  appealDecisionSchema,
   createAdminAccountSchema,
   updateAdminAccountSchema,
 } from "./schemas";
@@ -297,10 +302,93 @@ export const adminRoutes = new Elysia({ prefix: "/admin" })
       detail: { tags: ["Admin"], summary: "Create admin account" },
     },
   )
+  .post(
+    "/users/:id/notes",
+    async (context) => {
+      const { user, params, body } = context as any;
+      allow(user, ...MODERATOR_ROLES, "support");
+      if (!ObjectId.isValid(params.id)) throw new ValidationError("Invalid user ID");
+      const message = adminMessageSchema.parse(body).body;
+      await new MemberCareService(getDatabase()).addNote(
+        new ObjectId(user.userId),
+        new ObjectId(params.id),
+        message,
+      );
+      return { success: true };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.ADMIN),
+      params: t.Object({ id: t.String() }),
+      body: t.Object({ body: t.String() }),
+      detail: { tags: ["Admin"], summary: "Write a note only staff can see" },
+    },
+  )
+  .post(
+    "/users/:id/warnings",
+    async (context) => {
+      const { user, params, body } = context as any;
+      allow(user, ...MODERATOR_ROLES, "support");
+      if (!ObjectId.isValid(params.id)) throw new ValidationError("Invalid user ID");
+      const message = adminMessageSchema.parse(body).body;
+      await new MemberCareService(getDatabase()).warn(
+        new ObjectId(user.userId),
+        new ObjectId(params.id),
+        message,
+        (email, text) => sendTeamEmail(email, "A warning about your account", text),
+      );
+      return { success: true };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.ADMIN),
+      params: t.Object({ id: t.String() }),
+      body: t.Object({ body: t.String() }),
+      detail: { tags: ["Admin"], summary: "Warn a member by email" },
+    },
+  )
+  .get(
+    "/appeals",
+    async (context) => {
+      const { user, query } = context as any;
+      allow(user, ...MODERATOR_ROLES);
+      const { limit } = adminListQuerySchema.parse(query);
+      return { success: true, data: await new MemberCareService(getDatabase()).listAppeals(limit) };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.ADMIN),
+      query: t.Object({ limit: t.Optional(t.String()) }),
+      detail: { tags: ["Admin"], summary: "List appeals" },
+    },
+  )
+  .patch(
+    "/appeals/:id",
+    async (context) => {
+      const { user, params, body } = context as any;
+      allow(user, "super_admin", "admin", "trust_safety_manager");
+      if (!ObjectId.isValid(params.id)) throw new ValidationError("Invalid appeal ID");
+      await new MemberCareService(getDatabase()).decideAppeal({
+        actorId: new ObjectId(user.userId),
+        actorRole: user.role,
+        appealId: new ObjectId(params.id),
+        ...appealDecisionSchema.parse(body),
+        mail: (email, text) => sendTeamEmail(email, "Your appeal", text),
+      });
+      return { success: true };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.ADMIN),
+      params: t.Object({ id: t.String() }),
+      body: t.Object({ decision: t.String(), answer: t.String() }),
+      detail: { tags: ["Admin"], summary: "Decide an appeal" },
+    },
+  )
+  .get("/settings", () => ({ success: true, data: getSettings() }), {
+    beforeHandle: userRateLimit(RATE_LIMITS.ADMIN),
+    detail: { tags: ["Admin"], summary: "Show the limits and prices in force" },
+  })
   .get(
     "/analytics",
     async () => {
-      const analytics = await new AdminService(getDatabase()).getAnalytics();
+      const analytics = await new InsightsService(getDatabase()).getAnalytics();
       return { success: true, data: analytics };
     },
     {

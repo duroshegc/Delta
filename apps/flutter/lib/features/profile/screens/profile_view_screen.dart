@@ -12,6 +12,7 @@ import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/screen_backdrop.dart';
 import '../profile_models.dart';
 import '../profile_provider.dart';
+import '../widgets/verification_card.dart';
 import '../widgets/profile_story.dart';
 
 /// Your profile as other people see it. Changes are made in the editor.
@@ -204,6 +205,8 @@ class _ProfileViewScreenState extends ConsumerState<ProfileViewScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (!profile.visible) _visibilityCard(profile.missingForVisibility),
+                    if (!profile.verified && profile.photos.isNotEmpty)
+                      VerificationCard(status: profile.verification),
                     if (profile.intent != null) ...[
                       InfoChip(
                         intentLabels[profile.intent] ?? profile.intent!,

@@ -1,4 +1,5 @@
-import { createSign, verify, X509Certificate } from "node:crypto";
+import { googleAccessToken, parseServiceAccount } from "./google-auth";
+import { verify, X509Certificate } from "node:crypto";
 import { env } from "../config/env";
 import type { PurchasePlatform } from "../types/wallet";
 import { ExternalServiceError, ValidationError } from "../utils/errors";
@@ -233,7 +234,12 @@ async function verifyGooglePlayPurchase(
     throw new ValidationError("Google Play purchase token is required");
   }
 
-  const accessToken = await googleAccessToken(serviceAccountJson, fetchImpl);
+  const accessToken = await googleAccessToken(
+    parseServiceAccount(serviceAccountJson, "Google Play Billing"),
+    "https://www.googleapis.com/auth/androidpublisher",
+    "Google Play Billing",
+    fetchImpl,
+  );
   const url =
     `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/` +
     `${encodeURIComponent(packageName)}/purchases/products/` +
@@ -258,67 +264,4 @@ async function verifyGooglePlayPurchase(
   if (body.purchaseState !== 0) {
     throw new ValidationError("Google Play purchase is not completed");
   }
-}
-
-async function googleAccessToken(
-  serviceAccountJson: string,
-  fetchImpl: FetchLike,
-): Promise<string> {
-  let serviceAccount: { client_email?: string; private_key?: string };
-  try {
-    serviceAccount = JSON.parse(serviceAccountJson) as {
-      client_email?: string;
-      private_key?: string;
-    };
-  } catch {
-    throw new ExternalServiceError(
-      "Google Play Billing",
-      "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not valid JSON",
-    );
-  }
-
-  if (!serviceAccount.client_email || !serviceAccount.private_key) {
-    throw new ExternalServiceError(
-      "Google Play Billing",
-      "Service account JSON is missing client_email or private_key",
-    );
-  }
-
-  const now = Math.floor(Date.now() / 1000);
-  const header = base64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-  const claim = base64Url(
-    JSON.stringify({
-      iss: serviceAccount.client_email,
-      scope: "https://www.googleapis.com/auth/androidpublisher",
-      aud: "https://oauth2.googleapis.com/token",
-      iat: now,
-      exp: now + 3600,
-    }),
-  );
-  const signer = createSign("RSA-SHA256");
-  signer.update(`${header}.${claim}`);
-  const jwt = `${header}.${claim}.${signer.sign(serviceAccount.private_key, "base64url")}`;
-
-  const response = await fetchImpl("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: `grant_type=${encodeURIComponent("urn:ietf:params:oauth:grant-type:jwt-bearer")}&assertion=${jwt}`,
-  });
-
-  if (!response.ok) {
-    throw new ExternalServiceError(
-      "Google Play Billing",
-      `Google OAuth token HTTP ${response.status}`,
-    );
-  }
-
-  const body = (await response.json()) as { access_token?: string };
-  if (!body.access_token) {
-    throw new ExternalServiceError("Google Play Billing", "Google OAuth did not return a token");
-  }
-  return body.access_token;
-}
-
-function base64Url(value: string): string {
-  return Buffer.from(value).toString("base64url");
 }

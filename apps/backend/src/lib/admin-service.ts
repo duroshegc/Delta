@@ -1,8 +1,9 @@
 import { ObjectId, type Db } from "mongodb";
 import { COLLECTIONS } from "../types/database";
 import type { Media } from "../types/media";
-import type { AuditLog, ModerationCase, Report, TrustScore } from "../types/safety";
+import type { AuditLog, ModerationCase, Report, StaffNote, TrustScore } from "../types/safety";
 import { hashPassword } from "./password";
+import { VerificationService } from "./verification-service";
 import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from "../utils/errors";
 
 export type AdminRole =
@@ -27,7 +28,7 @@ export class AdminService {
   constructor(private db: Db) {}
 
   /** Names to show instead of ids. */
-  private async namesOf(ids: Array<ObjectId | undefined>): Promise<Map<string, string>> {
+  async namesOf(ids: Array<ObjectId | undefined>): Promise<Map<string, string>> {
     const known = ids.filter((id): id is ObjectId => !!id);
     const [users, profiles] = await Promise.all([
       this.db.collection(COLLECTIONS.USERS).find({ _id: { $in: known } }).toArray(),
@@ -47,6 +48,12 @@ export class AdminService {
     const ids = users.map((user) => user._id);
     const of = (name: string) =>
       this.db.collection(name).find({ userId: { $in: ids } }).toArray();
+    const notes = await this.db
+      .collection<StaffNote>(COLLECTIONS.STAFF_NOTES)
+      .find({ userId: { $in: ids } })
+      .sort({ createdAt: -1 })
+      .toArray();
+    const authors = await this.namesOf(notes.map((note) => note.authorId));
     const [profiles, scores, wallets, photos, reports] = await Promise.all([
       of(COLLECTIONS.PROFILES),
       of(COLLECTIONS.TRUST_SCORES),
@@ -99,6 +106,15 @@ export class AdminService {
         riskLevel: score?.riskLevel,
         restrictions: score?.restrictions,
         wallet: serializeBalances(walletOf.get(id)),
+        notes: notes
+          .filter((note) => note.userId.toString() === id)
+          .map((note) => ({
+            id: note._id.toString(),
+            kind: note.kind,
+            author: authors.get(note.authorId.toString()) || "",
+            body: note.body,
+            createdAt: note.createdAt,
+          })),
         reportsFiled: reports
           .filter((report) => report.reporterUserId.toString() === id)
           .map((report) => report._id.toString()),
@@ -219,6 +235,13 @@ export class AdminService {
       .toArray();
     const items = [...waiting, ...decided];
     const names = await this.namesOf(items.map((item) => item.userId));
+    const photos = await media
+      .find({
+        userId: { $in: items.map((item) => item.userId) },
+        mediaType: "profile_image",
+        moderationStatus: { $ne: "rejected" },
+      })
+      .toArray();
     return items.map((item) => ({
       id: item._id.toString(),
       userId: item.userId.toString(),
@@ -229,6 +252,10 @@ export class AdminService {
       thumbnail: item.thumbnailUrl || item.url,
       note: item.moderationNotes,
       submittedAt: item.createdAt,
+      /** To compare with: is this the same person? */
+      otherPhotos: photos
+        .filter((photo) => photo.userId.equals(item.userId) && !photo._id.equals(item._id))
+        .map((photo) => photo.url),
     }));
   }
 
@@ -237,6 +264,7 @@ export class AdminService {
     mediaId: ObjectId;
     status: Media["moderationStatus"];
     notes?: string;
+    deleteFile: (fileId: string) => Promise<unknown>;
   }): Promise<Media> {
     const now = new Date();
     const media = await this.db.collection<Media>(COLLECTIONS.MEDIA).findOneAndUpdate(
@@ -261,6 +289,16 @@ export class AdminService {
       resourceId: input.mediaId.toString(),
       metadata: { reason: input.notes },
     });
+    if (
+      media.mediaType === "verification_selfie" &&
+      (input.status === "approved" || input.status === "rejected")
+    ) {
+      await new VerificationService(this.db).decided(
+        media as Media,
+        input.status === "approved",
+        input.deleteFile,
+      );
+    }
     return media as Media;
   }
 
@@ -554,41 +592,6 @@ export class AdminService {
     });
 
     return user;
-  }
-
-  async getAnalytics() {
-    const [
-      users,
-      profiles,
-      likes,
-      matches,
-      liveTickets,
-      liveSessions,
-      walletTransactions,
-      reports,
-      openReports,
-    ] = await Promise.all([
-      this.db.collection(COLLECTIONS.USERS).countDocuments(),
-      this.db.collection(COLLECTIONS.PROFILES).countDocuments(),
-      this.db.collection(COLLECTIONS.LIKES).countDocuments(),
-      this.db.collection(COLLECTIONS.MATCHES).countDocuments(),
-      this.db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).countDocuments(),
-      this.db.collection(COLLECTIONS.LIVE_SESSIONS).countDocuments(),
-      this.db.collection(COLLECTIONS.WALLET_TRANSACTIONS).find({ status: "completed" }).toArray(),
-      this.db.collection(COLLECTIONS.REPORTS).countDocuments(),
-      this.db.collection(COLLECTIONS.REPORTS).countDocuments({ status: "open" }),
-    ]);
-    const revenueTokens = walletTransactions
-      .filter((transaction: any) => transaction.type === "purchase")
-      .reduce((sum: number, transaction: any) => sum + (transaction.amount || 0), 0);
-
-    return {
-      growth: { users, profiles },
-      datingFunnel: { likes, matches, matchRate: likes ? matches / likes : 0 },
-      liveMatchFunnel: { tickets: liveTickets, sessions: liveSessions },
-      revenue: { completedTransactions: walletTransactions.length, purchasedTokens: revenueTokens },
-      safety: { reports, openReports },
-    };
   }
 
   async createAuditLog(input: Omit<AuditLog, "_id" | "createdAt">) {

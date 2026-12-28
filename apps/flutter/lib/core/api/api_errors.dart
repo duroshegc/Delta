@@ -1,5 +1,11 @@
 import 'package:dio/dio.dart';
 
+/// The API's code for what went wrong, such as "ACCOUNT_CLOSED".
+String? getApiErrorCode(Object? error) {
+  final data = error is DioException ? error.response?.data : null;
+  return data is Map ? data['code'] as String? : null;
+}
+
 String getApiErrorMessage(Object? error, [String fallback = 'Something went wrong']) {
   if (error is DioException) {
     final data = error.response?.data;

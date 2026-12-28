@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers.dart';
+import '../../core/push.dart';
 import 'auth_api.dart';
 
 enum AuthStatus { unknown, unreachable, unauthenticated, onboarding, authenticated }
@@ -92,6 +93,7 @@ class AuthNotifier extends Notifier<AuthState> {
   Future<void> logout() async {
     final api = ref.read(authApiProvider);
     final storage = ref.read(tokenStorageProvider);
+    await ref.read(pushProvider).stop();
     await api.logout();
     await storage.clear();
     state = const AuthState(status: AuthStatus.unauthenticated);

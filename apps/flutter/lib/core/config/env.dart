@@ -10,6 +10,16 @@ class Env {
   static const String imagekitPublicKey = String.fromEnvironment('IMAGEKIT_PUBLIC_KEY', defaultValue: '');
   static const String imagekitUrlEndpoint = String.fromEnvironment('IMAGEKIT_URL_ENDPOINT', defaultValue: '');
 
+  /// From the Firebase console. The app id differs between Android and iOS.
+  static const String firebaseApiKey = String.fromEnvironment('FIREBASE_API_KEY');
+  static const String firebaseAppId = String.fromEnvironment('FIREBASE_APP_ID');
+  static const String firebaseSenderId = String.fromEnvironment('FIREBASE_SENDER_ID');
+  static const String firebaseProjectId = String.fromEnvironment('FIREBASE_PROJECT_ID');
+  static const bool hasPush = firebaseApiKey != '' &&
+      firebaseAppId != '' &&
+      firebaseSenderId != '' &&
+      firebaseProjectId != '';
+
   /// Where the privacy policy and terms are published. Empty until there is a site.
   static String get websiteUrl => _trimSlash(
         const String.fromEnvironment('WEBSITE_URL', defaultValue: '').trim(),

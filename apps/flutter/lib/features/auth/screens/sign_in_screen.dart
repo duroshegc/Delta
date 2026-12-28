@@ -30,6 +30,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   bool _submitting = false;
   String? _error;
 
+  /// Suspended or banned: signing in is no use, an appeal may be.
+  bool _closed = false;
+
   @override
   void dispose() {
     _nameCtrl.dispose();
@@ -58,6 +61,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
     setState(() {
       _error = null;
+      _closed = false;
       _submitting = true;
     });
 
@@ -75,7 +79,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     } catch (err) {
       if (!mounted) return;
       final message = getApiErrorMessage(err);
-      setState(() => _error = message);
+      setState(() {
+        _error = message;
+        _closed = getApiErrorCode(err) == 'ACCOUNT_CLOSED';
+      });
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -233,9 +240,17 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   const SizedBox(height: AppSpacing.xs),
                   if (!_isSignUp)
                   TextButton(
-                    onPressed: () => context.push('/forgot-password'),
+                    onPressed: _closed
+                        ? () => showDialog<void>(
+                              context: context,
+                              builder: (_) => _AppealDialog(
+                                email: _emailCtrl.text.trim().toLowerCase(),
+                                password: _passwordCtrl.text,
+                              ),
+                            )
+                        : () => context.push('/forgot-password'),
                     child: Text(
-                      'Forgot password',
+                      _closed ? 'Ask us to look again' : 'Forgot password',
                       style: AppTypography.label.copyWith(
                         color: AppColors.primaryAccent,
                         fontWeight: FontWeight.w600,
@@ -248,6 +263,88 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _AppealDialog extends ConsumerStatefulWidget {
+  const _AppealDialog({required this.email, required this.password});
+
+  final String email;
+  final String password;
+
+  @override
+  ConsumerState<_AppealDialog> createState() => _AppealDialogState();
+}
+
+class _AppealDialogState extends ConsumerState<_AppealDialog> {
+  static const _minLength = 10;
+
+  final _messageCtrl = TextEditingController();
+  bool _sending = false;
+  bool _sent = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _messageCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(authApiProvider)
+          .appeal(widget.email, widget.password, _messageCtrl.text.trim());
+      if (mounted) setState(() => _sent = true);
+    } catch (err) {
+      if (mounted) setState(() => _error = getApiErrorMessage(err, 'Could not send it'));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_sent) {
+      return AlertDialog(
+        title: const Text('We got it'),
+        content: Text('Someone on our team will read it and answer to ${widget.email}.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK')),
+        ],
+      );
+    }
+    return AlertDialog(
+      title: const Text('Ask us to look again'),
+      content: SizedBox(width: double.maxFinite, child: TextField(
+        controller: _messageCtrl,
+        autofocus: true,
+        minLines: 3,
+        maxLines: 6,
+        maxLength: 2000,
+        textCapitalization: TextCapitalization.sentences,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          hintText: 'Tell us what happened',
+          border: const OutlineInputBorder(),
+          counterText: '',
+          errorText: _error,
+          errorMaxLines: 3,
+        ),
+      ),),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+          onPressed:
+              _sending || _messageCtrl.text.trim().length < _minLength ? null : _send,
+          child: Text(_sending ? 'Sending…' : 'Send'),
+        ),
+      ],
     );
   }
 }

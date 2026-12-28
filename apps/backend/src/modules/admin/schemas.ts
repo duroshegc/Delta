@@ -52,6 +52,13 @@ export const adminReportActionSchema = z.object({
   reason: z.string().min(3).max(500),
 });
 
+export const adminMessageSchema = z.object({ body: z.string().trim().min(3).max(2000) });
+
+export const appealDecisionSchema = z.object({
+  decision: z.enum(["approved", "rejected"]),
+  answer: z.string().trim().min(3).max(2000),
+});
+
 export const updateAdminAccountSchema = z
   .object({
     role: adminRoleSchema.optional(),

@@ -17,9 +17,12 @@ import {
   sendPasswordResetEmail,
   sendWelcomeEmail,
 } from "./email";
+import { MemberCareService } from "./member-care-service";
 import {
+  AccountClosedError,
   AuthenticationError,
   ConflictError,
+  ExternalServiceError,
   NotFoundError,
 } from "../utils/errors";
 import crypto from "crypto";
@@ -104,21 +107,8 @@ export async function signup(data: SignupData): Promise<AuthResult> {
     "User registered",
   );
 
-  // Generate verification token
-  const verificationToken = crypto.randomBytes(32).toString("hex");
-  const verificationExpiry = new Date(now.getTime() + 24 * 60 * 60 * 1000); // 24 hours
-
-  await db.collection("verification_tokens").insertOne({
-    _id: new ObjectId(),
-    userId: userId,
-    token: verificationToken,
-    type: "email_verification",
-    expiresAt: verificationExpiry,
-    createdAt: now,
-  });
-
   // Send verification email (don't wait for it)
-  sendVerificationEmail(data.email, verificationToken, data.name).catch(
+  sendConfirmation(userId, data.email, data.name).catch(
     (error) => {
       logger.error(
         { error, userId: userId.toString() },
@@ -146,6 +136,35 @@ export async function signup(data: SignupData): Promise<AuthResult> {
   };
 }
 
+/** Sends the link that confirms an address. An earlier link stops working. */
+async function sendConfirmation(userId: ObjectId, email: string, name?: string): Promise<boolean> {
+  const token = await new AccountService(getDatabase()).createConfirmation(userId);
+  return sendVerificationEmail(email, token, name);
+}
+
+export async function resendConfirmation(userId: string): Promise<void> {
+  const user = await getDatabase().collection("users").findOne({ _id: new ObjectId(userId) });
+  if (!user) throw new NotFoundError("User not found");
+  if (user.emailVerified) throw new ConflictError("Your email is already confirmed");
+  if (!(await sendConfirmation(user._id, user.email, user.name))) {
+    throw new ExternalServiceError("Email", "Could not send the email. Try again later.");
+  }
+}
+
+/** For people who cannot sign in: their password proves who they are. */
+export async function appealWithPassword(
+  email: string,
+  password: string,
+  message: string,
+): Promise<void> {
+  const db = getDatabase();
+  const user = await db.collection("users").findOne({ email: email.toLowerCase() });
+  if (!user?.passwordHash || !(await verifyPassword(password, user.passwordHash))) {
+    throw new AuthenticationError("Invalid email or password");
+  }
+  await new MemberCareService(db).appeal(user._id, message);
+}
+
 /**
  * Sign in an existing user
  */
@@ -161,17 +180,8 @@ export async function signin(data: SigninData): Promise<AuthResult> {
     throw new AuthenticationError("Invalid email or password");
   }
 
-  // Check if account is banned or suspended
-  if (user.status === "banned") {
-    throw new AuthenticationError("Your account has been banned");
-  }
-
   if (user.status === "deleted" || !user.passwordHash) {
     throw new AuthenticationError("Invalid email or password");
-  }
-
-  if (user.status === "suspended") {
-    throw new AuthenticationError("Your account has been suspended");
   }
 
   // Verify password
@@ -182,6 +192,11 @@ export async function signin(data: SigninData): Promise<AuthResult> {
 
   if (!isValidPassword) {
     throw new AuthenticationError("Invalid email or password");
+  }
+
+  // Only told to someone who knows the password.
+  if (user.status === "banned" || user.status === "suspended") {
+    throw new AccountClosedError(user.status);
   }
 
   logger.info(

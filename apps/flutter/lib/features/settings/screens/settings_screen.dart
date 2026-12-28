@@ -21,16 +21,31 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _showDistance = true;
+  bool _matches = true;
+  bool _messages = true;
+  bool _calls = true;
+
+  /// Null until known, so that nobody is asked for nothing.
+  bool? _emailConfirmed;
 
   @override
   void initState() {
     super.initState();
     Future.microtask(() async {
       try {
+        final confirmed = await ref.read(settingsApiProvider).isEmailConfirmed();
+        if (mounted) setState(() => _emailConfirmed = confirmed);
+      } catch (_) {}
+    });
+    Future.microtask(() async {
+      try {
         final prefs = await ref.read(settingsApiProvider).getPreferences();
         if (!mounted) return;
         setState(() {
           _showDistance = prefs.showDistance;
+          _matches = prefs.matches;
+          _messages = prefs.messages;
+          _calls = prefs.calls;
         });
       } catch (_) {}
     });
@@ -51,6 +66,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         SnackBar(content: Text(getApiErrorMessage(err, 'Could not update setting'))),
       );
     }
+  }
+
+  Future<void> _resendConfirmation() async {
+    try {
+      await ref.read(settingsApiProvider).resendConfirmation();
+      if (mounted) _showInfo('Check your inbox', 'Open the link we sent you to confirm your email.');
+    } catch (err) {
+      if (mounted) _showInfo('Not sent', getApiErrorMessage(err, 'Could not send the email'));
+    }
+  }
+
+  void _setNotification(String key, bool value, ValueChanged<bool> apply) {
+    _updatePref(
+      {'notifications': {key: value}},
+      () => apply(value),
+      () => apply(!value),
+    );
   }
 
   Future<void> _promptDeleteAccount() async {
@@ -141,6 +173,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 hint: 'See-through panels over soft colour',
               ),
             ]),
+            if (Env.hasPush)
+              _section('Notifications', [
+                _toggle('Matches', _matches,
+                    (v) => _setNotification('matches', v, (value) => _matches = value)),
+                _toggle('Messages', _messages,
+                    (v) => _setNotification('messages', v, (value) => _messages = value)),
+                _toggle('Calls', _calls,
+                    (v) => _setNotification('liveMatch', v, (value) => _calls = value)),
+              ]),
             _section('Privacy', [
               _toggle('Show distance on profile', _showDistance, (v) {
                 _updatePref(
@@ -158,6 +199,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               _navRow('Terms of service', () => _openPage('Terms of service', 'terms')),
             ]),
             _section('Account', [
+              if (_emailConfirmed == false) _navRow('Confirm your email', _resendConfirmation),
               _navRow(
                 'Change email',
                 () => showDialog<void>(context: context, builder: (_) => const _ChangeEmailDialog()),

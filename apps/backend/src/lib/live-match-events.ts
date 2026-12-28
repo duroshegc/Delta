@@ -1,6 +1,6 @@
 /**
  * Live Match Event Bus
- * In-process fanout for WebSocket delivery. This can be mirrored to Redis later.
+ * Hands events to the WebSockets on this server, and through `relay` to the others.
  */
 
 import type { ObjectId } from "mongodb";
@@ -52,7 +52,16 @@ export const liveMatchEvents = {
     };
   },
 
+  /** Set by the event relay when there is more than one API server. */
+  relay: undefined as ((topic: string, event: LiveMatchEvent) => void) | undefined,
+
   publish(topic: string, event: LiveMatchEvent): void {
+    this.deliver(topic, event);
+    this.relay?.(topic, event);
+  },
+
+  /** Only to the people connected to this server. */
+  deliver(topic: string, event: LiveMatchEvent): void {
     const topicSubscribers = subscribers.get(topic);
     if (!topicSubscribers) {
       return;
@@ -101,6 +110,7 @@ export const liveMatchEvents = {
 
   reset(): void {
     subscribers.clear();
+    this.relay = undefined;
   },
 };
 

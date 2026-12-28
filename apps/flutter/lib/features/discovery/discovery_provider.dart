@@ -159,9 +159,8 @@ class DiscoveryApi {
         likes: LikeAllowance.fromJson(res.data?['likes']),
       );
     } on DioException catch (err) {
-      final body = err.response?.data;
-      if (body is Map && body['code'] == 'LIKE_LIMIT_REACHED') {
-        throw OutOfLikesException(LikeAllowance.fromJson(body['details']));
+      if (getApiErrorCode(err) == 'LIKE_LIMIT_REACHED') {
+        throw OutOfLikesException(LikeAllowance.fromJson((err.response!.data as Map)['details']));
       }
       rethrow;
     }

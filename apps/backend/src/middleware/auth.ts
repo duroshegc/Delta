@@ -8,6 +8,7 @@ import {
 import { AuthenticationError, AuthorizationError } from "../utils/errors";
 import { logger } from "../config/logger";
 import { getDatabase } from "../config/database";
+import { recordActivity } from "../lib/activity";
 
 /**
  * Authentication middleware for protected routes
@@ -24,6 +25,7 @@ export interface AuthUser {
   email: string;
   role?: string;
   sessionId?: string;
+  emailVerified?: boolean;
 }
 
 /**
@@ -80,8 +82,10 @@ export const requireAuth = new Elysia({ name: "require-auth" }).resolve(
         email: decoded.email,
         role: user.role,
         sessionId: decoded.sessionId,
+        emailVerified: user.emailVerified === true,
       };
 
+      if (!user.role || user.role === "user") recordActivity(db, user._id);
       logger.debug({ userId: authUser.userId }, "User authenticated");
 
       return { user: authUser };
