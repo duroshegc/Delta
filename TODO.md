@@ -2,16 +2,12 @@
 
 ## Before launch
 
-- [ ] **Buying delts.** Built, but never tried against a real store. The App Store products exist and each
-      still needs a review screenshot. Create `delta_tokens_40|100|250|600|2000` in Google Play, set the
-      Google Play keys on the API, then test with sandbox accounts on real phones.
-- [ ] **Delta Plus and Pro.** Built, but never tried against a real store. Prices: Plus $3.99, Pro $7.99 a month.
-  - App Store: `com.delta.plus.monthly` and `com.delta.pro.monthly` exist with their first-month offers, and
-    the notification URL is set. Each still needs a review screenshot. The app says that the first month
-    costs less, so keep the offers.
-  - Google Play: subscriptions `delta_plus` and `delta_pro`, each with one monthly auto-renewing base plan
-    and an offer for new customers with the same first month.
-  - Test buying, renewing, changing plan both ways, cancelling, restoring and a refund.
+- [ ] **Buying delts.** The five packs exist in both stores, and the API has its Google Play key. Never tried
+      against a real store: test with sandbox accounts on real phones.
+- [ ] **Delta Plus and Pro.** Plus $3.99, Pro $7.99 a month, with a cheaper first month, in both stores. The app
+      says that the first month costs less, so keep the offers. Never tried against a real store: test buying,
+      renewing, changing plan both ways, cancelling, restoring and a refund.
+- [ ] **Google Play payouts.** Add a bank account to the payments profile.
 - [ ] **Someone to review photos, videos and appeals.** New photos are hidden from others until a
       moderator approves them under "Media review" in the dashboard. Verification videos
       wait there too, and until one is approved that person has 5 likes and 20 messages a day, and people whose account was closed wait under "Appeals".
@@ -24,11 +20,11 @@
       app is open, and Power Hour is only announced inside the app.
 - [ ] **Privacy policy and terms.** On the website, with child safety standards and account deletion, but not
       yet checked by a lawyer. The operator, contact address and date are in `apps/marketing/src/lib/site.ts`.
-      Someone must read that mailbox and answer child safety reports, and we need an account with NCMEC
-      to report abuse material.
+      Someone must read that mailbox and answer child safety reports, and we must register
+      with NCMEC to report abuse material before real members join.
 - [ ] **Android release key.** See "Release builds" in `apps/flutter/README.md`. Keep a backup.
-- [ ] **iPhone build.** Version 1.0.0 (1) is on App Store Connect and works in the simulator. Try it on a real
-      iPhone, then send it to Apple for review.
+- [ ] **App Store review.** Version 1.0.0 (2), the packs and the plans were sent on December 29, 2026. Release is
+      manual: after approval someone must press release. Try it on a real iPhone first.
 - [ ] **Google Play closed test.** Sent for review on December 29, 2026. A public launch needs 12 testers who
       stay in the test for 14 days in a row. Then apply for production access.
 - [ ] **Reviewer accounts.** "Store Review", "Alex (Delta team)" and "Sam (Delta team)" are on the live app for
@@ -39,6 +35,11 @@
       show the reviewer accounts. Do not use the demo photos, which are stock pictures.
 - [ ] **Power Hour.** 21:00 to 22:00 in New York for now. Look at the numbers after a few weeks, and
       change it with `POWER_HOUR` and `POWER_HOUR_TIMEZONE` on the API.
+
+## Later
+
+- [ ] **Mainland China.** Switched off in the App Store. Apple needs a completed Chinese security assessment with
+      its report, and an AI-generated content declaration with its filing details, before we can switch it on.
 
 ## Ideas
 
