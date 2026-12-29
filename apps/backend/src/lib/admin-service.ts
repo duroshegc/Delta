@@ -4,6 +4,7 @@ import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
 import type { AuditLog, ModerationCase, Report, StaffNote, TrustScore } from "../types/safety";
 import { hashPassword } from "./password";
+import { samePhotoOwners, ScamRiskService } from "./scam-risk";
 import { isVerification, VerificationService } from "./verification-service";
 import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from "../utils/errors";
 
@@ -253,11 +254,15 @@ export class AdminService {
     /** For someone verified, only what was checked says what they look like. */
     const comparable = (photo: Media) =>
       verified.get(String(photo.userId))?.includes(String(photo._id)) ?? true;
+    const sameOwners = await samePhotoOwners(this.db, items.map((item) => item.userId));
     return items.map((item) => ({
       id: item._id.toString(),
       userId: item.userId.toString(),
       userName: names.get(item.userId.toString()) || "",
       steps: item.steps,
+      /** Other accounts with this very photo */
+      sameOn: (sameOwners.get(String(item.userId)) ?? [])
+        .filter((owner) => owner.copyOf === item.url),
       verifiedMember: verified.has(String(item.userId)),
       mediaType: item.mediaType,
       status: item.moderationStatus,
@@ -318,6 +323,31 @@ export class AdminService {
       else if (before?.moderationStatus === "approved") await verification.photoRemoved(media.userId);
     }
     return media as Media;
+  }
+
+  /** What a moderator made of someone who looked like a scammer. */
+  async decideScam(input: {
+    actorId: ObjectId;
+    actorRole: string;
+    userId: ObjectId;
+    isScam: boolean;
+    reason: string;
+  }) {
+    const { actorId, userId, isScam, reason } = input;
+    if (isScam) {
+      await this.updateUser({
+        actorId, actorRole: input.actorRole, targetUserId: userId, status: "suspended", reason,
+      });
+    }
+    await new ScamRiskService(this.db).decide({ userId, actorId, isScam });
+    await this.createAuditLog({
+      actorId,
+      targetUserId: userId,
+      action: isScam ? "moderation.scam.confirm" : "moderation.scam.clear",
+      resourceType: "user",
+      resourceId: userId.toString(),
+      metadata: { reason },
+    });
   }
 
   async listTrustScores(limit: number) {
@@ -541,6 +571,9 @@ export class AdminService {
         { _id: input.targetUserId },
         { $set: { status: input.status, updatedAt: now } },
       );
+    }
+    if (input.status === "suspended" || input.status === "banned") {
+      await new ScamRiskService(this.db).accountClosed(input.targetUserId);
     }
     if (input.verificationStatus) {
       await this.db.collection(COLLECTIONS.PROFILES).updateOne(

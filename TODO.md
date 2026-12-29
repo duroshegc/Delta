@@ -9,6 +9,9 @@
 - [ ] **Someone to review photos, videos and appeals.** New photos are hidden from others until a
       moderator approves them under "Media review" in the dashboard. Verification videos
       wait there too, and until one is approved that person has 5 likes and 20 messages a day, and people whose account was closed wait under "Appeals".
+- [ ] **Someone to look at possible scams**, under "Trust & safety" in the dashboard. After a few
+      hundred decisions, use them (`scam_risks.decision`) to learn the points in
+      `apps/backend/src/lib/scam-risk.ts`, which are a first guess.
 - [ ] **Push notifications.** The Firebase project exists and Android works on an emulator. Set
       `FCM_SERVICE_ACCOUNT_JSON` on the production API, build with `firebase/android.json`, and see "Push
       notifications" in `apps/flutter/README.md` for what iPhones need. Until then a call only rings while the

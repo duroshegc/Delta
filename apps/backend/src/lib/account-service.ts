@@ -166,6 +166,7 @@ export class AccountService {
         $or: [{ blockerUserId: userId }, { blockedUserId: userId }],
       }),
       db.collection(COLLECTIONS.TRUST_SCORES).deleteOne({ userId }),
+      db.collection(COLLECTIONS.SCAM_RISKS).deleteOne({ userId }),
       db.collection(COLLECTIONS.VERIFICATION_TOKENS).deleteMany({ userId }),
       db.collection(COLLECTIONS.ANALYTICS_EVENTS).deleteMany({ userId }),
       db.collection(COLLECTIONS.DEVICES).deleteMany({ userId }),

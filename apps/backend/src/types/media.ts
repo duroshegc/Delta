@@ -6,6 +6,8 @@ import type { MediaType, ModerationStatus } from "./database";
  * Handles media uploads via ImageKit CDN
  */
 
+type Print = { wave: string; edge: string };
+
 export interface Media {
   _id: ObjectId;
   userId: ObjectId;
@@ -24,6 +26,14 @@ export interface Media {
   duration?: number; // for videos, in seconds
   /** What someone was asked to do in a verification video, in order */
   steps?: string[];
+
+  /** Tells whether two profile photos are the same picture. Null when it is too plain to say. */
+  fingerprint?: { whole: Print; trimmed: Print[] } | null;
+  fingerprintBands?: string[];
+  /** The same picture on other accounts */
+  sameAs?: ObjectId[];
+  /** How often it could not be fetched to compare */
+  matchTries?: number;
 
   // Moderation
   moderationStatus: ModerationStatus;

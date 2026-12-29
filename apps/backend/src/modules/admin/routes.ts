@@ -7,6 +7,7 @@ import { userRateLimit } from "../../middleware/rate-limit";
 import { AdminService, MODERATOR_ROLES } from "../../lib/admin-service";
 import { sendTeamEmail } from "../../lib/email";
 import { InsightsService, getSettings } from "../../lib/insights-service";
+import { ScamRiskService } from "../../lib/scam-risk";
 import { MemberCareService } from "../../lib/member-care-service";
 import {
   adminListQuerySchema,
@@ -18,6 +19,7 @@ import {
   adminUsersQuerySchema,
   appealDecisionSchema,
   createAdminAccountSchema,
+  scamDecisionSchema,
   updateAdminAccountSchema,
 } from "./schemas";
 import { AuthorizationError, ValidationError } from "../../utils/errors";
@@ -125,6 +127,41 @@ export const adminRoutes = new Elysia({ prefix: "/admin" })
       beforeHandle: userRateLimit(RATE_LIMITS.ADMIN),
       query: t.Object({ limit: t.Optional(t.String()) }),
       detail: { tags: ["Admin"], summary: "List trust scores" },
+    },
+  )
+  .get(
+    "/scam-risks",
+    async (context) => {
+      const { user, query } = context as any;
+      allow(user, ...MODERATOR_ROLES);
+      const { limit } = adminListQuerySchema.parse(query);
+      return { success: true, data: await new ScamRiskService(getDatabase()).list(limit) };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.ADMIN),
+      query: t.Object({ limit: t.Optional(t.String()) }),
+      detail: { tags: ["Admin"], summary: "List people who behave like scammers" },
+    },
+  )
+  .post(
+    "/scam-risks/:id",
+    async (context) => {
+      const { user, params, body } = context as any;
+      allow(user, ...MODERATOR_ROLES);
+      if (!ObjectId.isValid(params.id)) throw new ValidationError("Invalid user ID");
+      await new AdminService(getDatabase()).decideScam({
+        actorId: new ObjectId(user.userId),
+        actorRole: user.role,
+        userId: new ObjectId(params.id),
+        ...scamDecisionSchema.parse(body),
+      });
+      return { success: true };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.ADMIN),
+      params: t.Object({ id: t.String() }),
+      body: t.Object({ isScam: t.Boolean(), reason: t.String() }),
+      detail: { tags: ["Admin"], summary: "Decide whether someone is a scammer" },
     },
   )
   .get(

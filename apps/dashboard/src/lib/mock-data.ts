@@ -10,6 +10,7 @@ import type {
   MediaReviewItem,
   ModerationCase,
   SystemSettings,
+  ScamRisk,
   TrustScoreRecord,
   WalletSummary,
 } from "@/types/admin";
@@ -113,7 +114,7 @@ export const mockAnalytics: Analytics = {
     errorRate: 0.002,
     endpointErrors: [{ label: "POST /media/complete", value: 12 }],
   },
-  rightNow: { searching: 24, calls: 61, photosWaiting: 14, selfiesWaiting: 3, openAppeals: 1 },
+  rightNow: { searching: 24, calls: 61, photosWaiting: 14, selfiesWaiting: 3, openAppeals: 1, possibleScams: 1 },
   trends: ["05-05", "05-06", "05-07", "05-08", "05-09", "05-10", "05-11"].map((label, index) => ({
     label,
     users: 96 + index * 9,
@@ -566,6 +567,7 @@ export const mockMedia: MediaReviewItem[] = [
     submittedAt: "2026-05-02T10:40:00.000Z",
     notes: [],
     otherPhotos: [],
+    sameOn: [],
     guideline: "Public profile media must be authentic, non-explicit, and owned by the user.",
   },
   {
@@ -580,6 +582,7 @@ export const mockMedia: MediaReviewItem[] = [
     submittedAt: "2026-05-02T08:42:00.000Z",
     notes: [{ id: "mn_1", author: "Noah", body: "Mismatch with public profile set.", createdAt: "2026-05-02T11:48:00.000Z" }],
     otherPhotos: [],
+    sameOn: [],
     guideline: "Verification media is private and only visible to authorized reviewers.",
   },
   {
@@ -593,6 +596,7 @@ export const mockMedia: MediaReviewItem[] = [
     submittedAt: "2026-05-02T13:16:00.000Z",
     notes: [],
     otherPhotos: [],
+    sameOn: [],
     guideline: "Evidence access is limited to active safety cases and retained by policy.",
   },
   {
@@ -606,6 +610,7 @@ export const mockMedia: MediaReviewItem[] = [
     submittedAt: "2026-05-01T21:08:00.000Z",
     notes: [],
     otherPhotos: [],
+    sameOn: [],
     guideline: "Chat media must not include spam, solicitation, or off-platform scam material.",
   },
 ];
@@ -676,6 +681,23 @@ const mockAppeals: Appeal[] = [
   },
 ];
 
+const mockScamRisks: ScamRisk[] = [
+  {
+    userId: mockUsers[1]!.id,
+    userName: mockUsers[1]!.name,
+    verified: false,
+    score: 95,
+    signs: [
+      { code: "money", text: "Wrote about sending money, gift cards or investing to 3 people", points: 45 },
+      { code: "same_message", text: "Sent the same message to 6 people", points: 30 },
+      { code: "leaving", text: "Asked 3 people to move to another app, or sent contact details, early in the chat", points: 20 },
+    ],
+    messages: [{ text: "My wallet was stolen, can you send me $200?", createdAt: "2026-05-02T11:48:00.000Z" }],
+    samePhotos: [],
+    updatedAt: "2026-05-02T12:00:00.000Z",
+  },
+];
+
 const mockSettings: SystemSettings = {
   likes: { weekday: 20, weekend: 30 },
   delts: { welcome: 30, weekly: 10, weeklyUpTo: 30, interestCall: 10 },
@@ -694,6 +716,7 @@ export const mockDashboardData: AdminDataset = {
   sessions: mockSessions,
   media: mockMedia,
   trustScores: mockTrustScores,
+  scamRisks: mockScamRisks,
   wallets: mockWallets,
   auditLogs: mockAuditLogs,
   adminAccounts: mockAdminAccounts,

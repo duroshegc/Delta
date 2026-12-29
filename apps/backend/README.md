@@ -206,3 +206,14 @@ A super like costs 3 delts (`agreedCost` on `POST /likes`) and one of the likes 
 - **Nobody gets push notifications:** set `FCM_SERVICE_ACCOUNT_JSON`, and build the app with the
   Firebase settings in its README.
 - **Photos do not upload:** check the three `IMAGEKIT_*` settings.
+
+## Scams and copied photos
+
+Every two minutes `src/lib/scam-risk.ts` scores whoever wrote, was reported or blocked, or has a photo
+that is also on another account. From 50 points someone is listed for moderators, with the reasons.
+The score never limits or closes an account.
+
+- `scam-signs.ts` recognises asking for money and moving to another app. Mostly English for now.
+- `photo-match.ts` compares pictures, not faces. It finds copies that were resized, recoloured,
+  mirrored or trimmed by up to 30%, and needs ImageKit to be set up. Run `bun run db:init` once for its
+  index. Photos from before are compared by themselves, 100 at a time.

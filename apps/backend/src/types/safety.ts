@@ -81,6 +81,31 @@ export interface TrustScore {
   updatedAt: Date;
 }
 
+export interface ScamSign {
+  code:
+    | "money" | "leaving" | "same_message" | "reports" | "blocks"
+    | "same_photo" | "short_calls" | "new_account";
+  /** For moderators */
+  text: string;
+  points: number;
+}
+
+/** How much someone behaves like a scammer. Only moderators see it. */
+export interface ScamRisk {
+  _id: ObjectId;
+  userId: ObjectId;
+  score: number;
+  signs: ScamSign[];
+  /** What they wrote that counted */
+  messageIds: ObjectId[];
+  /** Waits for a moderator */
+  open: boolean;
+  /** The last one, with the score and signs it was based on */
+  decision?: { isScam: boolean; actorId: ObjectId; score: number; signs: ScamSign[]; at: Date };
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface AuditLog {
   _id: ObjectId;
   actorId: ObjectId;

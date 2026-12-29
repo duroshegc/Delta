@@ -47,6 +47,11 @@ export const adminUserActionSchema = z.object({
 
 export const adminListQuerySchema = adminUsersQuerySchema.pick({ limit: true });
 
+export const scamDecisionSchema = z.object({
+  isScam: z.boolean(),
+  reason: z.string().trim().min(3).max(500),
+});
+
 export const adminReportActionSchema = z.object({
   action: z.enum(["assign", "escalate", "resolve", "dismiss", "suspend_user"]),
   reason: z.string().min(3).max(500),

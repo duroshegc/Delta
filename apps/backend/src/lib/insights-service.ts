@@ -393,7 +393,7 @@ export class InsightsService {
 
   private async rightNow() {
     const waiting = { moderationStatus: { $in: ["pending", "flagged", "under_review"] } };
-    const [searching, calls, photosWaiting, selfiesWaiting, openAppeals] = await Promise.all([
+    const [searching, calls, photosWaiting, selfiesWaiting, openAppeals, possibleScams] = await Promise.all([
       this.count(COLLECTIONS.LIVE_MATCH_TICKETS, {
         status: "searching",
         expiresAt: { $gt: this.now },
@@ -406,8 +406,9 @@ export class InsightsService {
       this.count(COLLECTIONS.MEDIA, { ...waiting, mediaType: { $nin: ["verification_selfie", "verification_video"] } }),
       this.count(COLLECTIONS.MEDIA, { ...waiting, mediaType: { $in: ["verification_selfie", "verification_video"] } }),
       this.count(COLLECTIONS.APPEALS, { status: "open" }),
+      this.count(COLLECTIONS.SCAM_RISKS, { open: true }),
     ]);
-    return { searching, calls, photosWaiting, selfiesWaiting, openAppeals };
+    return { searching, calls, photosWaiting, selfiesWaiting, openAppeals, possibleScams };
   }
 }
 

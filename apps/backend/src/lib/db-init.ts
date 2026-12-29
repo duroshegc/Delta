@@ -59,6 +59,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { fileId: 1 }, unique: true },
       { key: { createdAt: 1 } },
       { key: { userId: 1, mediaType: 1, moderationStatus: 1 } },
+      { key: { fingerprintBands: 1 } },
     ]);
 
     // Likes Collection
@@ -114,6 +115,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { conversationId: 1, _id: -1 } },
       { key: { senderId: 1 } },
       { key: { senderId: 1, createdAt: -1 } },
+      { key: { createdAt: 1 } }, // Looking for scams
       { key: { conversationId: 1, recipientIds: 1 } },
       { key: { moderationStatus: 1 } },
     ]);
@@ -236,6 +238,13 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { score: 1 } },
       { key: { riskLevel: 1 } },
     ]);
+
+    await ensureCollection(db, COLLECTIONS.SCAM_RISKS);
+    await createIndexes(db, COLLECTIONS.SCAM_RISKS, [
+      { key: { userId: 1 }, unique: true },
+      { key: { open: 1, score: -1 } },
+    ]);
+    await ensureCollection(db, COLLECTIONS.JOBS);
 
     // Audit Logs Collection
     await ensureCollection(db, COLLECTIONS.AUDIT_LOGS);

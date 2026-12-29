@@ -26,6 +26,8 @@ export const COLLECTIONS = {
   BLOCKS: "blocks",
   MODERATION_CASES: "moderation_cases",
   TRUST_SCORES: "trust_scores",
+  SCAM_RISKS: "scam_risks",
+  JOBS: "jobs",
   AUDIT_LOGS: "audit_logs",
   ANALYTICS_EVENTS: "analytics_events",
   DASHBOARD_METRICS: "dashboard_metrics",

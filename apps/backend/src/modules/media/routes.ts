@@ -1,7 +1,9 @@
 import { Elysia, t } from "elysia";
 import { ObjectId } from "mongodb";
 import { getDatabase } from "../../config/database";
+import { env } from "../../config";
 import { logger } from "../../config/logger";
+import { checkNewPhoto } from "../../lib/scam-risk";
 import { AdminService, MODERATOR_ROLES } from "../../lib/admin-service";
 import { requireAuth, requireRole } from "../../middleware/auth";
 import { userRateLimit } from "../../middleware/rate-limit";
@@ -122,6 +124,11 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         throw new ValidationError("Upload the file through the app");
       }
 
+      // A changed view of a file could hide that others have the same one.
+      if (/[/?&]tr[:=]/.test(validatedData.url)) {
+        throw new ValidationError("Send the address of the file itself");
+      }
+
       // One picture proves little: it can be a photo of a photo.
       if (validatedData.mediaType === "verification_selfie") {
         throw new ValidationError("Update Delta to verify your profile with a short video");
@@ -201,6 +208,11 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         .collection<Media>(COLLECTIONS.MEDIA)
         .insertOne(media as any);
 
+      if (validatedData.mediaType === "profile_image" && env.IMAGEKIT_URL_ENDPOINT) {
+        void checkNewPhoto(db, { ...media, _id: result.insertedId }).catch((error) =>
+          logger.warn({ error }, "Could not compare a new photo"),
+        );
+      }
       if (isProof) await verification.submitted(new ObjectId(user.userId));
 
       // If profile media, add to profile

@@ -114,6 +114,7 @@ export type Analytics = {
     photosWaiting: number;
     selfiesWaiting: number;
     openAppeals: number;
+    possibleScams: number;
   };
   trends: TrendPoint[];
   topInterests: MetricBreakdown[];
@@ -254,6 +255,31 @@ export type LiveSession = {
   createdAt: string;
 };
 
+/** Another account with the same photo */
+export type PhotoOwner = {
+  userId: string;
+  name: string;
+  verified: boolean;
+  /** Suspended or banned */
+  closed: boolean;
+  hadItFirst: boolean;
+  url: string;
+  /** The photo it is the same as */
+  copyOf: string;
+};
+
+export type ScamRisk = {
+  userId: string;
+  userName: string;
+  verified: boolean;
+  score: number;
+  signs: Array<{ code: string; text: string; points: number }>;
+  /** What they wrote that counted */
+  messages: Array<{ text: string; createdAt: string }>;
+  samePhotos: PhotoOwner[];
+  updatedAt: string;
+};
+
 export type MediaReviewItem = {
   id: string;
   userId: string;
@@ -271,6 +297,7 @@ export type MediaReviewItem = {
   otherPhotos: string[];
   /** What they were asked to do in a verification video, in order */
   steps?: string[];
+  sameOn: PhotoOwner[];
   /** Already has the badge */
   verifiedMember?: boolean;
   guideline: string;
@@ -365,6 +392,7 @@ export type AdminDataset = {
   sessions: LiveSession[];
   media: MediaReviewItem[];
   trustScores: TrustScoreRecord[];
+  scamRisks: ScamRisk[];
   wallets: WalletSummary[];
   auditLogs: AuditLog[];
   adminAccounts: AdminAccount[];

@@ -23,6 +23,7 @@ import { waitlistRoutes } from "./modules/waitlist/routes";
 import { startEventRelay, type RelayRedis } from "./lib/event-relay";
 import { startPowerHourReminders } from "./lib/power-hour-reminders";
 import { startRankingTraining } from "./lib/ranking-model";
+import { startScamChecks } from "./lib/scam-risk";
 import { recordRequest } from "./lib/request-metrics";
 import { ServiceUnavailableError } from "./utils/errors";
 
@@ -237,6 +238,7 @@ async function startServer() {
     if (env.EVENT_RELAY) startEventRelay(redis as unknown as RelayRedis);
     startPowerHourReminders(getDatabase());
     startRankingTraining(getDatabase());
+    startScamChecks(getDatabase());
 
     // Start server
     app.listen(env.PORT, () => {

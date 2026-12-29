@@ -68,6 +68,8 @@ import type {
   ModerationCase,
   SystemSettings,
   Tone,
+  PhotoOwner,
+  ScamRisk,
   TrustScoreRecord,
   WalletSummary,
 } from "@/types/admin";
@@ -288,6 +290,16 @@ export function AdminDashboard() {
       for (const id of selectedReportIds) await adminApi.actOnReport(id, { action, reason });
     });
     setSelectedReportIds([]);
+  }
+
+  async function handleScam(userId: string, isScam: boolean) {
+    const name = data?.scamRisks.find((item) => item.userId === userId)?.userName;
+    const reason = askReason(isScam ? "suspend" : "clear");
+    if (!reason) return;
+    if (isScam && !window.confirm(`Suspend ${name} as a scammer?`)) return;
+    await act(isScam ? `${name} is now suspended` : `${name} is off the list`, () =>
+      adminApi.decideScam(userId, { isScam, reason }),
+    );
   }
 
   async function handleMediaAction(ids: string[], status: MediaReviewItem["status"]) {
@@ -567,6 +579,7 @@ export function AdminDashboard() {
             selectedUser={data.users.find((user) => user.id === selectedTrustScore?.userId) || null}
             onSelect={setSelectedTrustId}
             onUserAction={handleUserAction}
+            onScam={handleScam}
           />
         )}
         {resolvedActiveView === "wallet" && (
@@ -644,6 +657,7 @@ function Overview({ data }: { data: AdminDataset }) {
             ["Photos to review", formatNumber(analytics.rightNow.photosWaiting)],
             ["Verifications to check", formatNumber(analytics.rightNow.selfiesWaiting)],
             ["Open reports", formatNumber(analytics.safety.openReports)],
+            ["Possible scams", formatNumber(analytics.rightNow.possibleScams)],
             ["Open appeals", formatNumber(analytics.rightNow.openAppeals)],
           ]} />
         </div>
@@ -1043,6 +1057,7 @@ function MediaView({
               </ol>
             </>
           )}
+          <SamePhotos owners={selectedMedia.sameOn} />
           {selectedMedia.otherPhotos.length > 0 && (
             <>
               <SectionTitle title={selectedMedia.verifiedMember ? "Their checked photos" : "Their profile photos"} />
@@ -1069,18 +1084,85 @@ function MediaView({
   );
 }
 
+/** People who behave like scammers. Nothing happens to them until someone decides here. */
+function ScamView({ risks, onDecide }: { risks: ScamRisk[]; onDecide: (id: string, isScam: boolean) => void }) {
+  const [selectedId, setSelectedId] = useState("");
+  const selected = risks.find((risk) => risk.userId === selectedId) ?? risks[0];
+  if (!selected) {
+    return <EmptyDetail title="Possible scams" body="Nobody looks like a scammer right now" icon={ShieldCheck} />;
+  }
+  return (
+    <section className="split-grid">
+      <div className="panel table-panel">
+        <PanelHeader title="Possible scams" subtitle="Most suspicious first. Nothing is limited until you decide" icon={ShieldAlert} />
+        <DataTable
+          headers={["User", "Suspicion", "Main reason"]}
+          rows={risks.map((risk) => [
+            <button key="user" className="link-cell" type="button" onClick={() => setSelectedId(risk.userId)}><strong>{risk.userName}</strong><small>{risk.verified ? "Verified" : "Not verified"}</small></button>,
+            <Badge key="score" label={`${risk.score} of 100`} tone={risk.score >= 80 ? "danger" : "warning"} />,
+            <span key="reason" className="wrap-cell">{risk.signs[0]?.text}</span>,
+          ])}
+        />
+      </div>
+      <div className="panel detail-panel">
+        <PanelHeader title="Why" subtitle={selected.userName} icon={AlertTriangle} />
+        <div className="timeline">
+          {selected.signs.map((sign) => <TimelineItem key={sign.code} label={sign.text} detail={`+${sign.points}`} />)}
+        </div>
+        {selected.messages.length > 0 && (
+          <>
+            <SectionTitle title="What they wrote" />
+            <div className="timeline">
+              {selected.messages.map((message) => <TimelineItem key={message.createdAt + message.text} label={message.text} detail={formatDate(message.createdAt)} />)}
+            </div>
+          </>
+        )}
+        <SamePhotos owners={selected.samePhotos} />
+        <div className="action-grid">
+          <ActionButton icon={CheckCircle2} label="Not a scam" onClick={() => onDecide(selected.userId, false)} />
+          <ActionButton icon={XCircle} label="Suspend" onClick={() => onDecide(selected.userId, true)} tone="danger" />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function SamePhotos({ owners }: { owners: PhotoOwner[] }) {
+  if (!owners.length) return null;
+  return (
+    <>
+      <SectionTitle title="Same photo on other accounts" />
+      {owners.map((owner) => (
+        <div key={owner.userId}>
+          <p className="body-copy">
+            {owner.name || "No name"}{owner.verified ? ", verified" : ""}{owner.closed ? ", account closed" : ""}{owner.hadItFirst ? ", had it first" : ", added it later"}
+          </p>
+          <div className="photo-strip">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={owner.copyOf} alt="On this account" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={owner.url} alt={`On ${owner.name}'s account`} />
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
 function TrustView({
   data,
   selectedScore,
   selectedUser,
   onSelect,
   onUserAction,
+  onScam,
 }: {
   data: AdminDataset;
   selectedScore: TrustScoreRecord | null;
   selectedUser: AdminUser | null;
   onSelect: (id: string) => void;
   onUserAction: (id: string, action: string) => void;
+  onScam: (id: string, isScam: boolean) => void;
 }) {
   const distribution = [
     { label: "0-39", users: data.trustScores.filter((score) => score.score < 40).length },
@@ -1091,6 +1173,7 @@ function TrustView({
 
   return (
     <div className="view-stack">
+      <ScamView risks={data.scamRisks} onDecide={onScam} />
       <section className="content-grid">
         <div className="panel chart-panel">
           <PanelHeader title="Trust distribution" subtitle="Current user risk bands" icon={ShieldCheck} />
