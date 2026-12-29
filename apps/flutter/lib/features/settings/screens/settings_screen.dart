@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/api/api_errors.dart';
 import '../../../core/config/env.dart';
 import '../../../core/site_pages.dart';
+import '../../../core/telemetry.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
@@ -145,6 +146,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final appearance = ref.watch(appearanceProvider);
+    final usage = ref.watch(usageChoiceProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: SingleChildScrollView(
@@ -186,7 +188,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 hint: 'See-through panels over soft colour',
               ),
             ]),
-            if (Env.hasPush)
+            if (Env.hasFirebase)
               _section('Notifications', [
                 _toggle('Matches', _matches,
                     (v) => _setNotification('matches', v, (value) => _matches = value)),
@@ -207,11 +209,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 );
               }),
               _navRow('Blocked users', () => context.push('/profile/blocked')),
+              if (Env.hasFirebase) ...[
+                _toggle(
+                  'Share usage data',
+                  usage.analytics ?? false,
+                  ref.read(usageChoiceProvider.notifier).setAnalytics,
+                  hint: 'Which screens and features you use',
+                ),
+                _toggle(
+                  'Send crash reports',
+                  usage.crashes,
+                  ref.read(usageChoiceProvider.notifier).setCrashes,
+                  hint: 'What went wrong, and on what kind of phone',
+                ),
+              ],
             ]),
             _section('Support', [
               _navRow('Community guidelines', () => context.push('/profile/guidelines')),
-              _navRow('Help & support', () => showInfo(context, 'Help', 'support@delta.app')),
+              _navRow('Help & support', () => showInfo(context, 'Help', Env.supportEmail)),
               _navRow('Privacy policy', () => openSitePage(context, 'Privacy policy', 'privacy')),
+              _navRow('Child safety', () => openSitePage(context, 'Child safety', 'child-safety')),
               _navRow('Terms of service', () => openSitePage(context, 'Terms of service', 'terms')),
             ]),
             _section('Account', [

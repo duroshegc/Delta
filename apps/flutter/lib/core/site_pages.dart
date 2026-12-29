@@ -5,17 +5,14 @@ import 'config/env.dart';
 
 /// Opens a page of the website, such as the terms. Says where it is when it can't.
 Future<void> openSitePage(BuildContext context, String title, String page) async {
-  final site = Env.websiteUrl;
-  if (site.isEmpty) {
-    return showInfo(context, title, 'Not published yet. Write to support@delta.app for a copy.');
-  }
+  final url = '${Env.websiteUrl}/$page';
   var opened = false;
   try {
-    opened = await launchUrl(Uri.parse('$site/$page'), mode: LaunchMode.inAppBrowserView);
+    opened = await launchUrl(Uri.parse(url), mode: LaunchMode.inAppBrowserView);
   } catch (_) {
     // Shown below
   }
-  if (!opened && context.mounted) await showInfo(context, title, '$site/$page');
+  if (!opened && context.mounted) await showInfo(context, title, url);
 }
 
 Future<void> showInfo(BuildContext context, String title, String body) {

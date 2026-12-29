@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:livekit_client/livekit_client.dart';
 
 import '../../../core/api/api_errors.dart';
+import '../../../core/telemetry.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
@@ -120,6 +121,9 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
       });
     try {
       await room.connect(widget.serverUrl, widget.token);
+      if (mounted) {
+        ref.read(telemetryProvider).event('call_started', {'with_match': '${widget.direct != null}'});
+      }
     } catch (_) {
       // LiveKit keeps trying on its own. Stop it, or the camera and microphone
       // could go live behind the error message.
@@ -303,6 +307,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     _connectionPoll?.cancel();
     HapticFeedback.heavyImpact();
     setState(() => _matched = true);
+    ref.read(telemetryProvider).event('match', {'from': 'call'});
     // Not over the video: let them finish talking first.
     if (_ended) _celebrate();
   }

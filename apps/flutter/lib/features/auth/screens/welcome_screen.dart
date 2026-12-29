@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/site_pages.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
@@ -68,9 +69,25 @@ class WelcomeScreen extends StatelessWidget {
                 ),
               ),
               Text(
-                'By continuing you agree to our Terms and Privacy Policy',
+                'By continuing you agree to our',
                 textAlign: TextAlign.center,
                 style: AppTypography.caption,
+              ),
+              Wrap(
+                alignment: WrapAlignment.center,
+                children: [
+                  for (final (title, page) in const [
+                    ('Terms of service', 'terms'),
+                    ('Privacy policy', 'privacy'),
+                  ])
+                    TextButton(
+                      onPressed: () => openSitePage(context, title, page),
+                      child: Text(
+                        title,
+                        style: AppTypography.caption.copyWith(decoration: TextDecoration.underline),
+                      ),
+                    ),
+                ],
               ),
             ],
           ),

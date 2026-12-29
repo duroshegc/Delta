@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_errors.dart';
 import '../../core/providers.dart';
+import '../../core/telemetry.dart';
 import '../auth/auth_provider.dart';
 import '../profile/profile_models.dart';
 
@@ -383,7 +384,10 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
       final result = await ref.read(discoveryApiProvider).swipe(top.userId, direction);
       if (!ref.mounted || account != _account) return;
       _lastPassed = direction == SwipeDirection.pass ? top : _lastPassed;
-      if (result.matched) state = state.copyWith(lastMatch: top);
+      if (result.matched) {
+        state = state.copyWith(lastMatch: top);
+        ref.read(telemetryProvider).event('match', {'from': 'discover'});
+      }
       _setLikes(result.likes);
     } on OutOfLikesException catch (err) {
       if (!ref.mounted || account != _account) return;

@@ -67,7 +67,9 @@ keyPassword=...
 flutter build appbundle --release --dart-define=API_BASE_URL=https://api.example.com
 ```
 
-Without `key.properties` the build is signed with the debug key and Google Play will reject it.
+On Codemagic, upload `upload.jks` under Android code signing instead. The build reads it from there.
+
+Without either the build is signed with the debug key and Google Play will reject it.
 
 ### iOS
 
@@ -76,6 +78,11 @@ Needs a Mac with Xcode and an Apple Developer team selected in `ios/Runner.xcwor
 ```bash
 flutter build ipa --release --dart-define=API_BASE_URL=https://api.example.com
 ```
+
+## Website links
+
+The policy links open https://delta.crosswirex.app. For another site, pass `--dart-define=WEBSITE_URL=...`.
+The support address is in `lib/core/config/env.dart`.
 
 ## Push notifications
 
@@ -91,9 +98,21 @@ Without them the build has no push notifications. The API sends with the key of 
 `delta-push`, as one line of JSON in `FCM_SERVICE_ACCOUNT_JSON`. That key is secret: keep it out of the
 repository. It can send notifications and nothing else.
 
-For iOS, still to do: add the Push Notifications capability in Xcode and upload an APNs key to Firebase.
+For iOS, still to do: turn on Push Notifications for the app ID in the Apple Developer account and upload
+an APNs key to Firebase. Xcode swaps `aps-environment` for the production value in store builds.
 
 On Android the channels are made in `MainActivity.kt`. Calls and messages pop up, reminders are silent.
+
+## Analytics and crash reports
+
+`lib/core/telemetry.dart` sends them to Google Analytics and Crashlytics, in builds with the Firebase
+settings above. Usage data is only collected after a yes, which the app asks for once. Crash reports are on
+until someone switches them off, and never sent from debug builds. Both switches are under Settings, Privacy.
+Never send ids of people, names, texts, interests or places. If you send something new, update the privacy
+policy on the website and the data forms in both stores.
+
+`google-services.json` and `GoogleService-Info.plist` are not secret. The Xcode step "Upload Crash Symbols"
+makes iPhone crashes readable.
 
 ## Not built yet
 

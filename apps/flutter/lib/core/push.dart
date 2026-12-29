@@ -1,12 +1,12 @@
 import 'dart:async';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/settings/settings_api.dart';
 import 'config/env.dart';
+import 'firebase.dart';
 
 final pushProvider = Provider<Push>((ref) => Push(ref.watch(settingsApiProvider)));
 
@@ -23,18 +23,9 @@ class Push {
 
   /// Once someone is signed in. [open] shows the screen a notification is about.
   Future<void> start(void Function(String route) open) async {
-    if (!Env.hasPush || _listeners.isNotEmpty) return;
+    if (!Env.hasFirebase || _listeners.isNotEmpty) return;
     try {
-      if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp(
-          options: const FirebaseOptions(
-            apiKey: Env.firebaseApiKey,
-            appId: Env.firebaseAppId,
-            messagingSenderId: Env.firebaseSenderId,
-            projectId: Env.firebaseProjectId,
-          ),
-        );
-      }
+      await startFirebase();
       final messaging = FirebaseMessaging.instance;
       void follow(RemoteMessage? message) {
         final route = message?.data['route'];
@@ -50,6 +41,8 @@ class Push {
       follow(await messaging.getInitialMessage());
       final allowed = await messaging.requestPermission();
       if (allowed.authorizationStatus == AuthorizationStatus.denied) return;
+      // Off until now, so that no token is made before someone allows it.
+      await messaging.setAutoInitEnabled(true);
       // ignore: deprecated_member_use
       final token = await messaging.getToken();
       if (token != null) await _register(token);

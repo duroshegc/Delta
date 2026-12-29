@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/telemetry.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 import '../core/theme/app_typography.dart';
@@ -43,7 +44,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   ref.listen<AuthState>(authProvider, (_, next) => authNotifier.value = next.status);
   ref.onDispose(authNotifier.dispose);
 
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/welcome',
     refreshListenable: authNotifier,
     redirect: (context, state) {
@@ -227,6 +228,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  final telemetry = ref.read(telemetryProvider);
+  router.routerDelegate.addListener(
+    () => telemetry.screen(router.routerDelegate.currentConfiguration.fullPath),
+  );
+  return router;
 });
 
 /// A route shown as a Material page, with the platform's own animation and

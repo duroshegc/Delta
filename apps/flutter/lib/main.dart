@@ -5,12 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'core/push.dart';
+import 'core/telemetry.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/appearance.dart';
 import 'features/auth/auth_provider.dart';
 import 'features/live_match/incoming_call.dart';
 import 'features/live_match/power_hour_alert.dart';
+import 'features/settings/usage_prompt.dart';
 import 'features/wallet/store.dart';
 import 'navigation/app_router.dart';
 
@@ -24,10 +26,16 @@ Future<void> main() async {
       yield LicenseEntryWithLineBreaks([font], text);
     }
   });
-  final appearance = await loadAppearance();
+  final (appearance, usage) = await (loadAppearance(), loadUsageChoice()).wait;
+  final telemetry = Telemetry();
+  await telemetry.start(usage);
   runApp(
     ProviderScope(
-      overrides: [initialAppearanceProvider.overrideWithValue(appearance)],
+      overrides: [
+        initialAppearanceProvider.overrideWithValue(appearance),
+        initialUsageChoiceProvider.overrideWithValue(usage),
+        telemetryProvider.overrideWithValue(telemetry),
+      ],
       child: const DeltaApp(),
     ),
   );
@@ -77,12 +85,22 @@ class _DeltaAppState extends ConsumerState<DeltaApp> with WidgetsBindingObserver
     redraw(context as Element);
   }
 
+  Future<void> _afterSignIn() async {
+    final router = ref.read(appRouterProvider);
+    await ref.read(pushProvider).start(router.go);
+    if (!mounted || !ref.read(telemetryProvider).available) return;
+    if (ref.read(usageChoiceProvider).analytics != null) return;
+    // Not over a call or a chat. Asked at the next start instead.
+    if (router.state.uri.path != '/discover') return;
+    final context = router.routerDelegate.navigatorKey.currentContext;
+    if (context != null && context.mounted) await askForUsageData(context, ref);
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(appearanceProvider, (_, _) => _applyPalette());
     ref.listen(authProvider.select((auth) => auth.status), (_, status) {
-      if (status != AuthStatus.authenticated) return;
-      ref.read(pushProvider).start((route) => ref.read(appRouterProvider).go(route));
+      if (status == AuthStatus.authenticated) _afterSignIn();
     });
     // Keeps it running: purchases can come in on any screen.
     ref.listen(storeProvider, (_, _) {});

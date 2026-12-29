@@ -24,9 +24,10 @@
       `FCM_SERVICE_ACCOUNT_JSON` on the production API, build with `firebase/android.json`, and see "Push
       notifications" in `apps/flutter/README.md` for what iPhones need. Until then a call only rings while the
       app is open, and Power Hour is only announced inside the app.
-- [ ] **Privacy policy and terms.** Drafts are in `apps/marketing/src/app/privacy` and `terms`, and
-      need a lawyer. Once the site is live, build the app with `--dart-define=WEBSITE_URL=...` so that
-      Settings opens them. Check that we own `delta.app`, which the support address uses.
+- [ ] **Privacy policy and terms.** On the website, with child safety standards and account deletion, but not
+      yet checked by a lawyer. The operator, contact address and date are in `apps/marketing/src/lib/site.ts`.
+      Someone must read that mailbox and answer child safety reports, and we need an account with NCMEC
+      to report abuse material.
 - [ ] **Android release key.** See "Release builds" in `apps/flutter/README.md`. Keep a backup.
 - [ ] **iPhone build.** Needs a Mac with Xcode and an Apple Developer account. Never run on iOS yet.
 - [ ] **Photo upload** tested on real phones, and the verification video: filmed on a real

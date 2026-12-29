@@ -1,10 +1,31 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Email, Policy } from "@/components/policy";
+
+export const metadata: Metadata = {
+  title: "Community guidelines | Delta",
+  description: "What is and is not allowed on Delta.",
+};
+
 export default function GuidelinesPage() {
   return (
-    <div className="prose">
-      <h1>Community guidelines</h1>
-      <p>Be 18 or older. No harassment, hate, sexual content involving minors, spam, or impersonation.</p>
-      <p>Nude or explicit profile media is rejected. Live video is a private two-person call. If someone makes you unsafe, leave, report, and block.</p>
-      <p>Repeat reports, chargebacks, and join-timeout abuse lower trust score and can restrict live matching.</p>
-    </div>
+    <Policy title="Community guidelines">
+      <p>These rules apply to profiles, messages and live calls.</p>
+      <h2>Not allowed</h2>
+      <ul>
+        <li>Anyone under 18, and any sexual content or behaviour involving a minor. See our <Link href="/child-safety">child safety standards</Link>.</li>
+        <li>Nudity, sexual acts or pornography, in photos and on calls.</li>
+        <li>Harassment, threats, hate, violence or pressure of any kind.</li>
+        <li>Sharing intimate images or recording a call without permission.</li>
+        <li>Asking for money, scams, spam, advertising or commercial broadcasting.</li>
+        <li>Offering or asking for sexual services.</li>
+        <li>Pretending to be someone else, or using photos that are not yours.</li>
+        <li>Anything illegal.</li>
+      </ul>
+      <h2>Reporting and blocking</h2>
+      <p>You can report and block someone from their profile, a chat or a call. Blocking works at once. We aim to review reports within 24 hours, and the person is not told who reported them. Without the app, write to <Email subject="Report" />.</p>
+      <h2>What happens then</h2>
+      <p>Profile photos are only shown to others after we approve them. We remove content that breaks these rules, and warn, restrict, suspend or ban the person. Serious cases go to the police or other authorities. If you think we got it wrong, you can appeal.</p>
+    </Policy>
   );
 }

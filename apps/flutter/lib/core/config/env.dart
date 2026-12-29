@@ -13,15 +13,21 @@ class Env {
   static const String firebaseAppId = String.fromEnvironment('FIREBASE_APP_ID');
   static const String firebaseSenderId = String.fromEnvironment('FIREBASE_SENDER_ID');
   static const String firebaseProjectId = String.fromEnvironment('FIREBASE_PROJECT_ID');
-  static const bool hasPush = firebaseApiKey != '' &&
+  static const bool hasFirebase = firebaseApiKey != '' &&
       firebaseAppId != '' &&
       firebaseSenderId != '' &&
       firebaseProjectId != '';
 
-  /// Where the privacy policy and terms are published. Empty until there is a site.
+  /// Where the privacy policy and terms are published.
   static String get websiteUrl => _trimSlash(
-        const String.fromEnvironment('WEBSITE_URL', defaultValue: '').trim(),
+        const String.fromEnvironment(
+          'WEBSITE_URL',
+          defaultValue: 'https://delta.crosswirex.app',
+        ).trim(),
       );
+
+  /// The same address as on the website.
+  static const String supportEmail = 'admin@crosswirex.com';
 
   static String get environment {
     if (_envName == 'development' || _envName == 'staging' || _envName == 'production') {

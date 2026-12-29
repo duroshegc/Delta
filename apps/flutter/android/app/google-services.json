@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "813055976238",
+    "project_id": "delta-video-dating",
+    "storage_bucket": "delta-video-dating.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:813055976238:android:5aa587afc45354bdc290bf",
+        "android_client_info": {
+          "package_name": "com.delta.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCrpteh7xfa5S2J6sxFDBCNC53x6-UGf9Y"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
