@@ -217,3 +217,10 @@ The score never limits or closes an account.
 - `photo-match.ts` compares pictures, not faces. It finds copies that were resized, recoloured,
   mirrored or trimmed by up to 30%, and needs ImageKit to be set up. Run `bun run db:init` once for its
   index. Photos from before are compared by themselves, 100 at a time.
+
+## Reports and automatic limits
+
+`src/lib/safety-service.ts` limits or hides someone after serious reports from two people. A report only
+counts towards that if the reporter was verified or had been a member for a week. Others still reach the
+moderators, and count once the reporter is verified or a moderator agrees. A report about someone
+underage counts at once, whoever sends it.

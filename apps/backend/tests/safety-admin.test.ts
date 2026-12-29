@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ObjectId } from "mongodb";
 import { InMemoryDb } from "./helpers/in-memory-db.ts";
+import { addOldMember } from "./helpers/old-member.ts";
 import { COLLECTIONS } from "../src/types/database.ts";
 import { SafetyService } from "../src/lib/safety-service.ts";
 import { MatchingService } from "../src/lib/matching-service.ts";
@@ -70,7 +71,7 @@ describe("safety and admin", () => {
     assert.equal(await visibility(), "paused");
 
     // A second person says the same.
-    const second = await report(new ObjectId());
+    const second = await report(await addOldMember(db));
     assert.equal(second.trustScore.restrictions.canLike, false);
     assert.equal(await visibility(), "restricted");
     await assert.rejects(() => safety.setVisibility(users.bob, "active"), AuthorizationError);
@@ -95,6 +96,49 @@ describe("safety and admin", () => {
     assert.equal(await visibility(), "restricted");
     await act(underage.report._id, "dismiss");
     assert.equal(await visibility(), "active");
+  });
+
+  it("lets no one limit someone with accounts made for it", async () => {
+    const { db, users } = await seedSafetyDb();
+    const safety = new SafetyService(db as any);
+    const admin = new AdminService(db as any);
+    const report = async (reporterUserId: ObjectId, category: "scam" | "underage" = "scam") =>
+      (await safety.submitReport({
+        reporterUserId, reportedUserId: users.bob, category, description: "Report", evidenceMediaIds: [],
+      })).trustScore;
+    const score = () => safety.getTrustScore(users.bob);
+
+    await report(users.alice);
+    const fresh: ObjectId[] = [];
+    for (let i = 0; i < 10; i++) {
+      const _id = await addOldMember(db, 6);
+      fresh.push(_id);
+      await report(_id);
+    }
+    assert.equal((await score()).factors.reportCount, 1);
+    assert.equal((await score()).restrictions.canMessage, true);
+    assert.equal((await score()).restrictions.canLiveMatch, true);
+    assert.equal((await score()).restrictions.requiresReview, true);
+    assert.equal((await admin.listReports({ status: "open", limit: 20 })).length, 11);
+
+    // Once a moderator has seen who it is, their report counts.
+    await db.collection(COLLECTIONS.PROFILES).insertOne({ ...createProfile(fresh[0]!, "New"), verificationStatus: "none" });
+    await admin.updateUser({
+      actorId: users.admin, actorRole: "admin", targetUserId: fresh[0]!,
+      verificationStatus: "verified", reason: "Checked",
+    });
+    assert.equal((await score()).factors.reportCount, 2);
+    assert.equal((await score()).restrictions.canMessage, false);
+
+    // Reports from before this rule are judged by the age they had then.
+    const reports = db.collection(COLLECTIONS.REPORTS);
+    await reports.updateMany({}, { $unset: { reporterEstablished: "" } });
+    await safety.recalculateAll();
+    assert.equal((await score()).factors.reportCount, 2);
+
+    // Possibly a child: anyone counts.
+    await reports.deleteMany({});
+    assert.equal((await report(fresh[1]!, "underage")).restrictions.canLiveMatch, false);
   });
 
   it("gives people back what an old rule took", async () => {

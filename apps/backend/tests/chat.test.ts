@@ -4,9 +4,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ObjectId } from "mongodb";
 import { InMemoryDb } from "./helpers/in-memory-db.ts";
+import { addOldMember } from "./helpers/old-member.ts";
 import { COLLECTIONS } from "../src/types/database.ts";
 import { ChatService } from "../src/lib/chat-service.ts";
 import { liveMatchEvents } from "../src/lib/live-match-events.ts";
+import { SafetyService } from "../src/lib/safety-service.ts";
 import { UNVERIFIED_MESSAGES } from "../src/lib/verification-service.ts";
 import { AuthorizationError, ConflictError, ValidationError } from "../src/utils/errors.ts";
 
@@ -49,6 +51,24 @@ describe("chat", () => {
         }),
       AuthorizationError,
     );
+  });
+
+  it("stops someone with serious reports from writing, but not the others", async () => {
+    const { db, users, conversationId } = await seedChatDb();
+    const chat = new ChatService(db as any);
+    const safety = new SafetyService(db as any);
+    const say = (from: ObjectId) => chat.sendMessage(from, conversationId, { text: "Hey", mediaIds: [] });
+    const report = async () =>
+      safety.submitReport({
+        reporterUserId: await addOldMember(db), reportedUserId: users.alice, category: "scam",
+        description: "Scam", evidenceMediaIds: [],
+      });
+    await report();
+    await say(users.alice);
+    await report();
+    await assert.rejects(() => say(users.alice), AuthorizationError);
+    await say(users.bob);
+    assert.equal((await chat.listMessages(users.alice, conversationId, 20)).messages.length, 2);
   });
 
   it("limits messages until the sender is verified", async () => {

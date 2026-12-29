@@ -167,7 +167,9 @@ export class VerificationService {
       // Keep the record: it is the only trace of where the file is.
       logger.error({ error, fileId: proof.fileId }, "Could not delete a verification video");
     }
-    await new SafetyService(this.db).recalculateTrustScore(userId);
+    const safety = new SafetyService(this.db);
+    await safety.recalculateTrustScore(userId);
+    if (approved) await safety.reporterVerified(userId);
     new PushService(this.db).notify(userId, {
       kind: "account",
       title: approved ? "You're verified" : "We couldn't verify you",

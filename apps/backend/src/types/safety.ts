@@ -23,6 +23,8 @@ export interface Report {
   status: ReportStatus;
   description: string;
   evidenceMediaIds: ObjectId[];
+  /** Verified, or a member for a week when they reported. Only then does it limit anyone by itself. */
+  reporterEstablished?: boolean;
   context?: {
     matchId?: ObjectId;
     conversationId?: ObjectId;

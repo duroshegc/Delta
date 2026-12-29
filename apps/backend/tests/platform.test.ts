@@ -5,9 +5,11 @@ import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, it } from "node:test";
 import { ObjectId } from "mongodb";
 import { InMemoryDb } from "./helpers/in-memory-db.ts";
+import { addOldMember } from "./helpers/old-member.ts";
 import { DAY_MS, dayOf } from "../src/lib/activity.ts";
 import { AccountService } from "../src/lib/account-service.ts";
 import { AdminService } from "../src/lib/admin-service.ts";
+import { SafetyService } from "../src/lib/safety-service.ts";
 import { startEventRelay, type RelayRedis } from "../src/lib/event-relay.ts";
 import { InsightsService } from "../src/lib/insights-service.ts";
 import { liveMatchEvents } from "../src/lib/live-match-events.ts";
@@ -436,6 +438,53 @@ describe("notes, warnings and appeals", () => {
     assert.equal((await db.collection(COLLECTIONS.USERS).findOne({ _id: bob }))?.status, "active");
     assert.deepEqual(mails, ["bob@example.com"]);
     await assert.rejects(decide(), /appeal/i);
+  });
+
+  it("clears the reports behind an account closed by mistake, but no open question about age", async () => {
+    const { db, bob, admin } = await seedMembers();
+    const care = new MemberCareService(db as any);
+    const admins = new AdminService(db as any);
+    const safety = new SafetyService(db as any);
+    const profiles = db.collection(COLLECTIONS.PROFILES);
+    const visibility = async () => (await profiles.findOne({ userId: bob }))?.visibility;
+    await profiles.updateOne(
+      { userId: bob }, { $set: { visibility: "active", verificationStatus: "none" } });
+    const report = async (category: "scam" | "underage") =>
+      safety.submitReport({
+        reporterUserId: await addOldMember(db), reportedUserId: bob, category,
+        description: "Report", evidenceMediaIds: [],
+      });
+    const appealAndApprove = async () => {
+      await care.appeal(bob, "This is a mistake");
+      const open = (await care.listAppeals(10)).find((item) => item.status === "open")!;
+      await care.decideAppeal({
+        actorId: admin, actorRole: "admin", appealId: new ObjectId(open.id),
+        decision: "approved", answer: "Sorry, welcome back", mail: async () => true,
+      });
+    };
+
+    const first = await report("scam");
+    await report("scam");
+    await db.collection(COLLECTIONS.SCAM_RISKS).insertOne({
+      userId: bob, score: 60, signs: [], messageIds: [], open: false,
+      decision: { isScam: true, score: 60, signs: [] },
+    });
+    await admins.actOnReport({
+      actorId: admin, actorRole: "admin", reportId: first.report._id,
+      action: "suspend_user", reason: "Scam",
+    });
+    assert.equal(await visibility(), "restricted");
+    await appealAndApprove();
+    assert.equal(await visibility(), "active");
+    assert.equal((await safety.getTrustScore(bob)).restrictions.canMessage, true);
+    const risk = await db.collection(COLLECTIONS.SCAM_RISKS).findOne({ userId: bob });
+    assert.equal(risk?.decision.isScam, false);
+
+    await report("underage");
+    await db.collection(COLLECTIONS.USERS).updateOne({ _id: bob }, { $set: { status: "suspended" } });
+    await appealAndApprove();
+    assert.equal(await visibility(), "restricted");
+    assert.equal(await db.collection(COLLECTIONS.REPORTS).countDocuments({ status: "open" }), 1);
   });
 });
 

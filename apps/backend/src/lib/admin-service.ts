@@ -534,6 +534,38 @@ export class AdminService {
     return (await reports.findOne({ _id: report._id }))!;
   }
 
+  /**
+   * After an approved appeal. Left standing, the reports it was closed for would
+   * keep the member hidden. Whether someone is underage still has to be answered.
+   */
+  async dismissReportsBefore(input: {
+    actorId: ObjectId;
+    actorRole: string;
+    userId: ObjectId;
+    before: Date;
+    reason: string;
+  }) {
+    const reports = await this.db
+      .collection<Report>(COLLECTIONS.REPORTS)
+      .find({
+        reportedUserId: input.userId,
+        createdAt: { $lte: input.before },
+        status: { $ne: "dismissed" },
+      })
+      .toArray();
+    for (const report of reports) {
+      if (report.category === "underage" && report.status !== "resolved") continue;
+      await this.actOnReport({
+        actorId: input.actorId,
+        actorRole: input.actorRole,
+        reportId: report._id,
+        action: "dismiss",
+        reason: input.reason,
+      });
+    }
+    await new ScamRiskService(this.db).overturned(input.userId);
+  }
+
   async listUsers(query: { q?: string; status?: string; limit: number }) {
     const filter: any = {};
     if (query.status) filter.status = query.status;
@@ -582,6 +614,9 @@ export class AdminService {
         { userId: input.targetUserId },
         { $set: { verificationStatus: input.verificationStatus, updatedAt: now } },
       );
+      if (input.verificationStatus === "verified") {
+        await new SafetyService(this.db).reporterVerified(input.targetUserId);
+      }
     }
     await this.createAuditLog({
       actorId: input.actorId,

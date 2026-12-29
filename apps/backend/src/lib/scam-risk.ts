@@ -268,6 +268,14 @@ export class ScamRiskService {
     for (const owner of owners) await this.score(new ObjectId(owner.userId));
   }
 
+  /** An approved appeal says that the account was closed by mistake. */
+  async overturned(userId: ObjectId) {
+    await this.risks.updateOne(
+      { userId, "decision.isScam": true },
+      { $set: { "decision.isScam": false } },
+    );
+  }
+
   /** Remembers what a moderator found, and takes the person off the list. */
   async decide(input: { userId: ObjectId; actorId: ObjectId; isScam: boolean; now?: Date }) {
     const risk = await this.risks.findOne({ userId: input.userId });

@@ -145,6 +145,13 @@ export class MemberCareService {
           status: "active",
           reason: `Appeal approved: ${input.answer}`,
         });
+        await admin.dismissReportsBefore({
+          actorId: input.actorId,
+          actorRole: input.actorRole,
+          userId: appeal.userId,
+          before: appeal.createdAt,
+          reason: `Appeal approved: ${input.answer}`,
+        });
       } catch (error) {
         await this.appeals().updateOne({ _id: appeal._id }, { $set: { status: "open" } });
         throw error;

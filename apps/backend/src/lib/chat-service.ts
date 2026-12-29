@@ -191,6 +191,7 @@ export class ChatService {
     input: SendMessageInput,
   ): Promise<MessageListItem> {
     const conversation = await this.requireOpenChat(senderId, conversationId);
+    await new SafetyService(this.db).assertCanMessage(senderId);
     const own = await this.db.collection<Profile>(COLLECTIONS.PROFILES).findOne({ userId: senderId });
     if (own?.verificationStatus !== "verified") {
       const sent = await this.messagesCollection.countDocuments({

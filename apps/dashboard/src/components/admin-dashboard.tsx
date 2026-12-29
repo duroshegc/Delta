@@ -268,7 +268,7 @@ export function AdminDashboard() {
   }
 
   async function handleAppeal(id: string, decision: "approved" | "rejected") {
-    const answer = window.prompt(`${decision === "approved" ? "This opens the account again." : "The account stays closed."} Your answer goes to the member by email`)?.trim();
+    const answer = window.prompt(`${decision === "approved" ? "This opens the account again and dismisses the reports from before the appeal, except open ones about someone underage." : "The account stays closed."} Your answer goes to the member by email`)?.trim();
     if (!answer) return;
     if (answer.length < 3) {
       setToast("Write at least 3 characters");

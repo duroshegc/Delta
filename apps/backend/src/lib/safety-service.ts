@@ -22,6 +22,9 @@ const SEVERITY_BY_CATEGORY: Record<ReportCategory, ReportSeverity> = {
   other: "low",
 };
 
+/** An account made to report someone is younger than this. */
+const ESTABLISHED_MS = 7 * 24 * 60 * 60 * 1000;
+
 const countReporters = (reports: Report[]) =>
   new Set(reports.map((report) => String(report.reporterUserId))).size;
 
@@ -59,6 +62,7 @@ export class SafetyService {
 
     const now = new Date();
     const severity = SEVERITY_BY_CATEGORY[input.category];
+    const reporterEstablished = await this.isEstablished(input.reporterUserId, now);
     const reportResult = await this.reports.insertOne({
       reporterUserId: input.reporterUserId,
       reportedUserId: input.reportedUserId,
@@ -67,6 +71,7 @@ export class SafetyService {
       status: "open",
       description: input.description,
       evidenceMediaIds: input.evidenceMediaIds,
+      reporterEstablished,
       context: input.context,
       createdAt: now,
       updatedAt: now,
@@ -159,6 +164,15 @@ export class SafetyService {
     }
   }
 
+  async assertCanMessage(userId: ObjectId): Promise<void> {
+    const trustScore = await this.getTrustScore(userId);
+    if (!trustScore.restrictions.canMessage) {
+      throw new AuthorizationError(
+        "You cannot send messages while our team looks into reports about you",
+      );
+    }
+  }
+
   async assertCanLiveMatch(userId: ObjectId): Promise<void> {
     const trustScore = await this.getTrustScore(userId);
     if (!trustScore.restrictions.canLiveMatch) {
@@ -195,8 +209,34 @@ export class SafetyService {
     throw new AuthorizationError("Your profile is hidden while our team looks into reports about it");
   }
 
+  /** Once someone is verified, what they reported before counts too. */
+  async reporterVerified(userId: ObjectId): Promise<void> {
+    const waiting = { reporterUserId: userId, reporterEstablished: false };
+    const reports = await this.reports.find(waiting).toArray();
+    if (!reports.length) return;
+    await this.reports.updateMany(waiting, { $set: { reporterEstablished: true } });
+    const reported = new Map(reports.map((r) => [String(r.reportedUserId), r.reportedUserId]));
+    for (const id of reported.values()) await this.recalculateTrustScore(id);
+  }
+
+  private async isEstablished(userId: ObjectId, at: Date): Promise<boolean> {
+    const [user, profile] = await Promise.all([
+      this.db.collection(COLLECTIONS.USERS).findOne({ _id: userId }),
+      this.profiles.findOne({ userId }),
+    ]);
+    return (
+      profile?.verificationStatus === "verified" ||
+      (!!user?.createdAt && at.getTime() - user.createdAt.getTime() >= ESTABLISHED_MS)
+    );
+  }
+
   /** Applies the rules of today to whoever was reported or restricted before. */
   async recalculateAll(): Promise<number> {
+    const unmarked = await this.reports.find({ reporterEstablished: { $exists: false } }).toArray();
+    for (const report of unmarked) {
+      const reporterEstablished = await this.isEstablished(report.reporterUserId, report.createdAt);
+      await this.reports.updateOne({ _id: report._id }, { $set: { reporterEstablished } });
+    }
     const [reports, restricted] = await Promise.all([
       this.reports.find({}).project<Report>({ reportedUserId: 1 }).toArray(),
       this.profiles.find({ visibility: "restricted" }).project<Profile>({ userId: 1 }).toArray(),
@@ -221,8 +261,17 @@ export class SafetyService {
     ]);
     // One voice each, however often they report, and none for a dismissed report.
     const standing = reports.filter((report) => report.status !== "dismissed");
-    const reporters = countReporters(standing);
-    const severe = standing.filter((report) => ["high", "critical"].includes(report.severity));
+    const isSevere = (report: Report) => ["high", "critical"].includes(report.severity);
+    // Anyone can make a second account, so a new one only alerts the moderators,
+    // unless someone may be underage or a moderator agreed.
+    const counted = standing.filter(
+      (report) =>
+        report.reporterEstablished !== false ||
+        report.severity === "critical" ||
+        report.status === "resolved",
+    );
+    const reporters = countReporters(counted);
+    const severe = counted.filter(isSevere);
     const highSeverityReports = countReporters(severe);
     // One person's word is not enough to take anything away, unless someone may
     // be underage or a moderator agreed. Escalating makes a report critical.
@@ -240,7 +289,7 @@ export class SafetyService {
       canLiveMatch: score >= 50,
       canMessage: score >= 40,
       canLike: score >= 40,
-      requiresReview: score < 70 || highSeverityReports > 0,
+      requiresReview: score < 70 || standing.some(isSevere),
     };
 
     const result = await this.trustScores.findOneAndUpdate(
