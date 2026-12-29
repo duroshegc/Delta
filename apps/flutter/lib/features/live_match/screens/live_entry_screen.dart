@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../shared/languages.dart';
+import '../../profile/shared_interests.dart';
 import '../../../core/location.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../profile/profile_models.dart';
@@ -170,6 +172,19 @@ class _LiveEntryScreenState extends ConsumerState<LiveEntryScreen> {
                       selected: !_random,
                       onTap: () => setState(() => _random = false),
                     ),
+                    if (profile != null)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.translate_rounded),
+                        title: Text(profile.languages.isEmpty
+                            ? 'Which languages do you speak?'
+                            : 'You speak ${joinNaturally([for (final code in profile.languages) languageName(code)])}'),
+                        subtitle: Text(profile.languages.isEmpty
+                            ? 'Add them to meet people you can talk to.'
+                            : 'We look for someone you can talk to first.'),
+                        trailing: const Icon(Icons.edit_outlined),
+                        onTap: () => editProfileLanguages(context, profile.languages),
+                      ),
                     const SizedBox(height: AppSpacing.xl),
                     if (!_random) ...[
                     Text('Where to meet', style: AppTypography.h2),

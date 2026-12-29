@@ -4,39 +4,85 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/api_errors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../shared/languages.dart';
 import '../../../shared/widgets/interest_picker.dart';
+import '../../../shared/widgets/language_picker.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../profile_models.dart';
 import '../profile_provider.dart';
 
-Future<void> editProfileInterests(BuildContext context, List<String> current) =>
-    showModalBottomSheet<void>(
+Future<void> editProfileInterests(BuildContext context, List<String> current) => _edit(
+      context,
+      _ListEditor(
+        initial: current,
+        title: 'Your interests',
+        message:
+            'Choose 3 to 10 things you love. They appear on your profile and help us find people and calls for you.',
+        what: 'interests',
+        valid: (picked) => picked.length >= minInterests && picked.length <= maxInterests,
+        picker: (picked, onChanged) =>
+            InterestPicker(selected: picked, max: maxInterests, onChanged: onChanged),
+        save: (profile, picked) => profile.saveInterests(picked),
+      ),
+    );
+
+/// Starts from the languages of the phone. Nothing is stored until they save.
+Future<void> editProfileLanguages(BuildContext context, List<String> current) => _edit(
+      context,
+      _ListEditor(
+        initial: current.isEmpty ? deviceLanguages() : current,
+        title: 'Languages you speak',
+        message:
+            'Up to $maxLanguages you can hold a conversation in. They appear on your profile, and calls look for someone you can talk to.',
+        what: 'languages',
+        valid: (_) => true,
+        picker: (picked, onChanged) => LanguagePicker(selected: picked, onChanged: onChanged),
+        save: (profile, picked) => profile.saveLanguages(picked),
+      ),
+    );
+
+Future<void> _edit(BuildContext context, Widget editor) => showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
       useSafeArea: true,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _InterestEditor(current),
+      builder: (_) => editor,
     );
 
-class _InterestEditor extends ConsumerStatefulWidget {
-  const _InterestEditor(this.initial);
+class _ListEditor extends ConsumerStatefulWidget {
+  const _ListEditor({
+    required this.initial,
+    required this.title,
+    required this.message,
+    required this.what,
+    required this.valid,
+    required this.picker,
+    required this.save,
+  });
+
   final List<String> initial;
+  final String title;
+  final String message;
+  final String what;
+  final bool Function(List<String> picked) valid;
+  final Widget Function(List<String> picked, ValueChanged<List<String>> onChanged) picker;
+  final Future<void> Function(ProfileNotifier profile, List<String> picked) save;
 
   @override
-  ConsumerState<_InterestEditor> createState() => _InterestEditorState();
+  ConsumerState<_ListEditor> createState() => _ListEditorState();
 }
 
-class _InterestEditorState extends ConsumerState<_InterestEditor> {
+class _ListEditorState extends ConsumerState<_ListEditor> {
   late List<String> picked = widget.initial;
   String? error;
 
   Future<void> _save() async {
     try {
-      await ref.read(profileProvider.notifier).saveInterests(picked);
+      await widget.save(ref.read(profileProvider.notifier), picked);
       if (mounted) Navigator.pop(context);
     } catch (err) {
-      if (mounted) setState(() => error = getApiErrorMessage(err, 'Could not save interests'));
+      if (mounted) setState(() => error = getApiErrorMessage(err, 'Could not save ${widget.what}'));
     }
   }
 
@@ -59,17 +105,11 @@ class _InterestEditorState extends ConsumerState<_InterestEditor> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: AppSpacing.md,
                     children: [
-                      Text('Your interests', style: AppTypography.h2),
-                      const Text(
-                        'Choose 3 to 10 things you love. They appear on your profile and help us find people and calls for you.',
-                      ),
+                      Text(widget.title, style: AppTypography.h2),
+                      Text(widget.message),
                       IgnorePointer(
                         ignoring: saving,
-                        child: InterestPicker(
-                          selected: picked,
-                          max: maxInterests,
-                          onChanged: (values) => setState(() => picked = values),
-                        ),
+                        child: widget.picker(picked, (values) => setState(() => picked = values)),
                       ),
                     ],
                   ),
@@ -77,9 +117,9 @@ class _InterestEditorState extends ConsumerState<_InterestEditor> {
               ),
               if (error != null) Text(error!),
               PrimaryButton(
-                title: 'Save interests',
+                title: 'Save ${widget.what}',
                 loading: saving,
-                disabled: picked.length < minInterests || picked.length > maxInterests,
+                disabled: !widget.valid(picked),
                 onPressed: _save,
               ),
             ],

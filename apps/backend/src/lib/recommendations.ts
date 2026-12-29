@@ -159,9 +159,18 @@ export function diverseTop<T extends { interests: string[] }>(
  */
 export async function connectionScores(
   db: Db, viewer: ObjectId, candidates: ObjectId[], blocked: ObjectId[],
-  selectedTopics?: string[],
 ): Promise<Map<string, number>> {
   if (candidates.length < 2) return new Map();
+  const signals = await connectionSignals(db, viewer, candidates, blocked);
+  return new Map([...signals].map(([id, { history, collaborative, affinity }]) =>
+    [id, 0.6 * history + 0.3 * collaborative + 0.1 * affinity]));
+}
+
+/** What the score is made of, each between 0 and 1. */
+export async function connectionSignals(
+  db: Db, viewer: ObjectId, candidates: ObjectId[], blocked: ObjectId[],
+  selectedTopics?: string[],
+): Promise<Map<string, { history: number; collaborative: number; affinity: number }>> {
   try {
     const omit = new Set([viewer, ...blocked, ...candidates].map(String));
     const matches = await db.collection<Match>(COLLECTIONS.MATCHES)
@@ -187,8 +196,11 @@ export async function connectionScores(
       topicAffinity(db),
     ]);
     return new Map(candidates.map((id, i) => [
-      String(id), 0.6 * (similarity?.[i] ?? 0) + 0.3 * (neighbors.get(String(id)) ?? 0)
-        + 0.1 * affinity(selectedTopics ?? topics(viewer), topics(id)),
+      String(id), {
+        history: similarity?.[i] ?? 0,
+        collaborative: neighbors.get(String(id)) ?? 0,
+        affinity: affinity(selectedTopics ?? topics(viewer), topics(id)),
+      },
     ]));
   } catch (error) {
     logger.warn({ error }, "Connection ranking unavailable");

@@ -56,6 +56,7 @@ import { API_URL, USE_MOCKS, adminApi } from "@/lib/api";
 import type {
   AdminAccount,
   AdminDataset,
+  Ranking,
   AdminReport,
   AdminRole,
   AdminUser,
@@ -1280,17 +1281,8 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
             ["99% within", unit(operational.p99, " ms")],
           ]} />
         </div>
-        <div className="panel">
-          <PanelHeader title="Discovery ranking" subtitle={ranking.learned ? "Uses what it learned from swipes" : "Standard weights, until learned ones do better"} icon={Heart} />
-          <InfoList rows={[
-            ["Swipes learned from", formatNumber(ranking.decisions)],
-            ["Predicts a like: standard", percent(ranking.standardAccuracy)],
-            ["Predicts a like: learned", percent(ranking.learnedAccuracy)],
-            ["Swipes that match: learned", percent(ranking.learnedMatchRate)],
-            ["Swipes that match: control group", percent(ranking.holdoutMatchRate)],
-            ["Last trained", ranking.trainedAt ? formatDate(ranking.trainedAt) : "–"],
-          ]} />
-        </div>
+        <RankingPanel title="Discovery ranking" ranking={ranking.discovery} good="Swipes that lead to a real chat" returns />
+        <RankingPanel title="Call matching" ranking={ranking.calls} good="Calls that go well" />
       </section>
       <section className="three-column-grid">
         <BreakdownPanel title="Members by country" icon={MapPin} items={growth.regions} />
@@ -1604,6 +1596,29 @@ function InfoTile({ label, value, detail }: { label: string; value: string; deta
 
 function BooleanTile({ label, enabled }: { label: string; enabled: boolean }) {
   return <InfoTile label={label} value={enabled ? "Allowed" : "Restricted"} />;
+}
+
+function RankingPanel({ title, ranking, good, returns = false }: { title: string; ranking: Ranking; good: string; returns?: boolean }) {
+  const { learned, control } = ranking;
+  const subtitle = {
+    learned: "Uses what it learned from members",
+    standard: "Standard, until the learned one predicts better",
+    stopped: "Back to standard: members did worse with the learned one",
+  }[ranking.status];
+  const versus = (a: number | null, b: number | null) => `${percent(a)} / ${percent(b)}`;
+  return (
+    <div className="panel">
+      <PanelHeader title={title} subtitle={subtitle} icon={Heart} />
+      <InfoList rows={[
+        ["Learned from", formatNumber(ranking.examples)],
+        ["Predicts right: learned / standard", versus(ranking.learnedAccuracy, ranking.standardAccuracy)],
+        [`${good}: learned / control`, versus(learned.goodRate, control.goodRate)],
+        ["Blocked or reported: learned / control", versus(learned.badRate, control.badRate)],
+        ...(returns ? [["Back within a week: learned / control", versus(learned.returnRate, control.returnRate)] as [string, string]] : []),
+        ["Last trained", ranking.trainedAt ? formatDate(ranking.trainedAt) : "–"],
+      ]} />
+    </div>
+  );
 }
 
 function InfoList({ rows }: { rows: Array<[string, string]> }) {

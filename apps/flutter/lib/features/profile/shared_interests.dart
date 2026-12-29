@@ -10,6 +10,13 @@ List<String> sharedInterests(WidgetRef ref, List<String> theirs) {
   return theirs.where((topic) => keys.contains(interestKey(topic))).toList();
 }
 
+/// Whether the signed-in member can talk with someone. Null if either has not said what they speak.
+bool? canTalk(WidgetRef ref, List<String> theirs) {
+  final mine = ref.watch(profileProvider.select((s) => s.profile?.languages)) ?? const [];
+  if (mine.isEmpty || theirs.isEmpty) return null;
+  return theirs.any(mine.contains);
+}
+
 /// "Coffee", "Coffee and Books" or "Coffee, Books and Hiking".
 String joinNaturally(List<String> words) {
   if (words.length < 2) return words.join();

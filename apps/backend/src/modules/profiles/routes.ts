@@ -169,6 +169,7 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
           ageRange: profile.ageRange,
           maxDistance: profile.maxDistance,
           interests: profile.interests,
+          languages: profile.languages ?? [],
           prompts: profile.prompts,
           photos: profile.photos.map((id) => id.toString()),
           videos: profile.videos.map((id) => id.toString()),
@@ -265,6 +266,9 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
         if (validatedData.interests) {
           updateData.interests = validatedData.interests;
         }
+        if (validatedData.languages) {
+          updateData.languages = validatedData.languages;
+        }
         if (validatedData.prompts) {
           updateData.prompts = validatedData.prompts;
         }
@@ -347,6 +351,7 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
           ageRange: validatedData.ageRange || { min: 18, max: 100 },
           maxDistance: validatedData.maxDistance || 50,
           interests: validatedData.interests || [],
+          languages: validatedData.languages ?? [],
           prompts: validatedData.prompts || [],
           photos: [],
           videos: [],
@@ -418,6 +423,7 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
         ),
         maxDistance: t.Optional(t.Number({ minimum: 1, maximum: 500 })),
         interests: t.Optional(t.Array(t.String())),
+        languages: t.Optional(t.Array(t.String())),
         prompts: t.Optional(
           t.Array(
             t.Object({

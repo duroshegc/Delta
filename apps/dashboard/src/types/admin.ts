@@ -26,6 +26,23 @@ export type TrendPoint = {
 /** Null where there is not enough to go by yet. Rates are between 0 and 1. */
 type Known = number | null;
 
+type RankingResult = {
+  goodRate: Known;
+  badRate: Known;
+  returnRate: Known;
+};
+
+export type Ranking = {
+  /** "stopped": the learned one did worse for members, so it is held back */
+  status: "standard" | "learned" | "stopped";
+  trainedAt: string | null;
+  examples: number;
+  standardAccuracy: Known;
+  learnedAccuracy: Known;
+  learned: RankingResult;
+  control: RankingResult;
+};
+
 export type Analytics = {
   growth: {
     users: number;
@@ -50,16 +67,7 @@ export type Analytics = {
     replyRate: Known;
     steps: MetricBreakdown[];
   };
-  ranking: {
-    learned: boolean;
-    trainedAt: string | null;
-    decisions: number;
-    standardAccuracy: Known;
-    learnedAccuracy: Known;
-    learnedMatchRate: Known;
-    holdoutMatchRate: Known;
-    weights: MetricBreakdown[];
-  };
+  ranking: { discovery: Ranking; calls: Ranking };
   liveMatchFunnel: {
     sessions: number;
     searches: number;

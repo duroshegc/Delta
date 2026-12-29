@@ -330,6 +330,7 @@ async function addMember(
     ageRange: { min: 18, max: 100 },
     maxDistance: 100,
     interests: member.interests,
+    languages: ["en"],
     prompts: member.prompts.map(([question, answer]) => ({ question, answer })),
     photos: media.map((m) => m._id),
     videos: [],

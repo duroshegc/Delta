@@ -91,6 +91,7 @@ class _MemberProfile extends ConsumerWidget {
                     prompts: card.prompts,
                     photoUrls: [for (final photo in photos.skip(1)) photo.url],
                     interests: card.interests,
+                    languages: card.languages,
                     sharedInterests: shared,
                   ),
                 ],

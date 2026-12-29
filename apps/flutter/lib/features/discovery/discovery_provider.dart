@@ -54,6 +54,7 @@ class DiscoveryCard {
     this.city,
     this.intent,
     this.interests = const [],
+    this.languages = const [],
     this.prompts = const [],
     this.photos = const [],
     this.verified = false,
@@ -67,6 +68,7 @@ class DiscoveryCard {
   final String? city;
   final String? intent;
   final List<String> interests;
+  final List<String> languages;
   final List<ProfilePrompt> prompts;
   final List<DiscoveryPhoto> photos;
   final bool verified;
@@ -143,6 +145,7 @@ class DiscoveryApi {
           ),
       ],
       interests: ((c['interests'] as List?) ?? const []).map((e) => e.toString()).toList(),
+      languages: ((c['languages'] as List?) ?? const []).map((e) => e.toString()).toList(),
       photos: media
           .map((m) => DiscoveryPhoto(id: (m['id'] ?? '').toString(), url: (m['url'] ?? '').toString()))
           .toList(),

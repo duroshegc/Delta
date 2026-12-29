@@ -86,9 +86,9 @@ take precedence. The final selection penalizes repeated combinations of topics.
 
 Collaborative ranking samples up to 600 recent likes on known profiles, then checks
 up to 32 active neighbors with at least two overlapping choices. Three distinct
-neighbors must support a suggestion. Shared-interest calls use this model only
+neighbors must support a suggestion. Live calls use this model only
 within the oldest four-second group. New matches can change order before the first
-message. Random calls and existing conversation order stay independent of ranking.
+message. Existing conversation order stays independent of ranking.
 
 The first ranking request in each five-minute window rebuilds a shared topic
 model per database process. It considers up to 1,500 active matches with conversation
@@ -105,18 +105,41 @@ Run `bun run db:init` to install the likes, passes and match indexes before roll
 
 `lib/ranking-model.ts` learns how much each signal counts. Cards served to the mobile deck are kept in
 `shown_cards` for 60 days with their signals and the decision. Every six hours one server fits the
-weights to pairs of a liked and a passed card of the same member. A match counts double and a chat
-three times. A signal moves to between a quarter and three times its standard weight.
+weights to pairs of a liked and a passed card of the same member. A match counts double, a chat where
+both wrote four times, and a call of three minutes or more between them five times. A like that ended in
+a block or a report counts as a pass. A signal moves to between a quarter and three times its standard
+weight.
 
 - **Gate.** It trains on the older 80% of decisions. The result is used only if it predicts the newest
   20% better than the standard weights by more than chance, over at least 30 members. Otherwise the
   standard weights apply, also when earlier learned ones were in use.
 - **Control group.** One member in ten keeps the standard weights. Analytics in the dashboard compares
-  matches per swipe. Also watch retention, revenue and reports, which the model does not optimize.
+  the two.
+- **Brake.** Learned weights are dropped when members who had them come back within a week less often
+  than the control group, or block and report more, by far more than chance. It may try again once those
+  results are over 30 to 60 days old. Revenue is not looked at.
 - **Not learned:** people whose usual likes resemble the viewer rank higher, people whose age range
   leaves the viewer out rank lower, and profiles few have seen get up to 6 points.
 - Age, gender, country and spending are not signals. The compatibility score members see does not
   change with what is learned.
+
+### Live calls
+
+Calls learn the same way, from sessions stored with their `signals`. A good call lasts three minutes
+without a skip, or both add each other. A bad one ends within a minute, or in a skip, block or report.
+Calls are compared with others of the same member and kind. One search in ten is the control group.
+
+- The signals are a common language, shared topics, earlier matches, similar members and topics that go together. Age,
+  gender, distance, country and intent stay paid filters and are not used in free calls.
+- Someone arriving is normally paired at once, which leaves nothing to choose. With learned weights and
+  at least 20 surprise searches in the last minute, a pair below the usual score waits for one more
+  check of the app, about four seconds. After that anyone will do. In a simulation with 60 searches a
+  minute, pairs without a shared topic went from 37% to 8% for 0.4 seconds more waiting on average.
+  The control group picks from the same people, so the dashboard shows less than the full effect.
+- People who both said what they speak and have no language in common come last. Surprise calls look up to
+  eight seconds for someone else; paid calls never pair them. Not having said counts as neutral.
+- Someone skipped in the last seven days comes up in a surprise call only if nobody else is there, and
+  never in a paid one. People who reported one another are never paired.
 
 ## Travel Mode
 

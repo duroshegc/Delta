@@ -19,6 +19,7 @@ import { collaborativeScores, diverseTop, reciprocalScores } from "./recommendat
 import { STANDARD_WEIGHTS, recordDecision, recordShown, scoreOf, weightsFor, type Signals } from "./ranking-model";
 import { topicAffinity } from "./topic-affinity";
 import { interestKey, interestSimilarities } from "./interest-model";
+import { languageSignal } from "./languages";
 import { trip } from "./travel";
 import { SafetyService } from "./safety-service";
 
@@ -110,7 +111,7 @@ export class DiscoveryService {
         this.getUsersHidingDistance(userIds),
         this.rankInterests(currentUserId, profiles, history, passes, blockedUserIds),
         this.db ? topicAffinity(this.db) : undefined,
-        weightsFor(this.db, currentUserId),
+        weightsFor(this.db, "discovery", currentUserId),
         this.likesCollection
           .find({
             fromUserId: { $in: userIds },
@@ -130,11 +131,12 @@ export class DiscoveryService {
           affinity: affinity?.(signals.own, profile.interests) ?? 0,
           collaborative: signals.collaborative.get(id) ?? 0,
           avoid: signals.avoid?.[index] ?? 0,
+          language: languageSignal(signals.languages, profile.languages),
         };
         // Everyone sees the same compatibility score. What is learned, and
         // private feedback, affect the order only.
         const matchScore = Math.round(
-          scoreOf({ ...values, affinity: 0, collaborative: 0, avoid: 0 }, STANDARD_WEIGHTS),
+          scoreOf({ ...values, affinity: 0, collaborative: 0, avoid: 0, language: 0 }, STANDARD_WEIGHTS),
         );
         const { min, max } = profile.ageRange ?? {};
         const outsideTheirRange = filters.viewerAge !== undefined &&
@@ -314,7 +316,7 @@ export class DiscoveryService {
         userId: { $in: [viewer, ...history.map((item) => item.id), ...passes].filter((id) => !omit.has(String(id))) },
         visibility: "active",
       })
-      .project<Pick<Profile, "userId" | "interests">>({ userId: 1, interests: 1 })
+      .project<Pick<Profile, "userId" | "interests" | "languages">>({ userId: 1, interests: 1, languages: 1 })
       .toArray();
     const active = new Map(profiles.map((p) => [String(p.userId), p]));
     const resolve = (ids: ObjectId[]) => ids.flatMap((id) => {
@@ -351,6 +353,7 @@ export class DiscoveryService {
     ]);
     return {
       own,
+      languages: active.get(String(viewer))?.languages,
       similarity: interestSimilarities(own, topics, liked),
       avoid: negatives.length >= 3 ? interestSimilarities([], topics, negatives) : undefined,
       collaborative,
@@ -481,6 +484,7 @@ export class DiscoveryService {
         order: index,
       })),
       interests: profile.interests,
+      languages: profile.languages ?? [],
       prompts,
       distance,
       completionScore: profile.completionScore,

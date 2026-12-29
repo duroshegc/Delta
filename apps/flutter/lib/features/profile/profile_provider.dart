@@ -61,6 +61,7 @@ class ProfileNotifier extends Notifier<ProfileState> {
         intent: patch.intent,
         bio: patch.bio,
         interests: patch.interests,
+        languages: patch.languages,
         prompts: patch.prompts,
         ageRange: patch.ageRange,
         distanceKm: patch.distanceKm,
@@ -123,14 +124,18 @@ class ProfileNotifier extends Notifier<ProfileState> {
     state = state.copyWith(profile: updated);
   }
 
-  Future<void> saveInterests(List<String> topics) async {
+  Future<void> saveInterests(List<String> topics) => _saveList(ProfileDraft(interests: topics));
+
+  Future<void> saveLanguages(List<String> codes) => _saveList(ProfileDraft(languages: codes));
+
+  Future<void> _saveList(ProfileDraft patch) async {
     final userId = state.profile?.userId;
     state = state.copyWith(saving: true);
     try {
-      final updated = await ref.read(profileApiProvider).update(ProfileDraft(interests: topics));
+      final updated = await ref.read(profileApiProvider).update(patch);
       if (!ref.mounted || state.profile?.userId != userId) return;
       if (updated == null) throw Exception('Could not refresh your profile');
-      state = state.copyWith(profile: updated, draft: state.draft.copyWith(interests: updated.interests));
+      state = state.copyWith(profile: updated, draft: state.draft.copyWith(interests: updated.interests, languages: updated.languages));
     } finally {
       if (ref.mounted && state.profile?.userId == userId) state = state.copyWith(saving: false);
     }
@@ -147,6 +152,7 @@ class ProfileNotifier extends Notifier<ProfileState> {
         intent: state.draft.intent ?? state.profile?.intent,
         bio: state.draft.bio ?? state.profile?.bio,
         interests: state.draft.interests ?? state.profile?.interests,
+        languages: state.draft.languages ?? state.profile?.languages,
         prompts: state.draft.prompts ?? state.profile?.prompts,
         ageRange: state.draft.ageRange,
         distanceKm: state.draft.distanceKm,

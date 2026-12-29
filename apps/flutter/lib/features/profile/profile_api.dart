@@ -72,6 +72,7 @@ class ProfileApi {
       intent: p['intent'] as String?,
       bio: (p['bio'] ?? '').toString(),
       interests: ((p['interests'] as List?) ?? const []).map((e) => e.toString()).toList(),
+      languages: ((p['languages'] as List?) ?? const []).map((e) => e.toString()).toList(),
       photos: mediaPhotos,
       prompts: ((p['prompts'] as List?) ?? const [])
           .whereType<Map<String, dynamic>>()
@@ -121,6 +122,7 @@ class ProfileApi {
       if (draft.interestedIn != null)
         'lookingFor': draft.interestedIn!.map(_toBackendGender).whereType<String>().toList(),
       if (draft.interests?.isNotEmpty ?? false) 'interests': draft.interests,
+      if (draft.languages != null) 'languages': draft.languages,
       if (draft.prompts?.isNotEmpty ?? false)
         'prompts': [
           for (final prompt in draft.prompts!)

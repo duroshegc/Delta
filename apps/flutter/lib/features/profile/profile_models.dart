@@ -100,6 +100,7 @@ class Profile {
     this.intent,
     this.bio = '',
     this.interests = const [],
+    this.languages = const [],
     this.photos = const [],
     this.prompts = const [],
     this.visible = false,
@@ -126,6 +127,9 @@ class Profile {
   final String? intent;
   final String bio;
   final List<String> interests;
+
+  /// Codes, see shared/languages.dart. Empty until the member says.
+  final List<String> languages;
   final List<ProfilePhoto> photos;
   final List<ProfilePrompt> prompts;
   final bool visible;
@@ -179,6 +183,7 @@ class ProfileDraft {
     this.intent,
     this.bio,
     this.interests,
+    this.languages,
     this.prompts,
     this.ageRange,
     this.distanceKm,
@@ -191,6 +196,7 @@ class ProfileDraft {
   final String? intent;
   final String? bio;
   final List<String>? interests;
+  final List<String>? languages;
   final List<ProfilePrompt>? prompts;
   final ({int min, int max})? ageRange;
   final int? distanceKm;
@@ -203,6 +209,7 @@ class ProfileDraft {
     String? intent,
     String? bio,
     List<String>? interests,
+    List<String>? languages,
     List<ProfilePrompt>? prompts,
     ({int min, int max})? ageRange,
     int? distanceKm,
@@ -215,6 +222,7 @@ class ProfileDraft {
       intent: intent ?? this.intent,
       bio: bio ?? this.bio,
       interests: interests ?? this.interests,
+      languages: languages ?? this.languages,
       prompts: prompts ?? this.prompts,
       ageRange: ageRange ?? this.ageRange,
       distanceKm: distanceKm ?? this.distanceKm,

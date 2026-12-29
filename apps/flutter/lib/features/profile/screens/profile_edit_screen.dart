@@ -8,6 +8,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/delta_text_field.dart';
 import '../../../shared/widgets/interest_picker.dart';
+import '../../../shared/widgets/language_picker.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/select_chip.dart';
 import '../profile_models.dart';
@@ -25,6 +26,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _bioCtrl;
   late List<String> _interests;
+  late List<String> _languages;
   late final List<String> _promptQuestions;
   late final List<TextEditingController> _promptCtrls;
   String? _gender;
@@ -43,6 +45,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     _nameCtrl = TextEditingController(text: p?.displayName ?? '');
     _bioCtrl = TextEditingController(text: p?.bio ?? '');
     _interests = List<String>.from(p?.interests ?? const []);
+    _languages = p?.languages ?? const [];
     final prompts = p?.prompts ?? const <ProfilePrompt>[];
     final unused = promptQuestions.where((q) => !prompts.any((x) => x.question == q)).iterator;
     _promptQuestions = List.generate(promptCount, (i) {
@@ -106,6 +109,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
             displayName: _nameCtrl.text.trim(),
             bio: _bioCtrl.text.trim(),
             interests: _interests,
+            languages: _languages,
             prompts: prompts,
             gender: _gender,
             interestedIn: _interestedIn,
@@ -170,6 +174,14 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                     max: maxInterests,
                     onChanged: (interests) => setState(() => _interests = interests),
                   ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Text('Languages', style: AppTypography.h3),
+                  const SizedBox(height: AppSpacing.md),
+                  LanguagePicker(
+                    selected: _languages,
+                    onChanged: (languages) => setState(() => _languages = languages),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
                   Text('In your own words', style: AppTypography.h3),
                   const SizedBox(height: AppSpacing.xs),
                   Text(

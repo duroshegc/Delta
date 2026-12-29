@@ -230,6 +230,8 @@ class _ProfileViewScreenState extends ConsumerState<ProfileViewScreen> {
                       photoUrls: [for (final photo in profile.photos.skip(1)) photo.url],
                       interests: profile.interests,
                       onEditInterests: () => editProfileInterests(context, profile.interests),
+                      languages: profile.languages,
+                      onEditLanguages: () => editProfileLanguages(context, profile.languages),
                     ),
                   ],
                 ),

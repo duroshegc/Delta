@@ -12,7 +12,7 @@ import { WEEKDAY_LIKES, WEEKEND_LIKES } from "./like-allowance";
 import { RATE_LIMITS } from "../config/rate-limits";
 import { WELCOME_DELTS } from "../types/wallet";
 import { env } from "../config/env";
-import { STANDARD_WEIGHTS, currentModel } from "./ranking-model";
+import { currentModel } from "./ranking-model";
 import { TRAVEL_COST } from "./travel";
 import { PERK_PRICES } from "./discovery-perks";
 import {
@@ -81,21 +81,31 @@ export class InsightsService {
     };
   }
 
-  /** What discovery learned, and whether it helps the members who get it. */
+  /** What discovery and live calls learned, and whether it helps those who get it. */
   private async ranking() {
-    const model = await currentModel(this.db);
-    const { learned, holdout } = model?.arms ?? {};
-    return {
-      learned: Boolean(model?.weights),
-      trainedAt: model?.trainedAt ?? null,
-      decisions: model?.decisions ?? 0,
-      standardAccuracy: model?.standardAccuracy ?? null,
-      learnedAccuracy: model?.learnedAccuracy ?? null,
-      learnedMatchRate: share(learned?.matches ?? 0, learned?.decisions ?? 0),
-      holdoutMatchRate: share(holdout?.matches ?? 0, holdout?.decisions ?? 0),
-      weights: Object.entries(model?.weights ?? STANDARD_WEIGHTS)
-        .map(([label, value]) => ({ label, value })),
-    };
+    const [discovery, calls] = await Promise.all(
+      (["discovery", "calls"] as const).map(async (id) => {
+        const model = await currentModel(this.db, id);
+        const arm = (name: "learned" | "holdout") => {
+          const result = model?.arms?.[name];
+          return {
+            goodRate: share(result?.good ?? 0, result?.total ?? 0),
+            badRate: share(result?.bad ?? 0, result?.total ?? 0),
+            returnRate: share(result?.returned ?? 0, result?.members ?? 0),
+          };
+        };
+        return {
+          status: model?.weights ? "learned" : model?.stopped ? "stopped" : "standard",
+          trainedAt: model?.trainedAt ?? null,
+          examples: model?.examples ?? 0,
+          standardAccuracy: model?.standardAccuracy ?? null,
+          learnedAccuracy: model?.learnedAccuracy ?? null,
+          learned: arm("learned"),
+          control: arm("holdout"),
+        };
+      }),
+    );
+    return { discovery: discovery!, calls: calls! };
   }
 
   private async activeSince(days: number): Promise<number> {

@@ -410,7 +410,7 @@ export class ChatService {
 
     await this.matchesCollection.updateOne(
       { _id: conversation.matchId },
-      { $set: { lastMessageAt: now, updatedAt: now } },
+      { $set: { lastMessageAt: now, updatedAt: now }, $addToSet: { writers: senderId } },
     );
   }
 

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../shared/languages.dart';
 import '../../../shared/widgets/info_chip.dart';
 import '../../../shared/widgets/network_photo.dart';
 import '../../../shared/widgets/interest_picker.dart';
@@ -18,9 +19,13 @@ class ProfileStory extends StatelessWidget {
     required this.interests,
     this.sharedInterests = const [],
     this.onEditInterests,
+    this.languages = const [],
+    this.onEditLanguages,
   });
 
   final VoidCallback? onEditInterests;
+  final List<String> languages;
+  final VoidCallback? onEditLanguages;
   final String bio;
   final List<ProfilePrompt> prompts;
 
@@ -61,6 +66,27 @@ class ProfileStory extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        if (languages.isNotEmpty || onEditLanguages != null)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AppSpacing.md,
+            children: [
+              Row(children: [
+                Expanded(child: Text('Languages', style: AppTypography.h2)),
+                if (onEditLanguages != null)
+                  TextButton.icon(onPressed: onEditLanguages, icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: Text(languages.isEmpty ? 'Add languages' : 'Edit languages')),
+              ]),
+              if (languages.isEmpty) const Text('Say what you speak to meet people you can talk to.'),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  for (final code in languages) InfoChip(languageName(code), icon: Icons.translate_rounded),
+                ],
+              ),
+            ],
           ),
         for (var i = 0; i < rows; i++) ...[
           if (i < prompts.length) _PromptCard(prompts[i]),

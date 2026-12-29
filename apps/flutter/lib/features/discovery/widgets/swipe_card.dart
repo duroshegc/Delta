@@ -11,6 +11,7 @@ import '../../../shared/widgets/info_chip.dart';
 import '../../../shared/widgets/network_photo.dart';
 import '../../profile/profile_models.dart';
 import '../../profile/shared_interests.dart';
+import '../../../shared/languages.dart';
 import '../discovery_provider.dart';
 import 'member_profile_sheet.dart';
 
@@ -349,6 +350,13 @@ class _SwipeCardState extends ConsumerState<SwipeCard> with SingleTickerProvider
                 'You both like ${joinNaturally(shared)}',
                 icon: Icons.favorite_rounded,
                 highlight: true,
+                onPhoto: true,
+              ),
+            // Only worth a mention here if it may get in the way.
+            if (canTalk(ref, card.languages) == false)
+              InfoChip(
+                'Speaks ${joinNaturally([for (final code in card.languages.take(2)) languageName(code)])}',
+                icon: Icons.translate_rounded,
                 onPhoto: true,
               ),
             if (card.intent != null)

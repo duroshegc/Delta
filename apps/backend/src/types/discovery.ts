@@ -68,6 +68,7 @@ export interface DiscoveryCandidate {
   }[];
   /** Interests */
   interests: string[];
+  languages: string[];
   /** Prompts with answers */
   prompts: {
     question: string;

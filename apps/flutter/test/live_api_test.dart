@@ -47,6 +47,7 @@ class _Member {
         intent: 'serious',
         bio: 'A real bio for the test',
         interests: const ['Music', 'Food', 'Art'],
+        languages: const ['en', 'yo'],
         prompts: [
           for (final question in promptQuestions.take(promptCount))
             ProfilePrompt(question: question, answer: 'A long enough answer'),
@@ -75,6 +76,7 @@ class _Member {
     // Saving again is what makes the backend publish the finished profile.
     final saved = await ProfileApi(client).update(const ProfileDraft());
     expect(saved!.visible, isTrue);
+    expect(saved.languages, ['en', 'yo']);
   }
 }
 
@@ -95,7 +97,7 @@ void main() {
   test('mutual likes create a match and a chat', () async {
     final feed = await DiscoveryApi(ada.client).fetchFeed(limit: 50);
     expect(feed.likes!.left, anyOf(20, 30));
-    expect(feed.cards.map((c) => c.userId), contains(ben.id));
+    expect(feed.cards.singleWhere((c) => c.userId == ben.id).languages, ['en', 'yo']);
     final liked = await DiscoveryApi(ada.client).swipe(ben.id, SwipeDirection.like);
     expect(liked.matched, isFalse);
     expect(liked.likes!.left, feed.likes!.left - 1);

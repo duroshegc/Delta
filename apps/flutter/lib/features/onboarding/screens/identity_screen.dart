@@ -6,7 +6,9 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/onboarding_shell.dart';
 import '../../../shared/widgets/select_chip.dart';
+import '../../../shared/languages.dart';
 import '../../../shared/widgets/interest_picker.dart';
+import '../../../shared/widgets/language_picker.dart';
 import '../../profile/profile_models.dart';
 import '../../profile/profile_provider.dart';
 
@@ -22,6 +24,7 @@ class _OnboardingIdentityScreenState extends ConsumerState<OnboardingIdentityScr
   late List<String> _interestedIn;
   String? _intent;
   late List<String> _interests;
+  late List<String> _languages;
 
   static const _genders = [
     ('female', 'Woman', Icons.female),
@@ -46,6 +49,8 @@ class _OnboardingIdentityScreenState extends ConsumerState<OnboardingIdentityScr
       state.draft.interestedIn ?? state.profile?.interestedIn ?? const [],
     );
     _interests = state.draft.interests ?? state.profile?.interests ?? const [];
+    final saved = state.draft.languages ?? state.profile?.languages ?? const [];
+    _languages = saved.isEmpty ? deviceLanguages() : saved;
     _intent = state.draft.intent ?? state.profile?.intent;
   }
 
@@ -67,6 +72,7 @@ class _OnboardingIdentityScreenState extends ConsumerState<OnboardingIdentityScr
             interestedIn: _interestedIn,
             intent: _intent,
             interests: _interests,
+            languages: _languages,
           ),
         );
     try {
@@ -149,6 +155,12 @@ class _OnboardingIdentityScreenState extends ConsumerState<OnboardingIdentityScr
                       ),
                     )
                     .toList(),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              _sectionTitle('I speak'),
+              LanguagePicker(
+                selected: _languages,
+                onChanged: (values) => setState(() => _languages = values),
               ),
               const SizedBox(height: AppSpacing.lg),
               _sectionTitle('My interests'),

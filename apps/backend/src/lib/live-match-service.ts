@@ -24,7 +24,9 @@ import { SafetyService } from "./safety-service";
 import { ChatService, RING_MS } from "./chat-service";
 import { calculateAge, calculateDistance, hasKnownLocation, profileCountry } from "./profile-service";
 import { datingIntentSchema } from "../schemas/common";
-import { connectionScores } from "./recommendations";
+import { languageSignal, shareLanguage } from "./languages";
+import { connectionSignals } from "./recommendations";
+import { scoreOf, weightsFor, type Arm, type CallSignals } from "./ranking-model";
 import { interestKey, interestSimilarities } from "./interest-model";
 import { buildParticipantKey, MatchingService } from "./matching-service";
 import {
@@ -48,6 +50,14 @@ const TICKET_TTL_SECONDS = 120;
 const SEARCH_SILENCE_MS = 12 * 1000;
 /** Don't put the same two people together again straight away. */
 const REMATCH_COOLDOWN_MS = 5 * 60 * 1000;
+/** Someone who was skipped comes up again only if nobody else is there. */
+const SKIPPED_MS = 7 * 24 * 60 * 60 * 1000;
+/** At busy times a surprise call may wait this long for a better match, one check of the app. */
+const HOLD_MS = 4_000;
+/** How long a surprise call looks for someone who speaks a common language. */
+const LANGUAGE_HOLD_MS = 8_000;
+/** Busy: this many searches a minute, so that someone else is likely to turn up. */
+const BUSY_SEARCHES = 20;
 /** How long after a call someone can still add the other person. */
 const DECISION_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** An open call older than this lost its ending somewhere; ignore it. */
@@ -60,7 +70,7 @@ const OPEN_SESSION_STATUSES: LiveSession["status"][] = ["created", "waiting", "a
 const MAX_LOCATION_AGE_MS = 5 * 60_000;
 type LiveProfile = Pick<Profile, "userId" | "gender" | "lookingFor" | "ageRange" |
   "dateOfBirth" | "location" | "locationUpdatedAt" | "maxDistance" | "country" |
-  "countryProvided" | "city" | "intent">;
+  "countryProvided" | "city" | "intent" | "interests" | "languages">;
 
 function freshLocation(profile: LiveProfile, now: Date): boolean {
   const age = now.getTime() - (profile.locationUpdatedAt?.getTime() ?? 0);
@@ -661,10 +671,13 @@ export class LiveMatchService {
     return updated;
   }
 
-  /** Favor the longest wait, breaking close ties by selected topics. */
+  /**
+   * Favors the longest wait, and among people who came at about the same time
+   * those likely to have a good call. See ranking-model.ts.
+   */
   private async tryToPair(ticket: LiveMatchTicket): Promise<LiveSession | null> {
     const now = new Date();
-    const [candidates, blocked, recent] = await Promise.all([
+    const [candidates, blocked, recent, reports] = await Promise.all([
       this.ticketsCollection
         .find({
           status: "searching",
@@ -678,14 +691,37 @@ export class LiveMatchService {
       this.sessionsCollection
         .find({
           participants: ticket.userId,
-          createdAt: { $gte: new Date(now.getTime() - REMATCH_COOLDOWN_MS) },
+          createdAt: { $gte: new Date(now.getTime() - SKIPPED_MS) },
         })
+        .sort({ createdAt: -1 })
+        .limit(500)
+        .project<Pick<LiveSession, "participants" | "createdAt" | "decisions">>({
+          participants: 1, createdAt: 1, decisions: 1,
+        })
+        .toArray(),
+      this.db.collection(COLLECTIONS.REPORTS)
+        .find({ $or: [{ reporterUserId: ticket.userId }, { reportedUserId: ticket.userId }] })
+        .project<{ reporterUserId: ObjectId; reportedUserId: ObjectId }>({ reporterUserId: 1, reportedUserId: 1 })
         .toArray(),
     ]);
     // Includes the searcher, who takes part in all of their own calls.
     const avoid = new Set(
-      [ticket.userId, ...blocked, ...recent.flatMap((s) => s.participants)].map(String),
+      [
+        ticket.userId,
+        ...blocked,
+        ...reports.flatMap((report) => [report.reporterUserId, report.reportedUserId]),
+        ...recent
+          .filter((s) => now.getTime() - s.createdAt.getTime() <= REMATCH_COOLDOWN_MS)
+          .flatMap((s) => s.participants),
+      ].map(String),
     );
+    const skipped = new Set(
+      recent
+        .filter((s) => Object.values(s.decisions ?? {}).includes("skip"))
+        .flatMap((s) => s.participants.map(String)),
+    );
+    // Nobody pays to meet someone they skipped.
+    if (ticket.mode !== "random") for (const id of skipped) avoid.add(id);
 
     const available = candidates.filter((c) => !avoid.has(String(c.userId)));
     if (!available.length) return null;
@@ -699,7 +735,7 @@ export class LiveMatchService {
     }).project<LiveProfile>({
       userId: 1, gender: 1, lookingFor: 1, dateOfBirth: 1, ageRange: 1,
       maxDistance: 1, location: 1, locationUpdatedAt: 1, country: 1,
-      countryProvided: 1, city: 1, intent: 1,
+      countryProvided: 1, city: 1, intent: 1, interests: 1, languages: 1,
     }).toArray();
     const current = new Map(profiles
       .filter((p) => calculateAge(p.dateOfBirth) >= 18 && (ticket.mode === "random" ||
@@ -707,37 +743,79 @@ export class LiveMatchService {
       .map((p) => [String(p.userId), p]));
     const viewer = current.get(String(ticket.userId));
     if (!viewer) return null;
+    const canTalk = (c: LiveMatchTicket) =>
+      shareLanguage(viewer.languages, current.get(String(c.userId))?.languages) !== false;
     const eligible = available.filter((c) => {
       const other = current.get(String(c.userId));
-      return other && (ticket.mode === "random" || compatible(viewer, other));
+      // Nobody pays for a call in which they cannot talk.
+      return other && (ticket.mode === "random" || (compatible(viewer, other) && canTalk(c)));
     });
-    if (ticket.mode === "interests" && eligible.length > 1) {
-      // Only reorder arrivals within one polling interval of the oldest.
-      const cutoff = eligible[0]!.createdAt.getTime() + 4_000;
-      const cohort = eligible.slice(0, 32).filter((c) => c.createdAt.getTime() <= cutoff);
-      if (cohort.length > 1) {
-        const scores = interestSimilarities(ticket.interests, cohort.map((c) => c.interests));
-        const affinity = await connectionScores(
-          this.db, ticket.userId, cohort.map((c) => c.userId), blocked, ticket.interests,
-        );
-        const ranked = cohort.map((candidate, i) => ({
-          candidate,
-          score: 0.8 * (scores?.[i] ?? 0) + 0.2 * (affinity.get(String(candidate.userId)) ?? 0),
-        }));
-        ranked.sort((a, b) => b.score - a.score);
-        ranked.forEach(({ candidate }, i) => { eligible[i] = candidate; });
-      }
+    if (!eligible.length) return null;
+
+    const fresh = eligible.filter((c) => !skipped.has(String(c.userId)));
+    const talkable = fresh.filter(canTalk);
+    const group = talkable.length ? talkable : fresh;
+    // Only reorder arrivals within one polling interval of the oldest.
+    const cutoff = (group[0]?.createdAt.getTime() ?? 0) + 4_000;
+    const cohort = group.slice(0, 32).filter((c) => c.createdAt.getTime() <= cutoff);
+    const { weights, arm, typical = 0 } = await weightsFor(this.db, "calls", ticket._id);
+    const signals = await this.callSignals(ticket, viewer, cohort, current, blocked);
+    const score = (c: LiveMatchTicket) => scoreOf(signals.get(String(c.userId)) ?? {}, weights);
+    cohort.sort((a, b) => score(b) - score(a));
+
+    const waited = (t: LiveMatchTicket) => now.getTime() - t.createdAt.getTime();
+    if (fresh.length && !talkable.length && [ticket, ...fresh].every((t) => waited(t) < LANGUAGE_HOLD_MS)) {
+      return null;
+    }
+    if (
+      ticket.mode === "random" && arm === "learned" && cohort[0] && score(cohort[0]) < typical &&
+      [ticket, ...cohort].every((t) => waited(t) < HOLD_MS) && (await this.isBusy(now))
+    ) {
+      return null;
     }
 
-    for (const candidate of eligible) {
+    const order = [...cohort, ...group.filter((c) => !cohort.includes(c)),
+      ...fresh.filter((c) => !group.includes(c)),
+      ...eligible.filter((c) => skipped.has(String(c.userId)))];
+    for (const candidate of order) {
       const sessionId = new ObjectId().toString();
       const claimed = await this.claimPair(ticket, candidate, sessionId);
       if (claimed === "self-taken") {
         return null;
       }
-      if (claimed) return this.createSession(ticket, candidate, sessionId);
+      if (claimed) {
+        return this.createSession(ticket, candidate, sessionId, arm, signals.get(String(candidate.userId)));
+      }
     }
     return null;
+  }
+
+  private async callSignals(
+    ticket: LiveMatchTicket,
+    viewer: LiveProfile,
+    others: LiveMatchTicket[],
+    profiles: Map<string, LiveProfile>,
+    blocked: ObjectId[],
+  ): Promise<Map<string, CallSignals>> {
+    // Surprise calls go by the interests on both profiles.
+    const surprise = ticket.mode === "random";
+    const own = surprise ? viewer.interests ?? [] : ticket.interests;
+    const topics = interestSimilarities(own, others.map((c) =>
+      surprise ? profiles.get(String(c.userId))?.interests ?? [] : c.interests));
+    const connections = await connectionSignals(this.db, ticket.userId, others.map((c) => c.userId), blocked, own);
+    return new Map(others.map((c, i) => [String(c.userId), {
+      topics: topics?.[i] ?? 0,
+      language: languageSignal(viewer.languages, profiles.get(String(c.userId))?.languages),
+      ...(connections.get(String(c.userId)) ?? { history: 0, collaborative: 0, affinity: 0 }),
+    }]));
+  }
+
+  private async isBusy(now: Date): Promise<boolean> {
+    const searches = await this.ticketsCollection.countDocuments(
+      { mode: "random", createdAt: { $gte: new Date(now.getTime() - 60_000) } },
+      { limit: BUSY_SEARCHES },
+    );
+    return searches >= BUSY_SEARCHES;
   }
 
   /**
@@ -787,6 +865,8 @@ export class LiveMatchService {
     ticketA: LiveMatchTicket,
     ticketB: LiveMatchTicket,
     sessionId: string,
+    arm: Arm,
+    signals?: CallSignals,
   ): Promise<LiveSession> {
     const now = new Date();
     const mode = ticketA.mode ?? "interests";
@@ -817,6 +897,7 @@ export class LiveMatchService {
       region: ticketA.region,
       intent: ticketA.intent,
       interest: commonInterest,
+      ...(signals ? { signals, arm } : {}),
       joinedParticipants: [],
       createdAt: now,
       updatedAt: now,

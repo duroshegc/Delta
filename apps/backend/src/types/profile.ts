@@ -52,6 +52,8 @@ export interface Profile {
 
   // Interests & Prompts
   interests: string[]; // 3-10 tags
+  /** ISO 639 codes, missing until they say */
+  languages?: string[];
   prompts: ProfilePrompt[]; // Exactly 3 prompts
 
   // Media

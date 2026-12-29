@@ -98,6 +98,11 @@ export const profileUpdateSchema = z.object({
     ))
     .refine((tags) => tags.length >= 3, "Choose at least 3 different interests")
     .optional(),
+  languages: z
+    .array(z.string().trim().toLowerCase().regex(/^[a-z]{2,3}$/, "Use ISO 639 language codes"))
+    .max(5, "Cannot have more than 5 languages")
+    .transform((codes) => [...new Set(codes)])
+    .optional(),
   prompts: z
     .array(profilePromptSchema)
     .length(3, "Must have exactly 3 prompts")

@@ -3,6 +3,7 @@ import 'package:delta_flutter/features/profile/profile_models.dart';
 import 'package:delta_flutter/features/profile/profile_provider.dart';
 import 'package:delta_flutter/features/profile/widgets/interest_editor.dart';
 import 'package:delta_flutter/features/profile/widgets/profile_story.dart';
+import 'package:delta_flutter/shared/languages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,7 +21,9 @@ class _Api implements ProfileApi {
   @override
   Future<Profile?> update(ProfileDraft draft) async {
     saved = draft;
-    return _profile(draft.interests!);
+    return draft.interests == null
+        ? Profile(userId: 'me', displayName: 'Ada', birthDate: '1998-05-14', languages: draft.languages!)
+        : _profile(draft.interests!);
   }
 
   @override
@@ -28,6 +31,53 @@ class _Api implements ProfileApi {
 }
 
 void main() {
+  test('guesses languages from the phone', () {
+    const phone = [Locale('nb', 'NO'), Locale('en', 'GB'), Locale('en', 'US'), Locale('tlh')];
+    expect(deviceLanguages(phone), ['no', 'en']);
+  });
+
+  testWidgets('suggests the language of the phone, and saves only when asked', (tester) async {
+    tester.platformDispatcher.localesTestValue = const [Locale('fr', 'CA')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    final api = _Api();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          profileProvider.overrideWith(_Profile.new),
+          profileApiProvider.overrideWithValue(api),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Consumer(builder: (context, ref, _) {
+              final languages = ref.watch(profileProvider).profile!.languages;
+              return ProfileStory(
+                bio: '',
+                prompts: const [],
+                photoUrls: const [],
+                interests: const [],
+                languages: languages,
+                onEditLanguages: () => editProfileLanguages(context, languages),
+              );
+            }),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Add languages'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Remove French'), findsOneWidget);
+    expect(api.saved, isNull);
+    await tester.enterText(find.byType(TextField), 'yor');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Yoruba'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save languages'));
+    await tester.pumpAndSettle();
+    expect(api.saved?.languages, ['fr', 'yo']);
+    expect(api.saved?.interests, isNull);
+    expect(find.text('Yoruba'), findsOneWidget);
+  });
+
   testWidgets('edit, search, remove and save custom interests from the profile', (tester) async {
     final api = _Api();
     await tester.pumpWidget(

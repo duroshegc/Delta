@@ -180,6 +180,7 @@ export function sanitizeProfileForPublic(
     city: profile.city,
     intent: profile.intent,
     interests: profile.interests,
+    languages: profile.languages ?? [],
     prompts: profile.prompts,
     verificationStatus: profile.verificationStatus,
     completionScore: profile.completionScore,

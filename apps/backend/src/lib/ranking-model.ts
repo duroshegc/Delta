@@ -1,21 +1,24 @@
 /**
- * Learns how much each ranking signal should count, from what members decide
- * about the cards they are shown. Nobody labels anything.
+ * Learns how much each ranking signal should count, in discovery and in live
+ * calls, from what became of earlier suggestions. Nobody labels anything.
  *
- * Every card is stored with its signals. A like, and then a match and a chat,
- * says it was a better choice than the cards the same member passed on. The
- * weights are fitted to those pairs, so how picky someone is plays no part.
+ * Every card and call is stored with its signals. One that went well is compared
+ * with others of the same member that did not, and the weights are fitted to
+ * those pairs. How picky or talkative someone is plays no part.
  *
- * New weights are used only if they predict later decisions better than the
- * standard ones do. One member in ten always keeps the standard ones, which
- * shows whether it helps for real.
+ * New weights are used only if they predict later outcomes better than the
+ * standard ones do. One in ten always gets the standard ones, which shows
+ * whether it helps for real, and stops it if members come back less or
+ * report more.
  */
 
 import type { Db, ObjectId } from "mongodb";
 import { logger } from "../config/logger";
 import { COLLECTIONS } from "../types/database";
 import { DEFAULT_RANKING_WEIGHTS } from "../types/discovery";
+import type { LiveSession } from "../types/live-match";
 import type { Match } from "../types/matching";
+import { DAY_MS, dayOf } from "./activity";
 import { buildParticipantKey } from "./matching-service";
 
 /** Each signal is between 0 and 1. These are the points a full one is worth. */
@@ -28,10 +31,19 @@ export const STANDARD_WEIGHTS = {
   affinity: 6,
   collaborative: 12,
   avoid: -5,
+  language: 10,
 };
-export type Weights = typeof STANDARD_WEIGHTS;
-export type Signals = Weights;
-const NAMES = Object.keys(STANDARD_WEIGHTS) as (keyof Weights)[];
+/**
+ * For live calls. Only what people can talk about, and in which language: age, gender, distance, country and
+ * intent are the paid filters, and free calls do not take them into account.
+ */
+export const STANDARD_CALL_WEIGHTS = { topics: 16, history: 4, collaborative: 4, affinity: 4, language: 8 };
+
+type Values = Record<string, number>;
+export type Signals = typeof STANDARD_WEIGHTS;
+export type CallSignals = typeof STANDARD_CALL_WEIGHTS;
+const STANDARD = { discovery: STANDARD_WEIGHTS as Values, calls: STANDARD_CALL_WEIGHTS as Values };
+type ModelId = keyof typeof STANDARD;
 
 /** "holdout" keeps the standard weights while the others get learned ones. */
 export type Arm = "standard" | "learned" | "holdout";
@@ -46,27 +58,40 @@ export interface ShownCard {
   liked?: boolean;
 }
 
-interface ArmResult { decisions: number; likes: number; matches: number; chats: number }
+interface ArmResult {
+  /** Cards decided on, or calls that started */
+  total: number;
+  /** Two-way chats or long calls between them, or calls that went well */
+  good: number;
+  matches: number;
+  /** Ended in a block or a report */
+  bad: number;
+  /** Members seen 8 to 30 days ago, and how many were back within 7 days */
+  members?: number;
+  returned?: number;
+}
 
 export interface RankingModel {
   _id: string;
   claimedAt?: Date;
   trainedAt?: Date;
   /** Null while the standard weights are at least as good */
-  weights?: Weights | null;
-  decisions?: number;
-  /** How often the liked card of a pair scored higher, on decisions not learned from */
+  weights?: Values | null;
+  /** Half of the surprise calls made without learned weights score less than this */
+  typical?: number;
+  /** Learned weights are held back: the members who had them did worse */
+  stopped?: "returns" | "reports" | null;
+  examples?: number;
+  /** How often the better one of a pair scored higher, on outcomes not learned from */
   standardAccuracy?: number | null;
   learnedAccuracy?: number | null;
   arms?: Record<"learned" | "holdout", ArmResult>;
 }
 
-const DAY = 86_400_000;
-const MODEL_ID = "discovery";
 export const CARD_TTL_SECONDS = 60 * 24 * 60 * 60;
 const TRAIN_EVERY = 6 * 60 * 60_000;
 const CACHE = 5 * 60_000;
-const MAX_CARDS = 20_000;
+const MAX_EXAMPLES = 20_000;
 const PER_VIEWER = 60;
 /** Points that make a like about 2.7 times as likely */
 const TEMPERATURE = 10;
@@ -74,32 +99,39 @@ const TEMPERATURE = 10;
 const [LEAST, MOST] = [0.25, 3];
 const MIN_PAIRS = 300;
 const MIN_TEST_VIEWERS = 30;
+/** No one member counts for more than this many likes. */
+const MOST_PER_MEMBER = 20;
+const LONG_CALL_SECONDS = 180;
+const SHORT_CALL_SECONDS = 60;
 
-export const scoreOf = (signals: Signals, weights: Weights) =>
-  NAMES.reduce((sum, name) => sum + signals[name] * weights[name], 0);
+export const scoreOf = (signals: Values, weights: Values) =>
+  Object.keys(weights).reduce((sum, name) => sum + (signals[name] ?? 0) * weights[name]!, 0);
 
-const inHoldout = (viewer: ObjectId) => parseInt(String(viewer).slice(-4), 16) % 10 === 0;
+const inHoldout = (id: ObjectId) => parseInt(String(id).slice(-4), 16) % 10 === 0;
 
-const cached = new WeakMap<Db, { expires: number; model: Promise<RankingModel | null> }>();
+const cached = new WeakMap<Db, Map<ModelId, { expires: number; model: Promise<RankingModel | null> }>>();
 
-/** The weights to rank this member's cards with. */
-export async function weightsFor(db: Db | undefined, viewer: ObjectId): Promise<{ weights: Weights; arm: Arm }> {
-  const standard = { weights: STANDARD_WEIGHTS, arm: "standard" as Arm };
+/** The weights to rank with. The same member, or search, always gets the same arm. */
+export async function weightsFor(
+  db: Db | undefined, id: ModelId, subject: ObjectId,
+): Promise<{ weights: Values; arm: Arm; typical?: number }> {
+  const standard = { weights: STANDARD[id], arm: "standard" as Arm };
   if (!db) return standard;
-  let entry = cached.get(db);
+  if (!cached.has(db)) cached.set(db, new Map());
+  let entry = cached.get(db)!.get(id);
   if (!entry || Date.now() >= entry.expires) {
-    const model = db.collection<RankingModel>(COLLECTIONS.RANKING_MODELS)
-      .findOne({ _id: MODEL_ID })
-      .catch((error) => {
-        logger.warn({ error }, "Ranking weights unavailable");
-        return null;
-      });
+    const model = currentModel(db, id).catch((error) => {
+      logger.warn({ error }, "Ranking weights unavailable");
+      return null;
+    });
     entry = { expires: Date.now() + CACHE, model };
-    cached.set(db, entry);
+    cached.get(db)!.set(id, entry);
   }
-  const weights = (await entry.model)?.weights;
-  if (!weights) return standard;
-  return inHoldout(viewer) ? { ...standard, arm: "holdout" } : { weights, arm: "learned" };
+  const model = await entry.model;
+  if (!model?.weights) return standard;
+  return inHoldout(subject)
+    ? { ...standard, arm: "holdout" }
+    : { weights: model.weights, arm: "learned", typical: model.typical };
 }
 
 /** Remembers what was shown, and counts how many members saw each profile. */
@@ -144,11 +176,13 @@ export async function recordDecision(
   }
 }
 
-interface Example { viewer: string; at: number; liked: boolean; value: number; signals: Signals }
+/** "value" says how good it was, if it was */
+interface Example { viewer: string; at: number; liked: boolean; value: number; signals: Values }
 interface Pair { viewer: string; weight: number; difference: number[] }
 
-/** Pairs each like with the passes closest to it in time, by the same member. */
-function pairUp(examples: Example[]): Pair[] {
+/** Pairs what went well with what did not, closest in time, of the same member. */
+function pairUp(examples: Example[], standard: Values): Pair[] {
+  const names = Object.keys(standard);
   const viewers = new Map<string, Example[]>();
   for (const example of [...examples].sort((a, b) => b.at - a.at)) {
     const own = viewers.get(example.viewer) ?? [];
@@ -165,12 +199,12 @@ function pairUp(examples: Example[]): Pair[] {
         .map((pass) => ({
           viewer,
           weight: like.value,
-          difference: NAMES.map((name) =>
-            ((like.signals[name] - pass.signals[name]) * STANDARD_WEIGHTS[name]) / TEMPERATURE),
+          difference: names.map((name) =>
+            (((like.signals[name] ?? 0) - (pass.signals[name] ?? 0)) * standard[name]!) / TEMPERATURE),
         })));
     // Someone who swipes all day does not outvote everyone else.
     const total = mine.reduce((sum, pair) => sum + pair.weight, 0);
-    for (const pair of mine) pairs.push({ ...pair, weight: pair.weight * Math.min(1, 10 / total) });
+    for (const pair of mine) pairs.push({ ...pair, weight: pair.weight * Math.min(1, MOST_PER_MEMBER / total) });
   }
   return pairs;
 }
@@ -180,7 +214,7 @@ const margin = (pair: Pair, factors: number[]) =>
 
 /** Pairwise logistic regression, held towards the standard weights (a factor of 1). */
 async function fit(pairs: Pair[]): Promise<number[]> {
-  const factors = NAMES.map(() => 1);
+  const factors = pairs[0]!.difference.map(() => 1);
   const total = pairs.reduce((sum, pair) => sum + pair.weight, 0);
   for (let step = 0; step < 200; step++) {
     const gradient = factors.map((factor) => 0.02 * (factor - 1));
@@ -213,17 +247,18 @@ function accuracyByViewer(pairs: Pair[], factors: number[]): Map<string, number>
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
 /** Learns from the older four fifths, and is judged on the rest. */
-export async function learnWeights(examples: Example[]) {
+export async function learnWeights(examples: Example[], base: Values = STANDARD_WEIGHTS) {
+  const names = Object.keys(base);
   const none = { weights: null, standardAccuracy: null, learnedAccuracy: null };
   const sorted = [...examples].sort((a, b) => a.at - b.at);
   const cut = Math.floor(sorted.length * 0.8);
-  const training = pairUp(sorted.slice(0, cut));
-  const test = pairUp(sorted.slice(cut));
+  const training = pairUp(sorted.slice(0, cut), base);
+  const test = pairUp(sorted.slice(cut), base);
   if (training.length < MIN_PAIRS || new Set(test.map((pair) => pair.viewer)).size < MIN_TEST_VIEWERS) {
     return none;
   }
   const factors = await fit(training);
-  const standard = accuracyByViewer(test, NAMES.map(() => 1));
+  const standard = accuracyByViewer(test, names.map(() => 1));
   const learned = accuracyByViewer(test, factors);
   const gains = [...standard].map(([viewer, accuracy]) => learned.get(viewer)! - accuracy);
   const gain = mean(gains);
@@ -232,60 +267,197 @@ export async function learnWeights(examples: Example[]) {
   const better = gain > 1.64 * error;
   return {
     weights: better
-      ? (Object.fromEntries(NAMES.map((name, i) =>
-          [name, Math.round(STANDARD_WEIGHTS[name] * factors[i]! * 100) / 100])) as Weights)
+      ? (Object.fromEntries(names.map((name, i) =>
+          [name, Math.round(base[name]! * factors[i]! * 100) / 100])) as Values)
       : null,
     standardAccuracy: mean([...standard.values()]),
     learnedAccuracy: mean([...learned.values()]),
   };
 }
 
-export async function trainRanking(db: Db, now = new Date()): Promise<RankingModel> {
-  const cards = await db.collection<ShownCard>(COLLECTIONS.SHOWN_CARDS)
-    .find({ decidedAt: { $gte: new Date(now.getTime() - 60 * DAY), $lte: now } })
-    .sort({ decidedAt: -1 }).limit(MAX_CARDS).toArray();
-  const key = (card: ShownCard) => buildParticipantKey(card.viewer, card.candidate);
-  const matches = new Map<string, Pick<Match, "lastMessageAt">>();
-  const liked = [...new Set(cards.filter((card) => card.liked).map(key))];
-  for (let i = 0; i < liked.length; i += 1000) {
+/** Whether a share in one group is lower than in the other by far more than chance. */
+export function clearlyLower(a: { of: number; count: number }, b: { of: number; count: number }): boolean {
+  if (a.of < 100 || b.of < 100) return false;
+  const all = (a.count + b.count) / (a.of + b.of);
+  const error = Math.sqrt(all * (1 - all) * (1 / a.of + 1 / b.of));
+  // Strict (99.5%), because it is checked several times a day.
+  return error > 0 && (b.count / b.of - a.count / a.of) / error > 2.6;
+}
+
+function stopReason({ learned, holdout }: NonNullable<RankingModel["arms"]>): RankingModel["stopped"] {
+  const reports = (arm: ArmResult) => ({ of: arm.total, count: arm.bad });
+  const returns = (arm: ArmResult) => ({ of: arm.members ?? 0, count: arm.returned ?? 0 });
+  if (clearlyLower(reports(holdout), reports(learned))) return "reports";
+  if (clearlyLower(returns(learned), returns(holdout))) return "returns";
+  return null;
+}
+
+const emptyArms = () => {
+  const empty = (): ArmResult => ({ total: 0, good: 0, matches: 0, bad: 0 });
+  return { learned: empty(), holdout: empty() };
+};
+
+type Window = { $gte: Date; $lte: Date };
+
+/** Pairs of members where one blocked or reported the other, whoever it was. */
+async function brokenPairs(db: Db, recent: Window): Promise<Set<string>> {
+  const load = (name: string, from: string, to: string) =>
+    db.collection(name).find({ createdAt: recent }).sort({ createdAt: -1 }).limit(MAX_EXAMPLES)
+      .project({ [from]: 1, [to]: 1 }).toArray()
+      .then((rows) => rows.map((row) => buildParticipantKey(row[from], row[to])));
+  return new Set((await Promise.all([
+    load(COLLECTIONS.BLOCKS, "blockerUserId", "blockedUserId"),
+    load(COLLECTIONS.REPORTS, "reporterUserId", "reportedUserId"),
+  ])).flat());
+}
+
+async function activeMatches(db: Db, keys: string[]) {
+  const matches = new Map<string, Pick<Match, "writers">>();
+  for (let i = 0; i < keys.length; i += 1000) {
     const found = await db.collection<Match>(COLLECTIONS.MATCHES)
-      .find({ participantKey: { $in: liked.slice(i, i + 1000) }, status: "active" })
-      .project<Pick<Match, "participantKey" | "lastMessageAt">>({ participantKey: 1, lastMessageAt: 1 })
-      .toArray();
+      .find({ participantKey: { $in: keys.slice(i, i + 1000) }, status: "active" })
+      .project<Pick<Match, "participantKey" | "writers">>({ participantKey: 1, writers: 1 }).toArray();
     for (const match of found) matches.set(match.participantKey, match);
   }
+  return matches;
+}
 
-  const empty = (): ArmResult => ({ decisions: 0, likes: 0, matches: 0, chats: 0 });
-  const arms = { learned: empty(), holdout: empty() };
+const bothWrote = (match?: Pick<Match, "writers">) => (match?.writers?.length ?? 0) > 1;
+
+/** How many members of each arm were back within a week of swiping. */
+async function countReturns(db: Db, arms: ReturnType<typeof emptyArms>, now: Date): Promise<void> {
+  const cards = await db.collection<ShownCard>(COLLECTIONS.SHOWN_CARDS)
+    .find({
+      // Their week has to be over.
+      decidedAt: { $gte: new Date(now.getTime() - 30 * DAY_MS), $lte: new Date(now.getTime() - 8 * DAY_MS) },
+      arm: { $in: ["learned", "holdout"] },
+    })
+    .sort({ decidedAt: -1 }).limit(MAX_EXAMPLES)
+    .project<Pick<ShownCard, "viewer" | "arm" | "decidedAt">>({ viewer: 1, arm: 1, decidedAt: 1 }).toArray();
+  const first = new Map(cards.map((card) => [String(card.viewer), card]));
+  const members = [...first.values()];
+  for (let i = 0; i < members.length; i += 1000) {
+    const batch = members.slice(i, i + 1000);
+    const days = await db.collection(COLLECTIONS.DAILY_ACTIVITY)
+      .find({ userId: { $in: batch.map((card) => card.viewer) }, day: { $gte: dayOf(new Date(now.getTime() - 30 * DAY_MS)) } })
+      .project<{ userId: ObjectId; day: string }>({ userId: 1, day: 1 }).toArray();
+    const active = new Set(days.map((entry) => `${entry.userId}:${entry.day}`));
+    for (const { viewer, arm, decidedAt } of batch) {
+      const result = arms[arm as "learned" | "holdout"];
+      result.members = (result.members ?? 0) + 1;
+      const back = [1, 2, 3, 4, 5, 6, 7].some((days) =>
+        active.has(`${viewer}:${dayOf(new Date(decidedAt!.getTime() + days * DAY_MS))}`));
+      result.returned = (result.returned ?? 0) + (back ? 1 : 0);
+    }
+  }
+}
+
+async function save(
+  db: Db, id: ModelId, examples: Example[], arms: ReturnType<typeof emptyArms>, now: Date, usual: Values[] = [],
+) {
+  const learned = await learnWeights(examples, STANDARD[id]);
+  const stopped = stopReason(arms);
+  const weights = stopped ? null : learned.weights;
+  const scores = usual.map((signals) => scoreOf(signals, weights ?? STANDARD[id])).sort((a, b) => a - b);
+  const model = {
+    trainedAt: now, examples: examples.length, arms, ...learned, weights, stopped,
+    typical: scores[Math.floor(scores.length / 2)] ?? 0,
+  };
+  await db.collection<RankingModel>(COLLECTIONS.RANKING_MODELS)
+    .updateOne({ _id: id }, { $set: model }, { upsert: true });
+  logger[stopped ? "warn" : "info"]({ id, ...model }, "Ranking trained");
+  return { _id: id as string, ...model };
+}
+
+export async function trainRanking(db: Db, now = new Date()): Promise<RankingModel> {
+  const recent = { $gte: new Date(now.getTime() - 60 * DAY_MS), $lte: now };
+  const [cards, broken, calls] = await Promise.all([
+    db.collection<ShownCard>(COLLECTIONS.SHOWN_CARDS)
+      .find({ decidedAt: recent }).sort({ decidedAt: -1 }).limit(MAX_EXAMPLES).toArray(),
+    brokenPairs(db, recent),
+    db.collection<LiveSession>(COLLECTIONS.LIVE_SESSIONS)
+      .find({ status: "completed", endedAt: recent, durationSeconds: { $gte: LONG_CALL_SECONDS } })
+      .sort({ endedAt: -1 }).limit(MAX_EXAMPLES)
+      .project<Pick<LiveSession, "participants">>({ participants: 1 }).toArray(),
+  ]);
+  const key = (card: ShownCard) => buildParticipantKey(card.viewer, card.candidate);
+  const talked = new Set(calls.map(({ participants: [a, b] }) => buildParticipantKey(a!, b!)));
+  const matches = await activeMatches(db, [...new Set(cards.filter((card) => card.liked).map(key))]);
+
+  const arms = emptyArms();
   const examples = cards.map((card): Example => {
-    const match = card.liked ? matches.get(key(card)) : undefined;
+    const id = key(card);
+    const match = card.liked ? matches.get(id) : undefined;
+    const bad = broken.has(id);
+    const good = Boolean(match) && !bad && (bothWrote(match) || talked.has(id));
     if (card.arm !== "standard") {
       const arm = arms[card.arm];
-      arm.decisions++;
-      if (card.liked) arm.likes++;
+      arm.total++;
       if (match) arm.matches++;
-      if (match?.lastMessageAt) arm.chats++;
+      if (good) arm.good++;
+      if (card.liked && bad) arm.bad++;
     }
     return {
       viewer: String(card.viewer),
       at: card.decidedAt!.getTime(),
-      liked: Boolean(card.liked),
-      value: match?.lastMessageAt ? 3 : match ? 2 : 1,
+      // A like that ended in a block or a report was no better than a pass.
+      liked: Boolean(card.liked) && !bad,
+      value: match && talked.has(id) ? 5 : bothWrote(match) ? 4 : match ? 2 : 1,
       signals: card.signals,
     };
   });
-  const model = { trainedAt: now, decisions: cards.length, arms, ...(await learnWeights(examples)) };
-  await db.collection<RankingModel>(COLLECTIONS.RANKING_MODELS)
-    .updateOne({ _id: MODEL_ID }, { $set: model }, { upsert: true });
-  logger.info(model, "Ranking trained");
-  return { _id: MODEL_ID, ...model };
+  await countReturns(db, arms, now);
+  return save(db, "discovery", examples, arms, now);
+}
+
+/** Learns which people have a good call, from both sides of each earlier one. */
+export async function trainCalls(db: Db, now = new Date()): Promise<RankingModel> {
+  const recent = { $gte: new Date(now.getTime() - 60 * DAY_MS), $lte: now };
+  const [sessions, broken] = await Promise.all([
+    db.collection<LiveSession>(COLLECTIONS.LIVE_SESSIONS)
+      .find({ status: "completed", endedAt: recent, startedAt: { $gt: new Date(0) }, signals: { $exists: true } })
+      .sort({ endedAt: -1 }).limit(MAX_EXAMPLES / 2).toArray(),
+    brokenPairs(db, recent),
+  ]);
+  const key = ({ participants: [a, b] }: LiveSession) => buildParticipantKey(a!, b!);
+  const matches = await activeMatches(db, [...new Set(sessions.map(key))]);
+  const arms = emptyArms();
+  const examples = sessions.flatMap((session): Example[] => {
+    const id = key(session);
+    const decisions = Object.values(session.decisions ?? {});
+    const added = decisions.filter((decision) => decision === "add").length === 2;
+    const seconds = session.durationSeconds ?? 0;
+    const bad = broken.has(id);
+    const good = !bad && (added || (seconds >= LONG_CALL_SECONDS && !decisions.includes("skip")));
+    if (session.arm && session.arm !== "standard") {
+      const arm = arms[session.arm];
+      arm.total++;
+      if (good) arm.good++;
+      if (added) arm.matches++;
+      if (bad) arm.bad++;
+    }
+    // Neither short nor long, and nobody said anything: it could be either.
+    if (!good && !bad && seconds >= SHORT_CALL_SECONDS && !decisions.includes("skip")) return [];
+    return session.participants.map((member) => ({
+      viewer: `${member}:${session.mode}`,
+      at: session.endedAt!.getTime(),
+      liked: good,
+      value: added && bothWrote(matches.get(id)) ? 3 : added ? 2 : 1,
+      signals: session.signals!,
+    }));
+  });
+  // Calls that were already picked with care would raise the bar each time.
+  const usual = sessions
+    .filter((session) => session.mode === "random" && session.arm !== "learned")
+    .map((session) => session.signals!);
+  return save(db, "calls", examples, arms, now, usual);
 }
 
 /** One server takes each turn. */
 export async function claimTraining(db: Db, now = new Date()): Promise<boolean> {
   try {
     await db.collection<RankingModel>(COLLECTIONS.RANKING_MODELS).updateOne(
-      { _id: MODEL_ID, $or: [
+      { _id: "discovery", $or: [
         { claimedAt: { $exists: false } },
         { claimedAt: { $lte: new Date(now.getTime() - TRAIN_EVERY) } },
       ] },
@@ -300,13 +472,15 @@ export async function claimTraining(db: Db, now = new Date()): Promise<boolean> 
   }
 }
 
-export const currentModel = (db: Db) =>
-  db.collection<RankingModel>(COLLECTIONS.RANKING_MODELS).findOne({ _id: MODEL_ID });
+export const currentModel = (db: Db, id: ModelId) =>
+  db.collection<RankingModel>(COLLECTIONS.RANKING_MODELS).findOne({ _id: id });
 
 export function startRankingTraining(db: Db): () => void {
   const check = async () => {
     try {
-      if (await claimTraining(db)) await trainRanking(db);
+      if (!(await claimTraining(db))) return;
+      await trainRanking(db);
+      await trainCalls(db);
     } catch (error) {
       logger.warn({ error }, "Could not train the ranking");
     }

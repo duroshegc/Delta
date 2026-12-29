@@ -39,6 +39,8 @@ export interface Match {
   unmatchedAt?: Date;
   unmatchedBy?: ObjectId;
   lastMessageAt?: Date;
+  /** Who wrote or called in the chat. Two means it goes both ways. */
+  writers?: ObjectId[];
   createdAt: Date;
   updatedAt: Date;
 }
