@@ -54,7 +54,8 @@ async fn top_up(store: &Store, wallet: &Document, now: DateTime) -> Result<bool>
     } else {
         // Older wallets had no allocation history. Preserve all existing funds.
         owned - whole(wallet, "lifetimePurchased")?
-    }.clamp(0, owned);
+    }
+    .clamp(0, owned);
     let (amount, next, key, reason) = match wallet.get_datetime("nextAllowanceAt") {
         // Counting from the planned day, not from today, means a worker that was
         // down for two weeks still gives both.
@@ -77,7 +78,14 @@ async fn top_up(store: &Store, wallet: &Document, now: DateTime) -> Result<bool>
             // Matching on everything we read makes this safe to run twice, or
             // while the member is spending. If it misses, the next round gets it.
             let mut same = doc! { "_id": wallet.get_object_id("_id")? };
-            for field in ["balance", "reservedBalance", "lifetimeSpent", "lifetimePurchased", "freeSpendThreshold", "nextAllowanceAt"] {
+            for field in [
+                "balance",
+                "reservedBalance",
+                "lifetimeSpent",
+                "lifetimePurchased",
+                "freeSpendThreshold",
+                "nextAllowanceAt",
+            ] {
                 same.insert(field, wallet.get(field).cloned().unwrap_or(mongodb::bson::Bson::Null));
             }
             let updated = store
