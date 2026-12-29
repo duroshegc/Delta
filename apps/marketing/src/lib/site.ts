@@ -1,5 +1,7 @@
 /** Who runs Delta. Every policy page uses these, so change them here only. */
 export const OPERATOR = "CrossWireX";
+/** The registered company CrossWireX belongs to. Named in the terms and privacy policy. */
+export const LEGAL_OWNER = "DEEDOF HOLDINGS";
 export const EMAIL = "admin@crosswirex.com";
 export const POLICY_DATE = "December 29, 2026";
 

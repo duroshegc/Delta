@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Email, Policy } from "@/components/policy";
-import { OPERATOR } from "@/lib/site";
+import { LEGAL_OWNER, OPERATOR } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Privacy policy | Delta",
@@ -12,7 +12,7 @@ export default function PrivacyPage() {
   return (
     <Policy title="Privacy policy">
       <p>
-        Delta is a dating and live video app for adults, on iPhone, Android and this website. It is run by {OPERATOR}
+        Delta is a dating and live video app for adults, on iPhone, Android and this website. It is run by {OPERATOR}, part of {LEGAL_OWNER}
         {" "}(&quot;we&quot;), which is responsible for your personal data. Questions and requests: <Email subject="Privacy" />.
       </p>
 

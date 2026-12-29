@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Email, Policy } from "@/components/policy";
-import { OPERATOR } from "@/lib/site";
+import { LEGAL_OWNER, OPERATOR } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Terms of service | Delta",
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function TermsPage() {
   return (
     <Policy title="Terms of service">
-      <p>These terms are an agreement between you and {OPERATOR} (&quot;we&quot;), which runs Delta. By making an account you accept them. If you do not agree, do not use Delta.</p>
+      <p>These terms are an agreement between you and {OPERATOR}, part of {LEGAL_OWNER} (&quot;we&quot;), which runs Delta. By making an account you accept them. If you do not agree, do not use Delta.</p>
 
       <h2>Who can use Delta</h2>
       <p>You must be at least 18, allowed to use Delta by law, and not banned from it before. Give true details, use one account, and keep your password to yourself.</p>
