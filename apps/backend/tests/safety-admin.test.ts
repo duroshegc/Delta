@@ -6,6 +6,7 @@ import { ObjectId } from "mongodb";
 import { InMemoryDb } from "./helpers/in-memory-db.ts";
 import { addOldMember } from "./helpers/old-member.ts";
 import { COLLECTIONS } from "../src/types/database.ts";
+import { AccountService } from "../src/lib/account-service.ts";
 import { SafetyService } from "../src/lib/safety-service.ts";
 import { MatchingService } from "../src/lib/matching-service.ts";
 import { LiveMatchService } from "../src/lib/live-match-service.ts";
@@ -139,6 +140,44 @@ describe("safety and admin", () => {
     // Possibly a child: anyone counts.
     await reports.deleteMany({});
     assert.equal((await report(fresh[1]!, "underage")).restrictions.canLiveMatch, false);
+  });
+
+  it("counts accounts that share a phone as one person", async () => {
+    const { db, users } = await seedSafetyDb();
+    const safety = new SafetyService(db as any);
+    const report = async (reporterUserId: ObjectId) =>
+      (await safety.submitReport({
+        reporterUserId, reportedUserId: users.bob, category: "scam", description: "Report", evidenceMediaIds: [],
+      })).trustScore;
+    const score = () => safety.getTrustScore(users.bob);
+    const [one, two, three, stranger] = [
+      await addOldMember(db), await addOldMember(db), await addOldMember(db), await addOldMember(db)];
+
+    await safety.signedInOn(one, "phone-a");
+    await safety.signedInOn(two, "phone-a");
+    await safety.signedInOn(two, "phone-b");
+    await report(one);
+    assert.equal((await report(two)).factors.reportCount, 1);
+    assert.equal((await score()).restrictions.canMessage, true);
+
+    // Found out only after both had reported: given back.
+    assert.equal((await report(three)).restrictions.canMessage, false);
+    await safety.signedInOn(three, "phone-b");
+    assert.equal((await score()).factors.reportCount, 1);
+    assert.equal((await score()).restrictions.canMessage, true);
+
+    // Deleting an account does not make them two people again.
+    await new AccountService(db as any).erase(two, async () => undefined);
+    assert.equal(await db.collection(COLLECTIONS.MEMBER_PHONES).countDocuments({ userId: two }), 0);
+    await safety.recalculateAll();
+    assert.equal((await score()).factors.reportCount, 1);
+
+    await safety.signedInOn(stranger, "phone-c");
+    assert.equal((await report(stranger)).restrictions.canMessage, false);
+
+    const all = await db.collection(COLLECTIONS.REPORTS).find({}).toArray();
+    const described = await new AdminService(db as any).describeReports(all, false);
+    assert.deepEqual(described.map((item) => item.samePhone.length), [2, 2, 2, 0]);
   });
 
   it("gives people back what an old rule took", async () => {

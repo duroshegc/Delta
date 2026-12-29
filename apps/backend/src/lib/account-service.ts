@@ -170,6 +170,7 @@ export class AccountService {
       db.collection(COLLECTIONS.VERIFICATION_TOKENS).deleteMany({ userId }),
       db.collection(COLLECTIONS.ANALYTICS_EVENTS).deleteMany({ userId }),
       db.collection(COLLECTIONS.DEVICES).deleteMany({ userId }),
+      db.collection(COLLECTIONS.MEMBER_PHONES).deleteMany({ userId }),
       db.collection(COLLECTIONS.LIVE_AVAILABILITY).deleteMany({ userId }),
       db.collection(COLLECTIONS.DAILY_ACTIVITY).deleteMany({ userId }),
       db.collection(COLLECTIONS.STAFF_NOTES).deleteMany({ userId }),

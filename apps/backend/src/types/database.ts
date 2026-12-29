@@ -33,6 +33,7 @@ export const COLLECTIONS = {
   DASHBOARD_METRICS: "dashboard_metrics",
   WAITLIST: "waitlist",
   DEVICES: "devices",
+  MEMBER_PHONES: "member_phones",
   SHOWN_CARDS: "shown_cards",
   RANKING_MODELS: "ranking_models",
   POWER_HOUR_REMINDERS: "power_hour_reminders",

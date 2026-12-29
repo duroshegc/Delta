@@ -17,6 +17,7 @@ import type { Profile } from "../types/profile";
 import type { Block, Report, ScamRisk, ScamSign } from "../types/safety";
 import { NotFoundError } from "../utils/errors";
 import { DAY_MS } from "./activity";
+import { byPerson } from "./safety-service";
 import { matchNewPhotos, matchPhoto, type FetchPhoto } from "./photo-match";
 import { asksForMoney, asksToLeave, templateOf } from "./scam-signs";
 
@@ -169,17 +170,14 @@ export class ScamRiskService {
         .toArray(),
     ]);
     // Several reports by one person count once, for the worst.
-    const byReporter = new Map<string, number>();
-    for (const report of reports) {
-      const points = REPORT_POINTS[report.category] ?? 0;
-      const reporter = String(report.reporterUserId);
-      if (points > (byReporter.get(reporter) ?? 0)) byReporter.set(reporter, points);
-    }
+    const points = byPerson(reports)
+      .map((own) => Math.max(...own.map((report) => REPORT_POINTS[report.category] ?? 0)))
+      .filter((worst) => worst > 0);
     return [
       {
         code: "reports",
-        text: `Reported as a scam, spam or fake by ${people(byReporter.size)}`,
-        points: Math.min(60, [...byReporter.values()].reduce((sum, points) => sum + points, 0)),
+        text: `Reported as a scam, spam or fake by ${people(points.length)}`,
+        points: Math.min(60, points.reduce((sum, worst) => sum + worst, 0)),
       },
       {
         code: "blocks",

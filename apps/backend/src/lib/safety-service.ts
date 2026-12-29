@@ -3,6 +3,7 @@ import { COLLECTIONS } from "../types/database";
 import type { Profile } from "../types/profile";
 import type {
   Block,
+  MemberPhone,
   ModerationCase,
   Report,
   ReportCategory,
@@ -25,8 +26,22 @@ const SEVERITY_BY_CATEGORY: Record<ReportCategory, ReportSeverity> = {
 /** An account made to report someone is younger than this. */
 const ESTABLISHED_MS = 7 * 24 * 60 * 60 * 1000;
 
-const countReporters = (reports: Report[]) =>
-  new Set(reports.map((report) => String(report.reporterUserId))).size;
+/** Reports by the same person: from one account, or from accounts that share a phone. */
+export function byPerson(reports: Report[]): Report[][] {
+  let people: { keys: Set<string>; reports: Report[] }[] = [];
+  for (const report of reports) {
+    const keys = [String(report.reporterUserId), ...(report.reporterPhones ?? [])];
+    const same = people.filter((person) => keys.some((key) => person.keys.has(key)));
+    people = people.filter((person) => !same.includes(person));
+    people.push({
+      keys: new Set([...keys, ...same.flatMap((person) => [...person.keys])]),
+      reports: [...same.flatMap((person) => person.reports), report],
+    });
+  }
+  return people.map((person) => person.reports);
+}
+
+const countReporters = (reports: Report[]) => byPerson(reports).length;
 
 export class SafetyService {
   private reports: Collection<Report>;
@@ -34,6 +49,7 @@ export class SafetyService {
   private cases: Collection<ModerationCase>;
   private trustScores: Collection<TrustScore>;
   private profiles: Collection<Profile>;
+  private phones: Collection<MemberPhone>;
 
   constructor(private db: Db) {
     this.reports = db.collection<Report>(COLLECTIONS.REPORTS);
@@ -41,6 +57,7 @@ export class SafetyService {
     this.cases = db.collection<ModerationCase>(COLLECTIONS.MODERATION_CASES);
     this.trustScores = db.collection<TrustScore>(COLLECTIONS.TRUST_SCORES);
     this.profiles = db.collection<Profile>(COLLECTIONS.PROFILES);
+    this.phones = db.collection<MemberPhone>(COLLECTIONS.MEMBER_PHONES);
   }
 
   async submitReport(input: {
@@ -62,7 +79,10 @@ export class SafetyService {
 
     const now = new Date();
     const severity = SEVERITY_BY_CATEGORY[input.category];
-    const reporterEstablished = await this.isEstablished(input.reporterUserId, now);
+    const [reporterEstablished, phones] = await Promise.all([
+      this.isEstablished(input.reporterUserId, now),
+      this.phones.find({ userId: input.reporterUserId }).toArray(),
+    ]);
     const reportResult = await this.reports.insertOne({
       reporterUserId: input.reporterUserId,
       reportedUserId: input.reportedUserId,
@@ -72,6 +92,7 @@ export class SafetyService {
       description: input.description,
       evidenceMediaIds: input.evidenceMediaIds,
       reporterEstablished,
+      reporterPhones: phones.map((phone) => phone.phoneId),
       context: input.context,
       createdAt: now,
       updatedAt: now,
@@ -215,6 +236,29 @@ export class SafetyService {
     const reports = await this.reports.find(waiting).toArray();
     if (!reports.length) return;
     await this.reports.updateMany(waiting, { $set: { reporterEstablished: true } });
+    await this.recalculateReported(reports);
+  }
+
+  /** Called whenever someone signs in or their session is renewed. */
+  async signedInOn(userId: ObjectId, phoneId: string): Promise<void> {
+    const now = new Date();
+    if (!(await this.phones.findOne({ userId, phoneId }))) {
+      // Reports first: if this stops halfway, the next renewal does it again.
+      const reports = await this.reports.find({ reporterUserId: userId }).toArray();
+      if (reports.length) {
+        await this.reports.updateMany(
+          { reporterUserId: userId }, { $addToSet: { reporterPhones: phoneId } });
+        await this.recalculateReported(reports);
+      }
+    }
+    await this.phones.updateOne(
+      { userId, phoneId },
+      { $set: { lastSeenAt: now }, $setOnInsert: { createdAt: now } },
+      { upsert: true },
+    );
+  }
+
+  private async recalculateReported(reports: Report[]): Promise<void> {
     const reported = new Map(reports.map((r) => [String(r.reportedUserId), r.reportedUserId]));
     for (const id of reported.values()) await this.recalculateTrustScore(id);
   }
@@ -259,7 +303,7 @@ export class SafetyService {
       this.blocks.find({ blockedUserId: userId }).toArray(),
       this.profiles.findOne({ userId }),
     ]);
-    // One voice each, however often they report, and none for a dismissed report.
+    // One voice per person, however often they report or from how many accounts, and none for a dismissed report.
     const standing = reports.filter((report) => report.status !== "dismissed");
     const isSevere = (report: Report) => ["high", "critical"].includes(report.severity);
     // Anyone can make a second account, so a new one only alerts the moderators,

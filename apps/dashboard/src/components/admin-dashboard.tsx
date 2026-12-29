@@ -856,7 +856,7 @@ function ReportDetail({ report, role, onAction, onMessage }: { report: AdminRepo
         <Badge label={`Priority ${report.priority}`} tone="accent" />
       </div>
       <SectionTitle title="People" />
-      <InfoList rows={[["Reporter", report.reporterName], ["Reported user", report.reportedName], ["Assigned", report.assignedTo || "Nobody yet"], ["Reported", formatDate(report.createdAt)]]} />
+      <InfoList rows={[["Reporter", report.reporterName], ...(report.samePhone?.length ? [["Same phone, also reported", report.samePhone.join(", ")] as [string, string]] : []), ["Reported user", report.reportedName], ["Assigned", report.assignedTo || "Nobody yet"], ["Reported", formatDate(report.createdAt)]]} />
       <SectionTitle title="Description" />
       <p className="body-copy">{report.description}</p>
       <SectionTitle title="Evidence" />

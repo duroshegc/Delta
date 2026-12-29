@@ -14,6 +14,8 @@ class MemoryTokenStorage extends TokenStorage {
   String? refresh;
 
   @override
+  Future<String?> getPhoneId() async => 'phone-of-this-test';
+  @override
   Future<String?> getAccessToken() async => access;
   @override
   Future<String?> getRefreshToken() async => refresh;
@@ -37,10 +39,14 @@ void main() {
   late MemoryTokenStorage storage;
   late ProviderContainer container;
   late Reply Function(HttpRequest request) respond;
+  late Map<String, Object?> sent;
 
   setUp(() async {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    sent = {};
     server.listen((request) async {
+      final text = await utf8.decodeStream(request);
+      if (text.isNotEmpty) sent[request.uri.path] = jsonDecode(text);
       final (status, body) = respond(request);
       request.response
         ..statusCode = status
@@ -114,6 +120,7 @@ void main() {
     };
     expect((await settled()).status, AuthStatus.authenticated);
     expect(storage.refresh, 'refresh2');
+    expect(sent['/auth/refresh'], {'refreshToken': 'refresh', 'phoneId': 'phone-of-this-test'});
   });
 
   test('a profile error does not send a member back to onboarding', () async {

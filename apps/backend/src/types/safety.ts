@@ -25,6 +25,8 @@ export interface Report {
   evidenceMediaIds: ObjectId[];
   /** Verified, or a member for a week when they reported. Only then does it limit anyone by itself. */
   reporterEstablished?: boolean;
+  /** Phones the reporter signed in on. Accounts that share one count as one person. */
+  reporterPhones?: string[];
   context?: {
     matchId?: ObjectId;
     conversationId?: ObjectId;
@@ -33,6 +35,15 @@ export interface Report {
   };
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** An account that signed in on a phone. The id is random, made by the app. */
+export interface MemberPhone {
+  _id: ObjectId;
+  userId: ObjectId;
+  phoneId: string;
+  createdAt: Date;
+  lastSeenAt: Date;
 }
 
 export interface Block {

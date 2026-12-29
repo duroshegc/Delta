@@ -97,7 +97,10 @@ class ApiClient {
       );
       final response = await rawDio.post<dynamic>(
         '/auth/refresh',
-        data: {'refreshToken': refreshToken},
+        data: {
+          'refreshToken': refreshToken,
+          'phoneId': ?await tokenStorage.getPhoneId(),
+        },
       );
       final raw = response.data;
       final payload = (raw is Map<String, dynamic> && raw['data'] is Map<String, dynamic>)

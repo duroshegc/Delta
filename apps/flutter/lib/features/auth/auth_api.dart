@@ -72,7 +72,11 @@ class AuthApi {
   Future<AuthSessionResult> signIn(String email, String password) async {
     final res = await _client.dio.post<Map<String, dynamic>>(
       '/auth/signin',
-      data: {'email': email, 'password': password},
+      data: {
+        'email': email,
+        'password': password,
+        'phoneId': ?await _client.tokenStorage.getPhoneId(),
+      },
     );
     final data = res.data ?? const <String, dynamic>{};
     return AuthSessionResult(
@@ -91,6 +95,7 @@ class AuthApi {
         'email': email,
         'password': password,
         if (name != null && name.isNotEmpty) 'name': name,
+        'phoneId': ?await _client.tokenStorage.getPhoneId(),
       },
     );
     final data = res.data ?? const <String, dynamic>{};

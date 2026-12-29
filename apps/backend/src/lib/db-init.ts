@@ -287,6 +287,13 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { userId: 1, updatedAt: -1 } },
     ]);
 
+    // Which accounts share a phone, for a year after it was last used
+    await ensureCollection(db, COLLECTIONS.MEMBER_PHONES);
+    await createIndexes(db, COLLECTIONS.MEMBER_PHONES, [
+      { key: { userId: 1, phoneId: 1 }, unique: true },
+      { key: { lastSeenAt: 1 }, expireAfterSeconds: 365 * 24 * 60 * 60 },
+    ]);
+
     // Cards shown in discovery and what became of them, to learn the ranking from
     await ensureCollection(db, COLLECTIONS.SHOWN_CARDS);
     await createIndexes(db, COLLECTIONS.SHOWN_CARDS, [

@@ -2,6 +2,7 @@ import { ObjectId } from "mongodb";
 import { getDatabase } from "../config/database";
 import { getRedis } from "../config/redis";
 import { AccountService } from "./account-service";
+import { SafetyService } from "./safety-service";
 import { WalletService } from "./wallet-service";
 import { logger } from "../config/logger";
 import {
@@ -42,11 +43,13 @@ export interface SignupData {
   email: string;
   password: string;
   name?: string;
+  phoneId?: string;
 }
 
 export interface SigninData {
   email: string;
   password: string;
+  phoneId?: string;
 }
 
 export interface AuthResult {
@@ -119,6 +122,7 @@ export async function signup(data: SignupData): Promise<AuthResult> {
 
   // Create session and generate tokens
   const session = await createSession(userId.toString(), data.email, user.role);
+  await rememberPhone(userId, data.phoneId);
 
   return {
     user: {
@@ -134,6 +138,16 @@ export async function signup(data: SignupData): Promise<AuthResult> {
       expiresAt: session.expiresAt,
     },
   };
+}
+
+/** Nobody is kept out because this failed. The next renewal tries again. */
+async function rememberPhone(userId: ObjectId, phoneId?: string): Promise<void> {
+  if (!phoneId) return;
+  try {
+    await new SafetyService(getDatabase()).signedInOn(userId, phoneId);
+  } catch (error) {
+    logger.warn({ error, userId: userId.toString() }, "Could not remember the phone");
+  }
 }
 
 /** Sends the link that confirms an address. An earlier link stops working. */
@@ -210,6 +224,7 @@ export async function signin(data: SigninData): Promise<AuthResult> {
     user.email,
     user.role,
   );
+  await rememberPhone(user._id, data.phoneId);
 
   return {
     user: {
@@ -291,6 +306,7 @@ const REFRESH_RETRY_SECONDS = 60;
  */
 export async function refreshAccessToken(
   refreshToken: string,
+  phoneId?: string,
 ): Promise<TokenPair> {
   const db = getDatabase();
 
@@ -339,6 +355,8 @@ export async function refreshAccessToken(
       "Invalid refresh token - all sessions revoked",
     );
   }
+
+  await rememberPhone(session.userId, phoneId);
 
   // Generate new token pair (rotation)
   const payload: TokenPayload = {

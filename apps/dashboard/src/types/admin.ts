@@ -193,6 +193,8 @@ export type AdminReport = {
   reporterUserId: string;
   reportedUserId: string;
   reporterName: string;
+  /** Names of other accounts on the same phone that reported the same member */
+  samePhone?: string[];
   reportedName: string;
   category: string;
   severity: ReportSeverity;

@@ -4,7 +4,7 @@ import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
 import type { AuditLog, ModerationCase, Report, StaffNote, TrustScore } from "../types/safety";
 import { hashPassword } from "./password";
-import { SafetyService } from "./safety-service";
+import { byPerson, SafetyService } from "./safety-service";
 import { samePhotoOwners, ScamRiskService } from "./scam-risk";
 import { isVerification, VerificationService } from "./verification-service";
 import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from "../utils/errors";
@@ -135,7 +135,20 @@ export class AdminService {
       .find({ reportId: { $in: reports.map((report) => report._id) } })
       .toArray();
     const caseOf = new Map(cases.map((item) => [item.reportId.toString(), item]));
+    const aboutThem = await this.db
+      .collection<Report>(COLLECTIONS.REPORTS)
+      .find({ reportedUserId: { $in: reports.map((report) => report.reportedUserId) } })
+      .toArray();
+    /** Other accounts on the reporter's phone that reported the same member. */
+    const samePhone = (report: Report) => {
+      const own = byPerson(aboutThem.filter((r) => r.reportedUserId.equals(report.reportedUserId)))
+        .find((person) => person.some((r) => r._id.equals(report._id)));
+      const others = (own ?? []).map((r) => r.reporterUserId)
+        .filter((id) => !id.equals(report.reporterUserId));
+      return [...new Set(others.map(String))];
+    };
     const names = await this.namesOf([
+      ...aboutThem.map((report) => report.reporterUserId),
       ...reports.flatMap((report) => [report.reporterUserId, report.reportedUserId]),
       ...cases.flatMap(staffOf),
     ]);
@@ -160,6 +173,7 @@ export class AdminService {
           reportedUserId: report.reportedUserId.toString(),
           reporterName: nameOf(report.reporterUserId),
           reportedName: nameOf(report.reportedUserId),
+          samePhone: samePhone(report).map((id) => names.get(id) || "A deleted account"),
           category: report.category,
           severity: report.severity,
           status: report.status,

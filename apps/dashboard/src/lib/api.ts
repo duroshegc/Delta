@@ -325,6 +325,7 @@ function normalizeReport(report: BackendReport): AdminReport {
     reporterUserId: report.reporterUserId,
     reportedUserId: report.reportedUserId,
     reporterName: report.reporterName || "",
+    samePhone: report.samePhone || [],
     reportedName: report.reportedName || "",
     category: report.category,
     severity: report.severity,

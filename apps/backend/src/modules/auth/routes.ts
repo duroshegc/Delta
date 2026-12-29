@@ -30,6 +30,9 @@ import { ConflictError } from "../../utils/errors";
  * - GET /session - Get current session
  */
 
+/** Made by the app, so that accounts sharing a phone can be told apart from strangers. */
+const phoneId = t.Optional(t.String({ minLength: 16, maxLength: 64 }));
+
 export const authRoutes = new Elysia({ prefix: "/auth" })
   // Sign up with email
   .post(
@@ -47,6 +50,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
         email: body.email,
         password: body.password,
         name: body.name,
+        phoneId: body.phoneId,
       });
 
       return {
@@ -66,6 +70,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
         email: t.String({ format: "email" }),
         password: t.String({ minLength: 8 }),
         name: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
+        phoneId,
       }),
       detail: {
         tags: ["Auth"],
@@ -85,6 +90,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       const result = await signin({
         email: body.email,
         password: body.password,
+        phoneId: body.phoneId,
       });
 
       return {
@@ -103,6 +109,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       body: t.Object({
         email: t.String({ format: "email" }),
         password: t.String({ minLength: 1 }),
+        phoneId,
       }),
       detail: {
         tags: ["Auth"],
@@ -119,7 +126,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
     async ({ body }) => {
       logger.debug("Token refresh attempt");
 
-      const tokens = await refreshAccessToken(body.refreshToken);
+      const tokens = await refreshAccessToken(body.refreshToken, body.phoneId);
 
       return {
         success: true,
@@ -136,6 +143,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       // can share an address
       body: t.Object({
         refreshToken: t.String({ minLength: 1 }),
+        phoneId,
       }),
       detail: {
         tags: ["Auth"],

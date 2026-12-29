@@ -224,3 +224,8 @@ The score never limits or closes an account.
 counts towards that if the reporter was verified or had been a member for a week. Others still reach the
 moderators, and count once the reporter is verified or a moderator agrees. A report about someone
 underage counts at once, whoever sends it.
+
+Accounts that signed in on the same phone count as one person. The app makes a random id for the phone
+and sends it as `phoneId` when someone signs up, signs in or renews a session. It is kept in
+`member_phones` and on the reports themselves, so deleting an account does not undo it. Couples who
+share a phone count once too. Reinstalling the app on Android makes a new id.
