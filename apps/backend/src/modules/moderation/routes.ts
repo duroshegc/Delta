@@ -44,7 +44,6 @@ export const moderationRoutes = new Elysia()
         data: {
           report: serializeReport(result.report),
           moderationCase: serializeCase(result.case),
-          trustScore: serializeTrustScore(result.trustScore),
         },
       };
     },
@@ -214,16 +213,6 @@ function serializeBlock(block: any) {
     blockedUserId: block.blockedUserId.toString(),
     reason: block.reason,
     createdAt: block.createdAt,
-  };
-}
-
-function serializeTrustScore(score: any) {
-  return {
-    userId: score.userId.toString(),
-    score: score.score,
-    riskLevel: score.riskLevel,
-    restrictions: score.restrictions,
-    factors: score.factors,
   };
 }
 

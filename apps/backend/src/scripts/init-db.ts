@@ -7,8 +7,9 @@
  * Usage: bun run src/scripts/init-db.ts
  */
 
-import { connectDatabase, disconnectDatabase } from "../config/database";
+import { connectDatabase, disconnectDatabase, getDatabase } from "../config/database";
 import { logger } from "../config/logger";
+import { SafetyService } from "../lib/safety-service";
 
 async function main() {
   try {
@@ -16,6 +17,8 @@ async function main() {
 
     // Connect and initialize database
     await connectDatabase();
+    const checked = await new SafetyService(getDatabase()).recalculateAll();
+    logger.info({ checked }, "Trust scores follow the current rules");
 
     logger.info("✅ Database initialization completed successfully!");
 

@@ -9,6 +9,7 @@ import type {
   ReportSeverity,
   TrustScore,
 } from "../types/safety";
+import { isProfileComplete } from "./profile-service";
 import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from "../utils/errors";
 
 const SEVERITY_BY_CATEGORY: Record<ReportCategory, ReportSeverity> = {
@@ -20,6 +21,9 @@ const SEVERITY_BY_CATEGORY: Record<ReportCategory, ReportSeverity> = {
   underage: "critical",
   other: "low",
 };
+
+const countReporters = (reports: Report[]) =>
+  new Set(reports.map((report) => String(report.reporterUserId))).size;
 
 export class SafetyService {
   private reports: Collection<Report>;
@@ -130,6 +134,8 @@ export class SafetyService {
       blockedUserId: input.blockedUserId,
     });
 
+    if (result.deletedCount) await this.recalculateTrustScore(input.blockedUserId);
+
     return { deleted: result.deletedCount > 0 };
   }
 
@@ -174,6 +180,35 @@ export class SafetyService {
     return Array.from(blockedIds.values());
   }
 
+  /** What members choose themselves. It cannot undo a restriction. */
+  async setVisibility(
+    userId: ObjectId,
+    visibility: "active" | "paused" | "hidden",
+  ): Promise<Profile["visibility"]> {
+    const updated = await this.profiles.findOneAndUpdate(
+      { userId, visibility: { $ne: "restricted" } },
+      { $set: { visibility, updatedAt: new Date() } },
+      { returnDocument: "after" },
+    );
+    if (updated) return updated.visibility;
+    if (!(await this.profiles.findOne({ userId }))) throw new NotFoundError("Profile");
+    throw new AuthorizationError("Your profile is hidden while our team looks into reports about it");
+  }
+
+  /** Applies the rules of today to whoever was reported or restricted before. */
+  async recalculateAll(): Promise<number> {
+    const [reports, restricted] = await Promise.all([
+      this.reports.find({}).project<Report>({ reportedUserId: 1 }).toArray(),
+      this.profiles.find({ visibility: "restricted" }).project<Profile>({ userId: 1 }).toArray(),
+    ]);
+    const ids = new Map(
+      [...reports.map((report) => report.reportedUserId), ...restricted.map((p) => p.userId)]
+        .map((id) => [String(id), id]),
+    );
+    for (const id of ids.values()) await this.recalculateTrustScore(id);
+    return ids.size;
+  }
+
   async getTrustScore(userId: ObjectId): Promise<TrustScore> {
     return (await this.trustScores.findOne({ userId })) || this.recalculateTrustScore(userId);
   }
@@ -184,11 +219,18 @@ export class SafetyService {
       this.blocks.find({ blockedUserId: userId }).toArray(),
       this.profiles.findOne({ userId }),
     ]);
-    const highSeverityReports = reports.filter((report) =>
-      ["high", "critical"].includes(report.severity),
-    ).length;
+    // One voice each, however often they report, and none for a dismissed report.
+    const standing = reports.filter((report) => report.status !== "dismissed");
+    const reporters = countReporters(standing);
+    const severe = standing.filter((report) => ["high", "critical"].includes(report.severity));
+    const highSeverityReports = countReporters(severe);
+    // One person's word is not enough to take anything away, unless someone may
+    // be underage or a moderator agreed. Escalating makes a report critical.
+    const holds =
+      highSeverityReports >= 2 ||
+      severe.some((report) => report.severity === "critical" || report.status === "resolved");
     const verificationPoints = profile?.verificationStatus === "verified" ? 20 : 0;
-    const reportPenalty = Math.min(75, reports.length * 8 + highSeverityReports * 52);
+    const reportPenalty = Math.min(75, reporters * 8 + (holds ? highSeverityReports * 52 : 0));
     const blockPenalty = Math.min(20, blocks.length * 5);
     const score = Math.max(0, Math.min(100, 80 + verificationPoints - reportPenalty - blockPenalty));
     const riskLevel =
@@ -211,7 +253,7 @@ export class SafetyService {
           restrictions,
           factors: {
             verificationStatus: verificationPoints,
-            reportCount: reports.length,
+            reportCount: reporters,
             highSeverityReports,
             blockCount: blocks.length,
             accountAge: 0,
@@ -224,10 +266,20 @@ export class SafetyService {
       { upsert: true, returnDocument: "after" },
     );
 
-    if (riskLevel === "critical") {
+    if (profile && riskLevel === "critical" && profile.visibility !== "restricted") {
       await this.profiles.updateOne(
-        { userId },
-        { $set: { visibility: "restricted", updatedAt: now } },
+        { userId, visibility: profile.visibility },
+        {
+          $set: {
+            visibility: "restricted", visibilityBefore: profile.visibility, updatedAt: now,
+          },
+        },
+      );
+    } else if (profile?.visibility === "restricted" && riskLevel !== "critical") {
+      const before = profile.visibilityBefore ?? (isProfileComplete(profile) ? "active" : "hidden");
+      await this.profiles.updateOne(
+        { userId, visibility: "restricted" },
+        { $set: { visibility: before, updatedAt: now }, $unset: { visibilityBefore: "" } },
       );
     }
 

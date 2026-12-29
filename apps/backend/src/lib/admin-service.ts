@@ -4,6 +4,7 @@ import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
 import type { AuditLog, ModerationCase, Report, StaffNote, TrustScore } from "../types/safety";
 import { hashPassword } from "./password";
+import { SafetyService } from "./safety-service";
 import { samePhotoOwners, ScamRiskService } from "./scam-risk";
 import { isVerification, VerificationService } from "./verification-service";
 import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from "../utils/errors";
@@ -521,6 +522,7 @@ export class AdminService {
         },
       );
     }
+    await new SafetyService(this.db).recalculateTrustScore(report.reportedUserId);
     await this.createAuditLog({
       actorId: input.actorId,
       targetUserId: report.reportedUserId,

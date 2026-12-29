@@ -44,6 +44,73 @@ describe("safety and admin", () => {
     );
   });
 
+  it("takes nothing away on one person's word, and gives it back when reports are dismissed", async () => {
+    const { db, users } = await seedSafetyDb();
+    const safety = new SafetyService(db as any);
+    const admin = new AdminService(db as any);
+    const profiles = db.collection(COLLECTIONS.PROFILES);
+    const visibility = async () => (await profiles.findOne({ userId: users.bob }))?.visibility;
+    await profiles.updateOne(
+      { userId: users.bob }, { $set: { verificationStatus: "none", visibility: "paused" } });
+    const report = (reporterUserId: ObjectId, category: "scam" | "underage" = "scam") =>
+      safety.submitReport({
+        reporterUserId, reportedUserId: users.bob, category, description: "Report", evidenceMediaIds: [],
+      });
+    const act = (reportId: ObjectId, action: "dismiss" | "resolve" | "escalate") =>
+      admin.actOnReport({
+        actorId: users.admin, actorRole: "moderator", reportId, action, reason: "Looked into it",
+      });
+
+    const first = await report(users.alice);
+    const again = await report(users.alice);
+    assert.equal(again.trustScore.factors.reportCount, 1);
+    assert.equal(again.trustScore.restrictions.canLike, true);
+    assert.equal(again.trustScore.restrictions.canLiveMatch, true);
+    assert.equal(again.trustScore.restrictions.requiresReview, true);
+    assert.equal(await visibility(), "paused");
+
+    // A second person says the same.
+    const second = await report(new ObjectId());
+    assert.equal(second.trustScore.restrictions.canLike, false);
+    assert.equal(await visibility(), "restricted");
+    await assert.rejects(() => safety.setVisibility(users.bob, "active"), AuthorizationError);
+    assert.equal(await visibility(), "restricted");
+
+    // Dismissed: back to how the member had it.
+    await act(second.report._id, "dismiss");
+    assert.equal(await visibility(), "paused");
+    assert.equal(await safety.setVisibility(users.bob, "active"), "active");
+
+    // A moderator agrees with a single report.
+    await act(first.report._id, "resolve");
+    assert.equal(await visibility(), "restricted");
+    await act(first.report._id, "dismiss");
+    await act(again.report._id, "escalate");
+    assert.equal(await visibility(), "restricted");
+    await act(again.report._id, "dismiss");
+    assert.equal((await safety.getTrustScore(users.bob)).score, 80);
+
+    // Possibly a child: at once.
+    const underage = await report(users.alice, "underage");
+    assert.equal(await visibility(), "restricted");
+    await act(underage.report._id, "dismiss");
+    assert.equal(await visibility(), "active");
+  });
+
+  it("gives people back what an old rule took", async () => {
+    const { db, users } = await seedSafetyDb();
+    const safety = new SafetyService(db as any);
+    await safety.submitReport({
+      reporterUserId: users.alice, reportedUserId: users.bob, category: "scam",
+      description: "Report", evidenceMediaIds: [],
+    });
+    const profiles = db.collection(COLLECTIONS.PROFILES);
+    await profiles.updateOne(
+      { userId: users.bob }, { $set: { visibility: "restricted", visibilityBefore: "active" } });
+    assert.equal(await safety.recalculateAll(), 1);
+    assert.equal((await profiles.findOne({ userId: users.bob }))?.visibility, "active");
+  });
+
   it("blocks users and prevents matching interactions", async () => {
     const { db, users } = await seedSafetyDb();
     await new SafetyService(db as any).blockUser({

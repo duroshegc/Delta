@@ -68,6 +68,8 @@ export interface Profile {
 
   // Visibility & Status
   visibility: ProfileVisibility;
+  /** What it goes back to after a restriction */
+  visibilityBefore?: ProfileVisibility;
   completionScore: number; // 0-100, calculated
 
   // Metadata

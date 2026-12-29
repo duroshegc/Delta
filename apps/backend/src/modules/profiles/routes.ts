@@ -477,26 +477,11 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
     "/me/visibility",
     async (context) => {
       const { user, body } = context as any;
-      const db = getDatabase();
-
       const validatedData = visibilityUpdateSchema.parse(body);
-
-      const result = await db
-        .collection<Profile>(COLLECTIONS.PROFILES)
-        .findOneAndUpdate(
-          { userId: new ObjectId(user.userId) },
-          {
-            $set: {
-              visibility: validatedData.visibility,
-              updatedAt: new Date(),
-            },
-          },
-          { returnDocument: "after" },
-        );
-
-      if (!result) {
-        throw new NotFoundError("Profile not found");
-      }
+      const visibility = await new SafetyService(getDatabase()).setVisibility(
+        new ObjectId(user.userId),
+        validatedData.visibility,
+      );
 
       logger.info(
         { userId: user.userId, visibility: validatedData.visibility },
@@ -507,7 +492,7 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
         success: true,
         message: "Visibility updated successfully",
         data: {
-          visibility: result.visibility,
+          visibility,
         },
       };
     },
