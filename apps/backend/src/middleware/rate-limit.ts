@@ -1,3 +1,4 @@
+import { env } from "../config/env";
 import type { Elysia } from "elysia";
 import { rateLimiter } from "../lib/rate-limiter";
 import { RateLimitError } from "../utils/errors";
@@ -18,7 +19,9 @@ interface RateLimitOptions {
 /**
  * Get client IP address from request
  */
-function getClientIp(request: Request): string {
+export function getClientIp(request: Request, trusted = env.CLIENT_IP_HEADER): string {
+  if (trusted) return request.headers.get(trusted)?.trim() || "unknown";
+
   const fly = request.headers.get("fly-client-ip");
   if (fly?.trim()) return fly.trim();
 

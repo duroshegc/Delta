@@ -21,7 +21,7 @@
       Settings opens them. Check that we own `delta.app`, which the support address uses.
 - [ ] **Android release key.** See "Release builds" in `apps/flutter/README.md`. Keep a backup.
 - [ ] **iPhone build.** Needs a Mac with Xcode and an Apple Developer account. Never run on iOS yet.
-- [ ] **Photo upload** tested with real ImageKit keys, and the verification video: filmed on a real
+- [ ] **Photo upload** tested on real phones, and the verification video: filmed on a real
       phone, played in the dashboard, and deleted once it has been checked.
 - [ ] **Store listings:** screenshots, descriptions, age rating. Do not use the demo photos, which are
       stock pictures.

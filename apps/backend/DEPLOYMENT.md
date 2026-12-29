@@ -4,7 +4,7 @@
 
 - MongoDB Atlas or compatible MongoDB
 - Upstash Redis
-- ImageKit for media
+- A private bucket for photos and videos, in MEGA S4 or other S3-compatible storage
 - LiveKit for live calls
 - SMTP credentials for email
 - Apple shared secret and Google Play service account JSON before production purchases
@@ -23,7 +23,8 @@ Use `.env.example` as the source of truth. Production must provide:
 - `JWT_ACCESS_SECRET`
 - `JWT_REFRESH_SECRET`
 - `SMTP_*`
-- `IMAGEKIT_*`
+- `S4_*`
+- `CLIENT_IP_HEADER`, the header the proxy puts the visitor's address in. Without it, rate limits can be avoided with a made-up header
 - `LIVEKIT_*`. Also add `https://<api host>/livekit/webhook` as a webhook in the LiveKit project, signed with the same API key. Without it every live call ends after `JOIN_TIMEOUT_SECONDS`.
 - `APPLE_BUNDLE_ID` (default `com.delta.mobile`; must match the iPhone app)
 - `APPLE_IAP_SHARED_SECRET` (only for receipts from old iOS versions)

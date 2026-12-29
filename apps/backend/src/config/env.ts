@@ -29,10 +29,11 @@ const envSchema = z.object({
   UPSTASH_REDIS_REST_URL: z.string().url(),
   UPSTASH_REDIS_REST_TOKEN: z.string().min(1),
 
-  // ImageKit
-  IMAGEKIT_PUBLIC_KEY: z.string().optional().or(z.literal("")),
-  IMAGEKIT_PRIVATE_KEY: z.string().optional().or(z.literal("")),
-  IMAGEKIT_URL_ENDPOINT: z.string().url().optional().or(z.literal("")),
+  // Photos and videos: MEGA S4, or any other S3-compatible storage
+  S4_ENDPOINT: z.string().url().optional().or(z.literal("")),
+  S4_BUCKET: z.string().optional().or(z.literal("")),
+  S4_ACCESS_KEY: z.string().optional().or(z.literal("")),
+  S4_SECRET_KEY: z.string().optional().or(z.literal("")),
 
   // LiveKit
   LIVEKIT_URL: z.string().optional().or(z.literal("")),
@@ -106,6 +107,11 @@ const envSchema = z.object({
     .default("info"),
 
   // Rate limits
+  /**
+   * The header that the proxy in front puts the visitor's address in, such as
+   * cf-connecting-ip behind Cloudflare. Anyone can send the other ones.
+   */
+  CLIENT_IP_HEADER: z.string().optional().or(z.literal("")),
   AUTH_RATE_LIMIT_MAX: z.string().default("20").transform(Number),
   AUTH_RATE_LIMIT_WINDOW_SECONDS: z.string().default("300").transform(Number),
 });

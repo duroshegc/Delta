@@ -10,14 +10,13 @@
 
 import { PNG } from "pngjs";
 import { ObjectId, type Db } from "mongodb";
-import { env } from "../config";
 import { logger } from "../config/logger";
 import { COLLECTIONS } from "../types/database";
 import type { Media } from "../types/media";
-import { isOurFile } from "./imagekit";
+import { hasStorage, isOurPhoto, photoAsSquare } from "./storage";
 
 const SIZE = 32;
-/** Twice that is downloaded, to have enough left after trimming. */
+/** Twice that is fetched, to have enough left after trimming. */
 const FETCHED = 2 * SIZE;
 /** How much of the width and height stays */
 const TRIMS = [0.95, 0.9, 0.85, 0.8, 0.75, 0.7];
@@ -152,19 +151,7 @@ export function brightness(png: Buffer): number[][] {
   );
 }
 
-/** ImageKit makes the picture small, so nothing large is downloaded or opened here. */
-export async function fetchSmall(url: string): Promise<Buffer> {
-  const response = await fetch(`${url.split(/[?#]/)[0]}?tr=w-${FETCHED},h-${FETCHED},c-force,f-png`, {
-    signal: AbortSignal.timeout(8_000),
-    redirect: "error",
-  });
-  if (!response.ok) throw new Error(`Photo not available: ${response.status}`);
-  const file = Buffer.from(await response.arrayBuffer());
-  if (file.length > 100_000) throw new Error("Not a small picture");
-  return file;
-}
-
-const canFetch = (url: string) => Boolean(env.IMAGEKIT_URL_ENDPOINT) && isOurFile(url);
+const fetchSmall: FetchPhoto = (url) => photoAsSquare(url, FETCHED);
 
 /** Fingerprints one photo and notes on both sides where else it is. */
 export async function matchPhoto(
@@ -211,7 +198,7 @@ export async function matchNewPhotos(
   limit = 100,
   fetchPhoto?: FetchPhoto,
 ): Promise<ObjectId[]> {
-  if (!fetchPhoto && !env.IMAGEKIT_URL_ENDPOINT) return [];
+  if (!fetchPhoto && !hasStorage()) return [];
   const photos = await db
     .collection<Media>(COLLECTIONS.MEDIA)
     .find({
@@ -224,7 +211,7 @@ export async function matchNewPhotos(
     .toArray();
   const found: ObjectId[] = [];
   for (const photo of photos) {
-    if (!fetchPhoto && !canFetch(photo.url)) {
+    if (!fetchPhoto && !isOurPhoto(photo.url)) {
       await db.collection<Media>(COLLECTIONS.MEDIA)
         .updateOne({ _id: photo._id }, { $set: { fingerprint: null } });
       continue;

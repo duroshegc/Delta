@@ -9,7 +9,7 @@ export default function PrivacyPage() {
       <p>If you verify your profile, you film a short video without sound, and a person on our team compares it with your profile photos. We do not use face recognition. Other members never see the video, and we delete it after the check. Until you are verified, some features are limited and others can see that you are not verified yet.</p>
       <p>If you allow notifications, we keep an identifier for your phone so that we can send them. It is removed when you sign out. Notifications do not contain the text of messages.</p>
       <p>With permission, we update your approximate profile location for discovery and at the start of each refined live search. Free surprise calls are worldwide and do not require device location. If you say that you are open to surprise calls, we store when that period ends and when your app was last open, and delete this when the period ends or you stop. Travel Mode saves a separate destination and labels your profile as visiting while active. Live search does not send your coordinates to other members. Live video media is processed by LiveKit for the call and is not stored by Delta unless you upload a clip as report evidence.</p>
-      <p>We use MongoDB, Redis, ImageKit, LiveKit, Firebase (notifications), SMTP, and mobile stores as processors. We do not sell personal data. You can request deletion through in-app account delete or by emailing support.</p>
+      <p>We use MongoDB, Redis, MEGA (photo and video storage), Cloudflare, LiveKit, Firebase (notifications), SMTP, and mobile stores as processors. We do not sell personal data. You can request deletion through in-app account delete or by emailing support.</p>
     </div>
   );
 }

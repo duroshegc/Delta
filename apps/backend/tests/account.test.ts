@@ -42,7 +42,7 @@ describe("accounts", () => {
     const { db, ada, service } = await seed();
     const deleted: string[] = [];
     await service.erase(ada, async (fileId) => {
-      if (fileId === "a2") throw new Error("ImageKit is down");
+      if (fileId === "a2") throw new Error("The storage is down");
       deleted.push(fileId);
     });
 

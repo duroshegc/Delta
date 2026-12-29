@@ -53,6 +53,8 @@ class ApiClient {
             final newToken = await _refreshFuture;
             if (newToken != null && newToken.isNotEmpty) {
               request.headers['Authorization'] = 'Bearer $newToken';
+              // A form can only be sent once.
+              if (request.data case final FormData form) request.data = form.clone();
               try {
                 final retryResponse = await dio.fetch<dynamic>(request);
                 handler.resolve(retryResponse);

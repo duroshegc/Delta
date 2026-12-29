@@ -23,7 +23,13 @@ class _PhotoGridState extends ConsumerState<PhotoGrid> {
 
   Future<void> _addPhoto() async {
     try {
-      final picked = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+      // Larger than what is kept, but much smaller than what a phone takes.
+      final picked = await _picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+        maxWidth: 2048,
+        maxHeight: 2048,
+      );
       if (picked == null) return;
       setState(() => _uploading = true);
       final bytes = await picked.readAsBytes();

@@ -1,7 +1,7 @@
 # Delta API
 
 Accounts, profiles, discovery, matches, chat, video calls, the delts wallet, safety and admin.
-Bun, Elysia and MongoDB, with Upstash Redis for rate limits, ImageKit for photos and LiveKit for
+Bun, Elysia and MongoDB, with Upstash Redis for rate limits, S3-compatible storage (MEGA S4) for photos and LiveKit for
 video.
 
 ## Run
@@ -39,7 +39,7 @@ bun run test
 
 ## Endpoints
 
-`/swagger` has the full, current list. Send `Authorization: Bearer <accessToken>`; tokens last 15
+`/swagger` has the full, current list, except in production. Send `Authorization: Bearer <accessToken>`; tokens last 15
 minutes and `/auth/refresh` renews them.
 
 | Area | Paths |
@@ -205,7 +205,7 @@ A super like costs 3 delts (`agreedCost` on `POST /likes`) and one of the likes 
   the same time. They are not paired again within five minutes, or if one blocked the other.
 - **Nobody gets push notifications:** set `FCM_SERVICE_ACCOUNT_JSON`, and build the app with the
   Firebase settings in its README.
-- **Photos do not upload:** check the three `IMAGEKIT_*` settings.
+- **Photos do not upload:** check the four `S4_*` settings with `bun run test:media`.
 
 ## Scams and copied photos
 
@@ -215,7 +215,7 @@ The score never limits or closes an account.
 
 - `scam-signs.ts` recognises asking for money and moving to another app. Mostly English for now.
 - `photo-match.ts` compares pictures, not faces. It finds copies that were resized, recoloured,
-  mirrored or trimmed by up to 30%, and needs ImageKit to be set up. Run `bun run db:init` once for its
+  mirrored or trimmed by up to 30%, and needs the photo storage to be set up. Run `bun run db:init` once for its
   index. Photos from before are compared by themselves, 100 at a time.
 
 ## Reports and automatic limits

@@ -17,7 +17,7 @@ and the original specs in `docs/`; the code has moved on from both.
 
 ## Host the API
 
-1. Provision MongoDB, Upstash Redis, ImageKit, LiveKit, and SMTP.
+1. Provision MongoDB, Upstash Redis, S3-compatible storage (MEGA S4), LiveKit, and SMTP.
 2. Copy `apps/backend/.env.example` and set production values. `APP_ENV=production`.
 3. Run `bun install`, `bun run typecheck`, `bun run db:init`.
 4. Start the API with `bun src/index.ts` (or the platform's Bun start).
@@ -27,7 +27,7 @@ and the original specs in `docs/`; the code has moved on from both.
 
 Vercel can serve HTTP routes. Live-match WebSockets (`/live-match/events`) and the worker do not run as Vercel serverless functions. Use Render, Railway, Fly, or Koyeb for those.
 
-Health check: `GET /health`. Docs: `/swagger`.
+Health check: `GET /health`. Docs: `/swagger`, except in production.
 
 ## Host the dashboard
 

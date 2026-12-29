@@ -16,20 +16,6 @@ export const mediaTypeSchema = z.enum([
   "report_evidence",
 ]);
 
-// Upload completion schema
-export const mediaUploadCompleteSchema = z.object({
-  fileId: z.string().min(1, "File ID is required"),
-  url: z.string().url("Invalid URL"),
-  thumbnailUrl: z.string().url("Invalid thumbnail URL"),
-  mediaType: mediaTypeSchema,
-  mimeType: z.string().min(1, "MIME type is required"),
-  size: z.number().positive("Size must be positive"),
-  width: z.number().positive().optional(),
-  height: z.number().positive().optional(),
-  duration: z.number().positive().optional(),
-  challengeId: z.string().optional(),
-});
-
 // Moderation status update schema
 export const moderationStatusSchema = z.object({
   status: z.enum([

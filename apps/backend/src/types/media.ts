@@ -3,7 +3,7 @@ import type { MediaType, ModerationStatus } from "./database";
 
 /**
  * Media Type Definitions
- * Handles media uploads via ImageKit CDN
+ * See lib/storage.ts
  */
 
 type Print = { wave: string; edge: string };
@@ -12,10 +12,11 @@ export interface Media {
   _id: ObjectId;
   userId: ObjectId;
 
-  // ImageKit Info
-  fileId: string; // ImageKit file ID
-  url: string; // Full URL to the media
-  thumbnailUrl: string; // Thumbnail URL
+  // Where it is kept
+  fileId: string; // Path in the bucket
+  /** Both are empty for private files: linksTo makes links that expire. */
+  url: string;
+  thumbnailUrl: string;
 
   // Media Details
   mediaType: MediaType;
@@ -44,30 +45,6 @@ export interface Media {
   // Metadata
   createdAt: Date;
   updatedAt: Date;
-}
-
-/**
- * ImageKit authentication parameters
- */
-export interface ImageKitAuthParams {
-  token: string;
-  expire: number;
-  signature: string;
-}
-
-/**
- * Media upload completion request
- */
-export interface MediaUploadComplete {
-  fileId: string;
-  url: string;
-  thumbnailUrl: string;
-  mediaType: MediaType;
-  mimeType: string;
-  size: number;
-  width?: number;
-  height?: number;
-  duration?: number;
 }
 
 /**

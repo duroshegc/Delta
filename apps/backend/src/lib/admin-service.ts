@@ -6,6 +6,7 @@ import type { AuditLog, ModerationCase, Report, StaffNote, TrustScore } from "..
 import { hashPassword } from "./password";
 import { byPerson, SafetyService } from "./safety-service";
 import { samePhotoOwners, ScamRiskService } from "./scam-risk";
+import { linksTo } from "./storage";
 import { isVerification, VerificationService } from "./verification-service";
 import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from "../utils/errors";
 
@@ -281,8 +282,8 @@ export class AdminService {
       verifiedMember: verified.has(String(item.userId)),
       mediaType: item.mediaType,
       status: item.moderationStatus,
-      url: item.url,
-      thumbnail: item.thumbnailUrl || item.url,
+      url: linksTo(item).url,
+      thumbnail: linksTo(item).thumbnailUrl,
       note: item.moderationNotes,
       submittedAt: item.createdAt,
       /** To compare with: is this the same person? */

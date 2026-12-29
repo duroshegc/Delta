@@ -7,7 +7,7 @@ import { globalRateLimit } from "./middleware/rate-limit";
 import { authRoutes } from "./modules/auth/routes";
 import { userRoutes } from "./modules/users/routes";
 import { profileRoutes } from "./modules/profiles/routes";
-import { mediaRoutes } from "./modules/media/routes";
+import { mediaFileRoutes, mediaRoutes } from "./modules/media/routes";
 import { discoveryRoutes } from "./modules/discovery/routes";
 import { likeRoutes, matchRoutes } from "./modules/matches/routes";
 import { chatRoutes } from "./modules/chat/routes";
@@ -65,6 +65,40 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 
 const startedAt = new WeakMap<Request, number>();
 
+/** A list of every endpoint, which strangers do not need. */
+const hasDocs = env.APP_ENV !== "production";
+const apiDocs = hasDocs
+  ? swagger({
+    documentation: {
+      info: {
+        title: "Delta API",
+        version: "1.0.0",
+        description: "Dating and Live Social Discovery Platform API",
+      },
+      tags: [
+        { name: "Health", description: "Health check endpoints" },
+        { name: "Auth", description: "Authentication endpoints" },
+        { name: "Users", description: "User management endpoints" },
+        { name: "Profiles", description: "Profile management endpoints" },
+        { name: "Discovery", description: "Profile discovery endpoints" },
+        { name: "Matches", description: "Match management endpoints" },
+        { name: "Chat", description: "Chat and messaging endpoints" },
+        {
+          name: "Media",
+          description: "Media upload and management endpoints",
+        },
+        { name: "Wallet", description: "Delt token wallet endpoints" },
+        { name: "Live Match", description: "Live matching endpoints" },
+        {
+          name: "Moderation",
+          description: "Moderation and safety endpoints",
+        },
+        { name: "Admin", description: "Admin dashboard endpoints" },
+      ],
+    },
+  })
+  : new Elysia();
+
 const app = new Elysia()
   .onRequest(({ request }) => {
     startedAt.set(request, performance.now());
@@ -82,37 +116,7 @@ const app = new Elysia()
       allowedHeaders: ["Content-Type", "Authorization", "Cookie"],
     }),
   )
-  .use(
-    swagger({
-      documentation: {
-        info: {
-          title: "Delta API",
-          version: "1.0.0",
-          description: "Dating and Live Social Discovery Platform API",
-        },
-        tags: [
-          { name: "Health", description: "Health check endpoints" },
-          { name: "Auth", description: "Authentication endpoints" },
-          { name: "Users", description: "User management endpoints" },
-          { name: "Profiles", description: "Profile management endpoints" },
-          { name: "Discovery", description: "Profile discovery endpoints" },
-          { name: "Matches", description: "Match management endpoints" },
-          { name: "Chat", description: "Chat and messaging endpoints" },
-          {
-            name: "Media",
-            description: "Media upload and management endpoints",
-          },
-          { name: "Wallet", description: "Delt token wallet endpoints" },
-          { name: "Live Match", description: "Live matching endpoints" },
-          {
-            name: "Moderation",
-            description: "Moderation and safety endpoints",
-          },
-          { name: "Admin", description: "Admin dashboard endpoints" },
-        ],
-      },
-    }),
-  )
+  .use(apiDocs)
   // Enhanced error handling middleware
   .use(errorHandler)
   .onBeforeHandle(async ({ request }) => {
@@ -140,7 +144,9 @@ const app = new Elysia()
   .onBeforeHandle(async (context) => {
     if (env.APP_ENV !== "production") return;
     const path = new URL(context.request.url).pathname;
-    if (path === "/health" || path === "/" || path.startsWith("/swagger")) return;
+    if (path === "/health" || path === "/") return;
+    // One screen shows many photos, and each count is a request to Redis.
+    if (path.startsWith("/media/files/")) return;
     await globalRateLimit()(context);
   })
   .get(
@@ -193,7 +199,7 @@ const app = new Elysia()
       name: "Delta API",
       version: "1.0.0",
       description: "Dating and Live Social Discovery Platform",
-      documentation: "/swagger",
+      ...(hasDocs ? { documentation: "/swagger" } : {}),
       health: "/health",
     }),
     {
@@ -205,6 +211,7 @@ const app = new Elysia()
     },
   )
   .use(waitlistRoutes)
+  .use(mediaFileRoutes)
   // Mount authentication routes
   .use(authRoutes)
   // Mount user management routes
@@ -247,7 +254,7 @@ async function startServer() {
           port: env.PORT,
           environment: env.APP_ENV,
           url: `http://localhost:${env.PORT}`,
-          swagger: `http://localhost:${env.PORT}/swagger`,
+          ...(hasDocs ? { swagger: `http://localhost:${env.PORT}/swagger` } : {}),
         },
         "🚀 Delta API server started",
       );

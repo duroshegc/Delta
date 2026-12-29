@@ -2,6 +2,8 @@
 /// flutter test test/live_api_test.dart --dart-define=DELTA_E2E_URL=http://127.0.0.1:3000
 library;
 
+import 'dart:ui' as ui;
+
 import 'package:delta_flutter/core/api/api_client.dart';
 import 'package:delta_flutter/features/auth/auth_api.dart';
 import 'package:delta_flutter/features/discovery/discovery_provider.dart';
@@ -19,6 +21,13 @@ import 'session_test.dart' show MemoryTokenStorage;
 
 const _url = String.fromEnvironment('DELTA_E2E_URL');
 const _password = 'Passw0rd!x';
+
+Future<List<int>> _photo() async {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawColor(const ui.Color(0xFFC04060), ui.BlendMode.src);
+  final image = await recorder.endRecording().toImage(1000, 1000);
+  return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+}
 
 class _Member {
   _Member(this.name, this.gender, this.wants);
@@ -55,20 +64,9 @@ class _Member {
       ),
     );
     expect((await AuthApi(client).me()).profileComplete, isTrue);
+    final photo = await _photo();
     for (var i = 0; i < minPhotos; i++) {
-      await client.dio.post<dynamic>(
-        '/media/complete',
-        data: {
-          'fileId': '$name-$stamp-$i',
-          'url': 'https://ik.imagekit.io/demo/default-image.jpg',
-          'thumbnailUrl': 'https://ik.imagekit.io/demo/default-image.jpg',
-          'mediaType': 'profile_image',
-          'mimeType': 'image/jpeg',
-          'size': 1000,
-          'width': 1000,
-          'height': 1000,
-        },
-      );
+      await ProfileApi(client).uploadPhoto(bytes: photo, fileName: 'photo.png', position: i);
     }
     final beforeSave = await ProfileApi(client).getMine();
     expect(beforeSave!.visible, isFalse);

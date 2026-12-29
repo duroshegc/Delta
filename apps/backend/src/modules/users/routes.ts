@@ -15,7 +15,7 @@ import { resendConfirmation, revokeAllUserSessions } from "../../lib/auth-servic
 import { PushService } from "../../lib/push-service";
 import { AccountService } from "../../lib/account-service";
 import { sendEmailChangeEmail } from "../../lib/email";
-import { deleteFile } from "../../lib/imagekit";
+import { deleteFile } from "../../lib/storage";
 import { DEFAULT_PREFERENCES } from "../../types/preferences";
 import { updatePreferencesSchema } from "./schemas";
 import { COLLECTIONS } from "../../types/database";

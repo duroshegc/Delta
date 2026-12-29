@@ -1,7 +1,7 @@
+import type { Blob as BufferBlob } from "node:buffer";
 import { Elysia, t } from "elysia";
 import { ObjectId } from "mongodb";
 import { getDatabase } from "../../config/database";
-import { env } from "../../config";
 import { logger } from "../../config/logger";
 import { checkNewPhoto } from "../../lib/scam-risk";
 import { AdminService, MODERATOR_ROLES } from "../../lib/admin-service";
@@ -15,11 +15,18 @@ import {
 } from "../../utils/errors";
 import { COLLECTIONS } from "../../types/database";
 import {
-  mediaUploadCompleteSchema,
   moderationStatusSchema,
   validateMediaConstraints,
 } from "./schemas";
-import { generateUploadAuth, deleteFile, isOurFile } from "../../lib/imagekit";
+import {
+  deleteFile,
+  linksTo,
+  openPublic,
+  preparePicture,
+  storePicture,
+  storeVideo,
+  videoType,
+} from "../../lib/storage";
 import { isVerification, VerificationService } from "../../lib/verification-service";
 import type { Media } from "../../types/media";
 import type { Profile } from "../../types/profile";
@@ -29,59 +36,41 @@ import { MEDIA_LIMITS } from "../../types/media";
  * Media management routes
  *
  * Endpoints:
- * - POST /media/upload-auth - Generate ImageKit auth for upload
- * - POST /media/complete - Complete upload and store metadata
+ * - GET /media/files/:name - A photo or profile video, for anyone with its address
+ * - POST /media/upload - Upload a photo or video
  * - GET /media/me - List user's media
  * - DELETE /media/:mediaId - Delete media
  * - PATCH /media/:mediaId/status - Update moderation status (admin)
  */
 
+/** Apart from the rest, as pictures load without signing in. */
+export const mediaFileRoutes = new Elysia({ prefix: "/media/files" }).get(
+  "/:name",
+  async ({ params }) => {
+    const file = await openPublic(params.name);
+    if ("link" in file) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: file.link, "Cache-Control": "private, max-age=600" },
+      });
+    }
+    return new Response(new Uint8Array(file.picture), {
+      headers: {
+        "Content-Type": "image/jpeg",
+        // A day, so that a deleted photo does not stay in caches for long.
+        "Cache-Control": "public, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  },
+  {
+    params: t.Object({ name: t.String({ maxLength: 60 }) }),
+    detail: { tags: ["Media"], summary: "Get a photo or profile video" },
+  },
+);
+
 export const mediaRoutes = new Elysia({ prefix: "/media" })
   .use(requireAuth)
-
-  // Generate upload authentication
-  .post(
-    "/upload-auth",
-    async (context) => {
-      const { user, body } = context as any;
-
-      // Generate ImageKit authentication parameters
-      const authParams = generateUploadAuth(user.userId);
-
-      logger.info(
-        { userId: user.userId, mediaType: body.mediaType },
-        "Generated upload auth",
-      );
-
-      return {
-        success: true,
-        data: {
-          ...authParams,
-          publicKey: process.env.IMAGEKIT_PUBLIC_KEY,
-          urlEndpoint: process.env.IMAGEKIT_URL_ENDPOINT,
-        },
-      };
-    },
-    {
-      body: t.Object({
-        mediaType: t.Union([
-          t.Literal("profile_image"),
-          t.Literal("profile_video"),
-          t.Literal("verification_selfie"),
-          t.Literal("verification_video"),
-          t.Literal("chat_image"),
-          t.Literal("chat_video"),
-          t.Literal("report_evidence"),
-        ]),
-      }),
-      detail: {
-        tags: ["Media"],
-        summary: "Generate upload authentication",
-        description:
-          "Generate ImageKit authentication parameters for client-side upload",
-      },
-    },
-  )
 
   // What to do in the verification video
   .post(
@@ -103,46 +92,50 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
     },
   )
 
-  // Complete upload and store metadata
+  // Upload a photo or video
   .post(
-    "/complete",
+    "/upload",
     async (context) => {
       const { user, body } = context as any;
       const db = getDatabase();
+      const file = body.file as Blob;
+      const mediaType = body.mediaType as Media["mediaType"];
 
-      // Validate request body
-      const validatedData = mediaUploadCompleteSchema.parse(body);
-
-      // Validate media constraints
-      const validation = validateMediaConstraints(validatedData);
-      if (!validation.valid) {
-        throw new ValidationError(validation.error!);
+      // By what is in the file, not by what the sender calls it.
+      const film = videoType(new Uint8Array(await (file as unknown as BufferBlob).slice(0, 12).arrayBuffer()));
+      const check = (more: { width?: number; height?: number } = {}) => {
+        const result = validateMediaConstraints({
+          mediaType,
+          mimeType: film ?? file.type.split(";")[0]!,
+          size: file.size,
+          duration: body.duration,
+          ...more,
+        });
+        if (!result.valid) throw new ValidationError(result.error!);
+      };
+      if (!film && file.type.startsWith("video/")) {
+        throw new ValidationError("This video could not be opened");
       }
-
-      // Anywhere else the picture could be swapped after a moderator saw it.
-      if (!isOurFile(validatedData.url) || !isOurFile(validatedData.thumbnailUrl)) {
-        throw new ValidationError("Upload the file through the app");
-      }
-
-      // A changed view of a file could hide that others have the same one.
-      if (/[/?&]tr[:=]/.test(validatedData.url)) {
-        throw new ValidationError("Send the address of the file itself");
-      }
+      check();
 
       // One picture proves little: it can be a photo of a photo.
-      if (validatedData.mediaType === "verification_selfie") {
+      if (mediaType === "verification_selfie") {
         throw new ValidationError("Update Delta to verify your profile with a short video");
       }
-      const isProof = validatedData.mediaType === "verification_video";
+      // Before the challenge is used up, so that a bad file can be replaced.
+      const picture = film ? undefined : await preparePicture(Buffer.from(await file.arrayBuffer()));
+      if (picture) check(picture);
+
+      const isProof = mediaType === "verification_video";
       const verification = new VerificationService(db);
       const steps = isProof
-        ? await verification.claim(new ObjectId(user.userId), validatedData.challengeId)
+        ? await verification.claim(new ObjectId(user.userId), body.challengeId)
         : undefined;
 
       // Check media count limits for profile media
       if (
-        validatedData.mediaType === "profile_image" ||
-        validatedData.mediaType === "profile_video"
+        mediaType === "profile_image" ||
+        mediaType === "profile_video"
       ) {
         const profile = await db
           .collection<Profile>(COLLECTIONS.PROFILES)
@@ -153,7 +146,7 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         }
 
         // Check photo limit
-        if (validatedData.mediaType === "profile_image") {
+        if (mediaType === "profile_image") {
           const photoCount = await db
             .collection<Media>(COLLECTIONS.MEDIA)
             .countDocuments({
@@ -169,7 +162,7 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         }
 
         // Check video limit
-        if (validatedData.mediaType === "profile_video") {
+        if (mediaType === "profile_video") {
           const videoCount = await db
             .collection<Media>(COLLECTIONS.MEDIA)
             .countDocuments({
@@ -185,19 +178,18 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         }
       }
 
+      const stored = film
+        ? await storeVideo(mediaType, file, film)
+        : await storePicture(mediaType, picture!);
+
       // Create media document
       const now = new Date();
       const media: Omit<Media, "_id"> = {
         userId: new ObjectId(user.userId),
-        fileId: validatedData.fileId,
-        url: validatedData.url,
-        thumbnailUrl: validatedData.thumbnailUrl,
-        mediaType: validatedData.mediaType as any,
-        mimeType: validatedData.mimeType,
-        size: validatedData.size,
-        width: validatedData.width,
-        height: validatedData.height,
-        duration: validatedData.duration,
+        ...stored,
+        mediaType,
+        ...(picture ? { width: picture.width, height: picture.height } : {}),
+        ...(body.duration ? { duration: body.duration } : {}),
         ...(steps ? { steps } : {}),
         moderationStatus: "pending",
         createdAt: now,
@@ -206,9 +198,13 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
 
       const result = await db
         .collection<Media>(COLLECTIONS.MEDIA)
-        .insertOne(media as any);
+        .insertOne(media as any)
+        .catch(async (error) => {
+          await deleteFile(stored.fileId).catch(() => undefined);
+          throw error;
+        });
 
-      if (validatedData.mediaType === "profile_image" && env.IMAGEKIT_URL_ENDPOINT) {
+      if (mediaType === "profile_image") {
         void checkNewPhoto(db, { ...media, _id: result.insertedId }).catch((error) =>
           logger.warn({ error }, "Could not compare a new photo"),
         );
@@ -217,11 +213,11 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
 
       // If profile media, add to profile
       if (
-        validatedData.mediaType === "profile_image" ||
-        validatedData.mediaType === "profile_video"
+        mediaType === "profile_image" ||
+        mediaType === "profile_video"
       ) {
         const field =
-          validatedData.mediaType === "profile_image" ? "photos" : "videos";
+          mediaType === "profile_image" ? "photos" : "videos";
         await db.collection<Profile>(COLLECTIONS.PROFILES).updateOne(
           { userId: new ObjectId(user.userId) },
           {
@@ -235,7 +231,7 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         {
           userId: user.userId,
           mediaId: result.insertedId.toString(),
-          mediaType: validatedData.mediaType,
+          mediaType: mediaType,
         },
         "Media upload completed",
       );
@@ -245,17 +241,14 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         message: "Media uploaded successfully",
         data: {
           id: result.insertedId.toString(),
-          url: media.url,
-          thumbnailUrl: media.thumbnailUrl,
+          ...linksTo(media),
           moderationStatus: media.moderationStatus,
         },
       };
     },
     {
       body: t.Object({
-        fileId: t.String({ minLength: 1 }),
-        url: t.String({ format: "uri" }),
-        thumbnailUrl: t.String({ format: "uri" }),
+        file: t.File(),
         mediaType: t.Union([
           t.Literal("profile_image"),
           t.Literal("profile_video"),
@@ -265,17 +258,14 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
           t.Literal("chat_video"),
           t.Literal("report_evidence"),
         ]),
-        mimeType: t.String(),
-        size: t.Number({ minimum: 1 }),
-        width: t.Optional(t.Number({ minimum: 1 })),
-        height: t.Optional(t.Number({ minimum: 1 })),
-        duration: t.Optional(t.Number({ minimum: 0 })),
+        duration: t.Optional(t.Numeric({ minimum: 0 })),
         challengeId: t.Optional(t.String()),
       }),
+      beforeHandle: userRateLimit(RATE_LIMITS.MEDIA_UPLOAD),
       detail: {
         tags: ["Media"],
-        summary: "Complete media upload",
-        description: "Store media metadata after successful upload to ImageKit",
+        summary: "Upload a photo or video",
+        description: "Checks the file, makes photos smaller and keeps it",
       },
     },
   )
@@ -309,8 +299,7 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         success: true,
         data: media.map((m) => ({
           id: m._id.toString(),
-          url: m.url,
-          thumbnailUrl: m.thumbnailUrl,
+          ...linksTo(m),
           mediaType: m.mediaType,
           mimeType: m.mimeType,
           size: m.size,
@@ -358,15 +347,15 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         throw new AuthorizationError("You can only delete your own media");
       }
 
-      // Delete from ImageKit
+      // Delete the file
       try {
         await deleteFile(media.fileId);
       } catch (error) {
         logger.error(
           { error, fileId: media.fileId },
-          "Failed to delete from ImageKit",
+          "Failed to delete the file",
         );
-        // Continue with database deletion even if ImageKit deletion fails
+        // Continue with database deletion even if that fails
       }
 
       // Remove from profile if profile media

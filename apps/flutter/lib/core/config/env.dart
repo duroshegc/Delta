@@ -7,8 +7,6 @@ class Env {
   static const String _configuredApiBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: '');
   static const String _configuredWsUrl = String.fromEnvironment('WEBSOCKET_URL', defaultValue: '');
   static const String livekitUrl = String.fromEnvironment('LIVEKIT_URL', defaultValue: '');
-  static const String imagekitPublicKey = String.fromEnvironment('IMAGEKIT_PUBLIC_KEY', defaultValue: '');
-  static const String imagekitUrlEndpoint = String.fromEnvironment('IMAGEKIT_URL_ENDPOINT', defaultValue: '');
 
   /// From the Firebase console. The app id differs between Android and iOS.
   static const String firebaseApiKey = String.fromEnvironment('FIREBASE_API_KEY');
@@ -60,4 +58,7 @@ class Env {
   }
 
   static const Duration apiTimeout = Duration(seconds: 30);
+
+  /// Videos take a while on a slow connection.
+  static const Duration uploadTimeout = Duration(minutes: 5);
 }

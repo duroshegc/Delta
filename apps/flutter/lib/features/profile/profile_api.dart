@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/config/env.dart';
 import '../../core/location.dart';
 import 'profile_models.dart';
 import 'verification_camera.dart';
@@ -163,7 +164,7 @@ class ProfileApi {
     required String fileName,
     required int position,
   }) async {
-    final completed = await _upload(bytes, fileName, 'profile_image', '/delta/profile');
+    final completed = await _upload(bytes, fileName, 'profile_image');
     return ProfilePhoto(
       id: (completed['id'] ?? '').toString(),
       url: (completed['url'] ?? '').toString(),
@@ -190,7 +191,6 @@ class ProfileApi {
         film.bytes,
         film.mimeType == 'video/quicktime' ? 'verification.mov' : 'verification.mp4',
         'verification_video',
-        '/delta/verification',
         mimeType: film.mimeType,
         extra: {'duration': seconds, 'challengeId': challengeId},
       );
@@ -198,46 +198,28 @@ class ProfileApi {
   Future<Map<String, dynamic>> _upload(
     List<int> bytes,
     String fileName,
-    String mediaType,
-    String folder, {
+    String mediaType, {
     String mimeType = 'image/jpeg',
     Map<String, Object> extra = const {},
   }) async {
-    final authRes = await _client.dio.post<Map<String, dynamic>>(
-      '/media/upload-auth',
-      data: {'mediaType': mediaType},
-    );
-    final auth = authRes.data!;
-    final uploadDio = Dio();
-    final form = FormData.fromMap({
-      'file': MultipartFile.fromBytes(bytes, filename: fileName),
-      'fileName': fileName,
-      'publicKey': auth['publicKey'],
-      'signature': auth['signature'],
-      'expire': auth['expire'].toString(),
-      'token': auth['token'],
-      'folder': folder,
-    });
-    final uploadRes = await uploadDio.post<Map<String, dynamic>>(
-      'https://upload.imagekit.io/api/v1/files/upload',
-      data: form,
-    );
-    final uploaded = uploadRes.data!;
-    final completeRes = await _client.dio.post<Map<String, dynamic>>(
-      '/media/complete',
-      data: {
-        'fileId': uploaded['fileId'],
-        'url': uploaded['url'],
-        'thumbnailUrl': uploaded['thumbnailUrl'] ?? uploaded['url'],
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      '/media/upload',
+      data: FormData.fromMap({
         'mediaType': mediaType,
-        'mimeType': mimeType,
-        'size': uploaded['size'],
-        'width': ?uploaded['width'],
-        'height': ?uploaded['height'],
         ...extra,
-      },
+        'file': MultipartFile.fromBytes(
+          bytes,
+          filename: fileName,
+          contentType: DioMediaType.parse(mimeType),
+        ),
+      }),
+      options: Options(
+        contentType: Headers.multipartFormDataContentType,
+        sendTimeout: Env.uploadTimeout,
+        receiveTimeout: Env.uploadTimeout,
+      ),
     );
-    return completeRes.data!;
+    return res.data!;
   }
 
   Future<void> removePhoto(String photoId) async {
