@@ -248,7 +248,7 @@ describe("Google Play", () => {
   const settings = { name: env.GOOGLE_PLAY_PACKAGE_NAME, account: env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON };
   before(() => {
     const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-    env.GOOGLE_PLAY_PACKAGE_NAME = "com.delta.mobile";
+    env.GOOGLE_PLAY_PACKAGE_NAME = "app.crosswirex.delta";
     env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = JSON.stringify({
       client_email: "test@example.com", private_key: privateKey.export({ type: "pkcs8", format: "pem" }),
     });

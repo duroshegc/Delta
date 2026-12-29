@@ -26,7 +26,7 @@ Use `.env.example` as the source of truth. Production must provide:
 - `S4_*`
 - `CLIENT_IP_HEADER`, the header the proxy puts the visitor's address in. Without it, rate limits can be avoided with a made-up header
 - `LIVEKIT_*`. Also add `https://<api host>/livekit/webhook` as a webhook in the LiveKit project, signed with the same API key. Without it every live call ends after `JOIN_TIMEOUT_SECONDS`.
-- `APPLE_BUNDLE_ID` (default `com.delta.mobile`; must match the iPhone app)
+- `APPLE_BUNDLE_ID` (default `app.crosswirex.delta`; must match the iPhone app)
 - `APPLE_IAP_SHARED_SECRET` (only for receipts from old iOS versions)
 - `GOOGLE_PLAY_PACKAGE_NAME`
 - `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`

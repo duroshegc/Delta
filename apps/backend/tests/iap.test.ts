@@ -2,7 +2,7 @@ import "./helpers/env.ts";
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import { env } from "../src/config/env.ts";
 import {
   verifyPurchaseWithProviders,
@@ -29,6 +29,11 @@ function verifySigned(receipt: string, appleRoot?: string, transactionId = "2000
 }
 
 describe("signed Apple transactions", () => {
+  // The samples were signed for this app ID
+  const bundleId = env.APPLE_BUNDLE_ID;
+  before(() => { env.APPLE_BUNDLE_ID = "com.delta.mobile"; });
+  after(() => { env.APPLE_BUNDLE_ID = bundleId; });
+
   it("accepts a genuine one", async () => {
     assert.deepEqual(await verifySigned(signed.valid, signed.root), { sandbox: true });
   });

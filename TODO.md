@@ -2,15 +2,13 @@
 
 ## Before launch
 
-- [ ] **Buying delts.** Built, but never tried against a real store. Create the products
-      `com.delta.tokens.40|100|250|600|2000` (App Store) and `delta_tokens_40|100|250|600|2000`
-      (Google Play), set the
+- [ ] **Buying delts.** Built, but never tried against a real store. The App Store products exist and each
+      still needs a review screenshot. Create `delta_tokens_40|100|250|600|2000` in Google Play, set the
       Google Play keys on the API, then test with sandbox accounts on real phones.
 - [ ] **Delta Plus and Pro.** Built, but never tried against a real store. Prices: Plus $3.99, Pro $7.99 a month.
-  - App Store: one subscription group with Pro above Plus, `com.delta.plus.monthly` and
-    `com.delta.pro.monthly`, each with an introductory offer of one month at $1.99 and $3.99. The app says
-    that the first month costs less, so do not leave the offer out. Set the notification URL (see "Stores"
-    in `apps/backend/DEPLOYMENT.md`).
+  - App Store: `com.delta.plus.monthly` and `com.delta.pro.monthly` exist with their first-month offers, and
+    the notification URL is set. Each still needs a review screenshot. The app says that the first month
+    costs less, so keep the offers.
   - Google Play: subscriptions `delta_plus` and `delta_pro`, each with one monthly auto-renewing base plan
     and an offer for new customers with the same first month.
   - Test buying, renewing, changing plan both ways, cancelling, restoring and a refund.

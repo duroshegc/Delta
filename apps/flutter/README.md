@@ -44,7 +44,7 @@ flutter test test/live_api_test.dart --dart-define=DELTA_E2E_URL=http://127.0.0.
 
 ## Release builds
 
-`API_BASE_URL` is required in release builds. The app ID is `com.delta.mobile` on both platforms.
+`API_BASE_URL` is required in release builds. The app ID is `app.crosswirex.delta` on both platforms.
 
 ### Android
 

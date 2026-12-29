@@ -157,7 +157,7 @@ class _Running extends StatelessWidget {
   Future<void> _manage(BuildContext context) async {
     final page = plan.platform == 'ios'
         ? 'https://apps.apple.com/account/subscriptions'
-        : 'https://play.google.com/store/account/subscriptions?package=com.delta.mobile';
+        : 'https://play.google.com/store/account/subscriptions?package=app.crosswirex.delta';
     var opened = false;
     try {
       opened = await launchUrl(Uri.parse(page), mode: LaunchMode.externalApplication);

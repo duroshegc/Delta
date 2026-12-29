@@ -7,9 +7,9 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:813055976238:android:5aa587afc45354bdc290bf",
+        "mobilesdk_app_id": "1:813055976238:android:ad1ff49c9b636d0cc290bf",
         "android_client_info": {
-          "package_name": "com.delta.mobile"
+          "package_name": "app.crosswirex.delta"
         }
       },
       "oauth_client": [],

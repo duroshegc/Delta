@@ -12,7 +12,7 @@ export default function DeleteAccountPage() {
   return (
     <Policy title="Delete your Delta account">
       <p>You can delete your account with Delta, run by {OPERATOR}, in three ways. Deletion cannot be undone.</p>
-      <p><strong>Do you have Delta Plus or Pro?</strong> Deleting your account does not cancel it. Cancel it first in the <a href="https://apps.apple.com/account/subscriptions">App Store</a> or <a href="https://play.google.com/store/account/subscriptions?package=com.delta.mobile">Google Play</a>, or it goes on costing money.</p>
+      <p><strong>Do you have Delta Plus or Pro?</strong> Deleting your account does not cancel it. Cancel it first in the <a href="https://apps.apple.com/account/subscriptions">App Store</a> or <a href="https://play.google.com/store/account/subscriptions?package=app.crosswirex.delta">Google Play</a>, or it goes on costing money.</p>
       <h2>On this page</h2>
       <DeleteAccountForm />
       <h2>In the app</h2>
