@@ -9,8 +9,9 @@
 - [ ] **Someone to review photos, selfies and appeals.** New photos are hidden from others until a
       moderator approves them under "Media review" in the dashboard. Selfies for the verified badge
       wait there too, and people whose account was closed wait under "Appeals".
-- [ ] **Push notifications.** Built, but never sent to a real phone. Create a Firebase project and
-      follow "Push notifications" in `apps/flutter/README.md`. Until then a call only rings while the
+- [ ] **Push notifications.** The Firebase project exists and Android works on an emulator. Set
+      `FCM_SERVICE_ACCOUNT_JSON` on the production API, build with `firebase/android.json`, and see "Push
+      notifications" in `apps/flutter/README.md` for what iPhones need. Until then a call only rings while the
       app is open, and Power Hour is only announced inside the app.
 - [ ] **Privacy policy and terms.** Drafts are in `apps/marketing/src/app/privacy` and `terms`, and
       need a lawyer. Once the site is live, build the app with `--dart-define=WEBSITE_URL=...` so that

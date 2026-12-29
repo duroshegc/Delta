@@ -79,19 +79,21 @@ flutter build ipa --release --dart-define=API_BASE_URL=https://api.example.com
 
 ## Push notifications
 
-Off unless the build has all four Firebase settings. Create a Firebase project with an Android and an
-iOS app, both `com.delta.mobile`, and build with the values from its project settings:
+The Firebase project is `delta-video-dating`. Build with its settings, which are not secret:
 
 ```bash
 flutter build appbundle --release \
   --dart-define=API_BASE_URL=https://api.example.com \
-  --dart-define=FIREBASE_PROJECT_ID=... --dart-define=FIREBASE_SENDER_ID=... \
-  --dart-define=FIREBASE_API_KEY=... --dart-define=FIREBASE_APP_ID=...
+  --dart-define-from-file=firebase/android.json   # firebase/ios.json for iOS
 ```
 
-`FIREBASE_API_KEY` and `FIREBASE_APP_ID` differ between Android and iOS. Give the API a service account
-of the same project in `FCM_SERVICE_ACCOUNT_JSON`. For iOS, also add the Push Notifications capability
-in Xcode and upload an APNs key to Firebase.
+Without them the build has no push notifications. The API sends with the key of the service account
+`delta-push`, as one line of JSON in `FCM_SERVICE_ACCOUNT_JSON`. That key is secret: keep it out of the
+repository. It can send notifications and nothing else.
+
+For iOS, still to do: add the Push Notifications capability in Xcode and upload an APNs key to Firebase.
+
+On Android the channels are made in `MainActivity.kt`. Calls and messages pop up, reminders are silent.
 
 ## Not built yet
 

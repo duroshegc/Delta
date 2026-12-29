@@ -19,6 +19,7 @@ export const COLLECTIONS = {
   WALLET_TRANSACTIONS: "wallet_transactions",
   TOKEN_RESERVATIONS: "token_reservations",
   LIVE_MATCH_TICKETS: "live_match_tickets",
+  LIVE_AVAILABILITY: "live_availability",
   LIVE_SESSIONS: "live_sessions",
   LIVE_SESSION_EVENTS: "live_session_events",
   REPORTS: "reports",

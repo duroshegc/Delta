@@ -3,6 +3,7 @@ import 'package:delta_flutter/features/auth/auth_provider.dart';
 import 'package:delta_flutter/features/live_match/incoming_call.dart';
 import 'package:delta_flutter/features/live_match/live_match_api.dart';
 import 'package:delta_flutter/features/live_match/ringtone.dart';
+import 'package:delta_flutter/features/live_match/surprise_calls.dart';
 import 'package:delta_flutter/features/matches_chat/matches_provider.dart';
 import 'package:delta_flutter/features/matches_chat/screens/chat_screen.dart';
 import 'package:delta_flutter/features/profile/profile_models.dart';
@@ -10,6 +11,7 @@ import 'package:delta_flutter/features/profile/profile_provider.dart';
 import 'package:delta_flutter/features/profile/screens/profile_view_screen.dart';
 import 'package:delta_flutter/navigation/app_router.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -28,9 +30,29 @@ class _FakeLive implements LiveMatchApi {
     callerName: 'Theo',
   );
   final left = <String>[];
+  final declined = <String>[];
+  DateTime? openUntil;
+  bool? ready;
 
   @override
-  Future<IncomingCall?> incomingCall() async => ringing;
+  Future<({IncomingCall? call, DateTime? openUntil})> checkIn({required bool ready}) async {
+    this.ready = ready;
+    return (call: ringing, openUntil: openUntil);
+  }
+
+  @override
+  Future<DateTime?> setAvailability(int minutes) async =>
+      openUntil = minutes == 0 ? null : DateTime.now().add(Duration(minutes: minutes));
+
+  @override
+  Future<LiveSession> answerSurprise(String ticketId) async {
+    ringing = null;
+    return LiveSession(
+      sessionId: 'from-$ticketId', roomName: 'r', status: 'created', participants: const ['them']);
+  }
+
+  @override
+  Future<void> declineSurprise(String ticketId) async => declined.add(ticketId);
 
   @override
   Future<void> leave(String sessionId) async => left.add(sessionId);
@@ -83,11 +105,19 @@ void main() {
   late _FakeRingtone ringtone;
   setUp(() => ringtone = _FakeRingtone());
 
-  Future<_FakeLive> ring(WidgetTester tester, List<Object?> opened) async {
-    final live = _FakeLive();
+  Future<_FakeLive> ring(WidgetTester tester, List<Object?> opened, {_FakeLive? fake}) async {
+    final live = fake ?? _FakeLive();
     final router = GoRouter(
       routes: [
         GoRoute(path: '/', builder: (_, _) => const Scaffold(body: Text('home'))),
+        GoRoute(
+          path: '/live/room',
+          builder: (_, state) {
+            opened.add(state.extra);
+            return const Scaffold(body: Text('meeting'));
+          },
+        ),
+        GoRoute(path: '/card', builder: (_, _) => const Scaffold(body: SurpriseCallsCard())),
         GoRoute(
           path: '/call',
           builder: (_, state) {
@@ -115,6 +145,68 @@ void main() {
     await tester.pump();
     return live;
   }
+
+  testWidgets('a surprise call shows nobody, and answering goes to the room', (tester) async {
+    final opened = <Object?>[];
+    final live = _FakeLive()
+      ..ringing = const IncomingCall.surprise('t1')
+      ..openUntil = DateTime.now().add(const Duration(minutes: 30));
+    await ring(tester, opened, fake: live);
+    expect(live.ready, isTrue);
+    expect(find.text('Surprise call'), findsOneWidget);
+    expect(find.text('Not now'), findsOneWidget);
+    expect(ringtone.playing, isTrue);
+    await tester.tap(find.byIcon(Icons.videocam_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('meeting'), findsOneWidget);
+    expect(find.text('Surprise call'), findsNothing);
+    final room = opened.first! as Map<String, dynamic>;
+    expect((room['sessionId'], room['partnerId']), ('from-t1', 'them'));
+    // In a call now, so the server hears that they are not free.
+    await tester.pump(const Duration(seconds: 15));
+    expect(live.ready, isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Not now closes a surprise call without ending anything', (tester) async {
+    final live = _FakeLive()..ringing = const IncomingCall.surprise('t1');
+    await ring(tester, [], fake: live);
+    await tester.tap(find.byIcon(Icons.call_end));
+    await tester.pumpAndSettle();
+    expect(find.text('Surprise call'), findsNothing);
+    expect(ringtone.playing, isFalse);
+    expect(live.declined, ['t1']);
+    expect(live.left, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('being open to surprise calls is off until chosen, and can be stopped', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('FlutterWebRTC.Method'),
+      (_) async => throw PlatformException(code: 'denied'),
+    );
+    final live = _FakeLive()..ringing = null;
+    await ring(tester, [], fake: live);
+    final container = ProviderScope.containerOf(tester.element(find.text('home')));
+    container.read(appRouterProvider).go('/card');
+    await tester.pumpAndSettle();
+    expect(find.text('Open to surprise calls?'), findsOneWidget);
+    await tester.tap(find.text('1 hour'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Open to calls until'), findsOneWidget);
+    // The server switched it off, as after a missed call.
+    live.openUntil = null;
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.text('Open to surprise calls?'), findsOneWidget);
+    await tester.tap(find.text('30 minutes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stop'));
+    await tester.pumpAndSettle();
+    expect(live.openUntil, isNull);
+    expect(find.text('Open to surprise calls?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('a call from a match can be answered from any screen', (tester) async {
     final opened = <Object?>[];

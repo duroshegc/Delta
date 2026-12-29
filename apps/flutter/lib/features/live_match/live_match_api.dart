@@ -140,7 +140,7 @@ class DirectCall {
   final LiveKitTokenResult token;
 }
 
-/// A match who is calling you right now.
+/// Who is calling you right now: a match, or someone new you are open to.
 class IncomingCall {
   const IncomingCall({
     required this.sessionId,
@@ -148,7 +148,19 @@ class IncomingCall {
     required this.callerId,
     required this.callerName,
     this.callerPhotoUrl,
-  });
+  }) : surprise = false;
+
+  /// Who it is stays a surprise. Until it is answered there is no call yet,
+  /// only the search of the person who is waiting.
+  const IncomingCall.surprise(String ticketId)
+      : sessionId = ticketId,
+        conversationId = '',
+        callerId = '',
+        callerName = 'Surprise call',
+        callerPhotoUrl = null,
+        surprise = true;
+
+  final bool surprise;
 
   final String sessionId;
   final String conversationId;
@@ -258,10 +270,44 @@ class LiveMatchApi {
     }
   }
 
-  Future<IncomingCall?> incomingCall() async {
-    final res = await _client.dio.get<Map<String, dynamic>>('/live-match/incoming');
+  /// What is ringing now. [ready] says that the app is open and its user is
+  /// free, which is the only time surprise calls ring.
+  Future<({IncomingCall? call, DateTime? openUntil})> checkIn({required bool ready}) async {
+    final res = await _client.dio.get<Map<String, dynamic>>(
+      '/live-match/incoming',
+      queryParameters: {if (ready) 'ready': 'true'},
+    );
     final call = res.data?['call'];
-    return call is Map<String, dynamic> ? IncomingCall.fromJson(call) : null;
+    final surprise = res.data?['surprise'];
+    return (
+      call: call is Map<String, dynamic>
+          ? IncomingCall.fromJson(call)
+          : surprise is Map
+              ? IncomingCall.surprise('${surprise['ticketId']}')
+              : null,
+      openUntil: DateTime.tryParse('${res.data?['openUntil']}')?.toLocal(),
+    );
+  }
+
+  /// Opens you to surprise calls for a while, or stops them with 0.
+  Future<DateTime?> setAvailability(int minutes) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      '/live-match/availability',
+      data: {'minutes': minutes},
+    );
+    return DateTime.tryParse('${res.data?['openUntil']}')?.toLocal();
+  }
+
+  Future<LiveSession> answerSurprise(String ticketId) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      '/live-match/surprise/answer',
+      data: {'ticketId': ticketId},
+    );
+    return LiveSession.fromJson(res.data!);
+  }
+
+  Future<void> declineSurprise(String ticketId) async {
+    await _client.dio.post<dynamic>('/live-match/surprise/decline', data: {'ticketId': ticketId});
   }
 
   Future<LiveKitTokenResult> createLiveKitToken(String sessionId) async {

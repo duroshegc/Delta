@@ -11,6 +11,7 @@ export type LiveMatchEventType =
   | "connected"
   | "ticket_update"
   | "session_update"
+  | "surprise_call"
   | "message";
 
 export interface LiveMatchEvent {
@@ -98,6 +99,14 @@ export const liveMatchEvents = {
       this.publish(this.topicForUser(participant), event);
     }
     this.publish(this.topicForSession(session.sessionId), event);
+  },
+
+  /** Tells the app to ask what is ringing. Says nothing about who it is. */
+  publishSurpriseCall(userId: ObjectId): void {
+    this.publish(this.topicForUser(userId), {
+      type: "surprise_call",
+      timestamp: new Date().toISOString(),
+    });
   },
 
   /** So a message shows up without the other person having to ask for it. */

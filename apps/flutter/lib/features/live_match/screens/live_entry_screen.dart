@@ -22,6 +22,7 @@ import '../../wallet/wallet_provider.dart';
 import '../call_allowance.dart';
 import '../call_permissions.dart';
 import '../live_match_api.dart';
+import '../surprise_calls.dart';
 
 class LiveEntryScreen extends ConsumerStatefulWidget {
   const LiveEntryScreen({super.key});
@@ -172,6 +173,10 @@ class _LiveEntryScreenState extends ConsumerState<LiveEntryScreen> {
                       selected: !_random,
                       onTap: () => setState(() => _random = false),
                     ),
+                    if (!hidden) ...[
+                      const SizedBox(height: AppSpacing.lg),
+                      const SurpriseCallsCard(),
+                    ],
                     if (profile != null)
                       ListTile(
                         contentPadding: EdgeInsets.zero,

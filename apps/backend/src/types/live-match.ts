@@ -46,6 +46,10 @@ export interface LiveMatchTicket {
   poolKeys: string[];
   /** Started during Power Hour: the call is free for both people */
   powerHour?: boolean;
+  /** Made by answering a surprise call. Always free: the caller's search is the one that counts. */
+  answering?: boolean;
+  /** Who was rung for this search, so that nobody is rung twice */
+  rung?: ObjectId[];
   /** Only when the call costs delts */
   reservationId?: ObjectId;
   matchedTicketId?: ObjectId;
@@ -53,6 +57,25 @@ export interface LiveMatchTicket {
   /** The last time the app asked how the search is going */
   lastSeenAt: Date;
   expiresAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/**
+ * Someone who said they are open to surprise calls for a while. They are rung
+ * only while their app is open, and never by push notification.
+ */
+export interface LiveAvailability {
+  _id: ObjectId;
+  userId: ObjectId;
+  /** When the period they chose ends */
+  until: Date;
+  /** The last time their app was open and they were free */
+  lastSeenAt: Date;
+  /** Set after "Not now" */
+  quietUntil?: Date;
+  /** The search that is ringing them */
+  ring?: { ticketId: ObjectId; expiresAt: Date };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -71,6 +94,8 @@ export interface LiveSession {
   /** Free for both, and not counted as one of the free calls of the day */
   powerHour?: boolean;
   mode?: LiveSessionMode;
+  /** Who was rung for this surprise call. It is not one of their free calls of the day. */
+  answeredBy?: ObjectId;
   /** Only on direct calls: the chat it was made from */
   conversationId?: ObjectId;
   /** Missing on direct calls, which nobody searched for */

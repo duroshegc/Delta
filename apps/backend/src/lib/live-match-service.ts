@@ -8,6 +8,7 @@ import { COLLECTIONS } from "../types/database";
 import type { Match } from "../types/matching";
 import type { Profile } from "../types/profile";
 import type {
+  LiveAvailability,
   LiveDecision,
   LiveMatchMode,
   LiveMatchTicket,
@@ -62,6 +63,10 @@ const BUSY_SEARCHES = 20;
 const DECISION_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** An open call older than this lost its ending somewhere; ignore it. */
 const LONGEST_CALL_MS = 4 * 60 * 60 * 1000;
+/** How long a surprise call rings before the next person is tried. */
+const SURPRISE_RING_MS = 20 * 1000;
+/** The rest after "Not now". */
+const QUIET_MS = 2 * 60 * 1000;
 const ROOM_PREFIX = "delta-live-";
 const OPEN_SESSION_STATUSES: LiveSession["status"][] = ["created", "waiting", "active"];
 
@@ -118,6 +123,7 @@ export class LiveMatchService {
   private ticketsCollection: Collection<LiveMatchTicket>;
   private sessionsCollection: Collection<LiveSession>;
   private eventsCollection: Collection<LiveSessionEvent>;
+  private availabilityCollection: Collection<LiveAvailability>;
   private profilesCollection: Collection<Profile>;
   private walletService: WalletService;
   private liveKitService: LiveKitService;
@@ -133,6 +139,9 @@ export class LiveMatchService {
     this.eventsCollection = db.collection<LiveSessionEvent>(
       COLLECTIONS.LIVE_SESSION_EVENTS,
     );
+    this.availabilityCollection = db.collection<LiveAvailability>(
+      COLLECTIONS.LIVE_AVAILABILITY,
+    );
     this.profilesCollection = db.collection<Profile>(COLLECTIONS.PROFILES);
     this.walletService = new WalletService(db);
     this.liveKitService = new LiveKitService();
@@ -147,6 +156,7 @@ export class LiveMatchService {
     const limit = account?.createdAt >= start ? FREE_RANDOM_CALLS_FIRST_DAY : FREE_RANDOM_CALLS;
     const used = await this.sessionsCollection.countDocuments({
       mode: "random", participants: userId, startedAt: { $gte: start }, powerHour: { $ne: true },
+      answeredBy: { $ne: userId },
     }, { session });
     return {
       limit,
@@ -340,7 +350,10 @@ export class LiveMatchService {
         { _id: ticketId },
         { $set: { lastSeenAt: new Date() } },
       );
-      await this.tryToPair(ticket);
+      // People who are searching come first, then those who are open to a call.
+      if (!(await this.tryToPair(ticket)) && ticket.mode === "random") {
+        await this.ringSomeone(ticket);
+      }
       ticket = (await this.ticketsCollection.findOne({ _id: ticketId }))!;
     }
 
@@ -349,6 +362,217 @@ export class LiveMatchService {
       : undefined;
 
     return { ticket, session: session || undefined };
+  }
+
+  /** Opens someone to surprise calls for a while. Zero minutes stops it. */
+  async setAvailability(userId: ObjectId, minutes: number): Promise<Date | null> {
+    if (minutes <= 0) {
+      await this.availabilityCollection.deleteOne({ userId });
+      return null;
+    }
+    await this.assertCanAnswer(userId);
+    const now = new Date();
+    const until = new Date(now.getTime() + minutes * 60_000);
+    await this.availabilityCollection.updateOne(
+      { userId },
+      {
+        $set: { until, lastSeenAt: now, updatedAt: now },
+        $unset: { quietUntil: "" },
+        $setOnInsert: { createdAt: now },
+      },
+      { upsert: true },
+    );
+    return until;
+  }
+
+  /**
+   * The app calls this every few seconds while it is open. `ready` means its
+   * user is free; without it they are not rung.
+   */
+  async checkIn(userId: ObjectId, ready: boolean): Promise<{
+    openUntil: Date | null;
+    surprise: { ticketId: string; expiresAt: Date } | null;
+  }> {
+    const now = new Date();
+    const open = await this.availabilityCollection.findOne({ userId, until: { $gt: now } });
+    if (!open) return { openUntil: null, surprise: null };
+    if (!ready) return { openUntil: open.until, surprise: null };
+
+    await this.availabilityCollection.updateOne({ _id: open._id }, { $set: { lastSeenAt: now } });
+    const ring = open.ring && open.ring.expiresAt > now ? open.ring : null;
+    const waiting = ring && (await this.waitingCaller(ring.ticketId, now));
+    return {
+      openUntil: open.until,
+      surprise: waiting ? { ticketId: ring.ticketId.toString(), expiresAt: ring.expiresAt } : null,
+    };
+  }
+
+  async declineSurprise(userId: ObjectId, ticketId: ObjectId): Promise<void> {
+    await this.availabilityCollection.updateOne(
+      { userId, "ring.ticketId": ticketId },
+      { $set: { quietUntil: new Date(Date.now() + QUIET_MS) }, $unset: { ring: "" } },
+    );
+  }
+
+  /** Free for the person who was rung, and not one of their free calls. */
+  async answerSurprise(userId: ObjectId, ticketId: ObjectId): Promise<LiveSession> {
+    await this.assertCanAnswer(userId);
+    const now = new Date();
+    // Taking the ring first means two taps cannot start two calls.
+    const open = await this.availabilityCollection.findOneAndUpdate(
+      { userId, until: { $gt: now }, "ring.ticketId": ticketId, "ring.expiresAt": { $gt: now } },
+      { $unset: { ring: "" } },
+    );
+    const caller = open && (await this.waitingCaller(ticketId, now));
+    const gone = () => new ConflictError("They are no longer waiting. We'll let you know when someone else calls.");
+    if (!caller) throw gone();
+    if ((await this.peopleOnCalls([userId], now)).size) {
+      throw new ConflictError("Finish your other call first");
+    }
+    await new SafetyService(this.db).assertUsersCanInteract(userId, caller.userId);
+
+    // In no pool, so that only this caller can be paired with it.
+    const answer: Omit<LiveMatchTicket, "_id"> = {
+      userId,
+      status: "searching",
+      mode: "random",
+      answering: true,
+      region: caller.region,
+      intent: caller.intent,
+      interests: [],
+      poolKeys: [],
+      lastSeenAt: now,
+      expiresAt: new Date(now.getTime() + SURPRISE_RING_MS),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const { insertedId } = await this.ticketsCollection.insertOne(answer as LiveMatchTicket);
+    const own = { ...answer, _id: insertedId } as LiveMatchTicket;
+    const sessionId = new ObjectId().toString();
+    try {
+      if ((await this.claimPair(own, caller, sessionId)) !== true) throw gone();
+      return await this.createSession(caller, own, sessionId, "standard");
+    } catch (error) {
+      await this.closeTicket(own, "cancelled", "surprise-call-failed");
+      throw error;
+    }
+  }
+
+  private async assertCanAnswer(userId: ObjectId): Promise<void> {
+    const profile = await this.profilesCollection.findOne({ userId, visibility: "active" });
+    if (!profile) {
+      throw new ValidationError("Please complete your profile before live matching");
+    }
+    if (!(calculateAge(profile.dateOfBirth) >= 18)) {
+      throw new ValidationError("Live calls require an adult profile");
+    }
+    await new SafetyService(this.db).assertCanLiveMatch(userId);
+  }
+
+  private waitingCaller(ticketId: ObjectId, now: Date): Promise<LiveMatchTicket | null> {
+    return this.ticketsCollection.findOne({
+      _id: ticketId,
+      mode: "random",
+      status: "searching",
+      expiresAt: { $gt: now },
+      lastSeenAt: { $gt: new Date(now.getTime() - SEARCH_SILENCE_MS) },
+    });
+  }
+
+  private async peopleOnCalls(userIds: ObjectId[], now: Date): Promise<Set<string>> {
+    const sessions = await this.sessionsCollection
+      .find({
+        participants: { $in: userIds },
+        status: { $in: OPEN_SESSION_STATUSES },
+        createdAt: { $gte: new Date(now.getTime() - LONGEST_CALL_MS) },
+      })
+      .toArray();
+    return new Set(
+      sessions
+        // One that never started and was not cleaned up yet holds nobody.
+        .filter((s) => s.status === "active" || now.getTime() - s.createdAt.getTime() < 60_000)
+        .flatMap((s) => s.participants.map(String)),
+    );
+  }
+
+  /** Rings one person who is open to surprise calls, and the next if they don't answer. */
+  private async ringSomeone(ticket: LiveMatchTicket): Promise<void> {
+    const now = new Date();
+    const ringing = await this.availabilityCollection.findOne({ "ring.ticketId": ticket._id });
+    if (ringing?.ring) {
+      if (ringing.ring.expiresAt > now) return;
+      // Nobody picked up, so they are not there after all.
+      await this.availabilityCollection.deleteOne({
+        _id: ringing._id,
+        "ring.ticketId": ticket._id,
+      });
+    }
+
+    const { avoid, skipped, blocked } = await this.peopleToAvoid(ticket, now);
+    for (const id of [...skipped, ...(ticket.rung ?? []).map(String)]) avoid.add(id);
+    const open = (
+      await this.availabilityCollection
+        .find({
+          until: { $gt: now },
+          lastSeenAt: { $gt: new Date(now.getTime() - SEARCH_SILENCE_MS) },
+        })
+        .sort({ lastSeenAt: -1 })
+        .limit(200)
+        .toArray()
+    ).filter(
+      (o) =>
+        !avoid.has(String(o.userId)) &&
+        !(o.quietUntil && o.quietUntil > now) &&
+        !(o.ring && o.ring.expiresAt > now),
+    );
+    if (!open.length) return;
+
+    const ids = open.map((o) => o.userId);
+    const [onCalls, found] = await Promise.all([
+      this.peopleOnCalls(ids, now),
+      this.profilesCollection
+        .find({ userId: { $in: [ticket.userId, ...ids] }, visibility: "active" })
+        .toArray(),
+    ]);
+    const profiles = new Map<string, LiveProfile>(
+      found.filter((p) => calculateAge(p.dateOfBirth) >= 18).map((p) => [String(p.userId), p]),
+    );
+    const viewer = profiles.get(String(ticket.userId));
+    if (!viewer) return;
+    // Never interrupt someone for a call in which they cannot talk.
+    const free = open.filter((o) => {
+      const other = profiles.get(String(o.userId));
+      return other && !onCalls.has(String(o.userId)) &&
+        shareLanguage(viewer.languages, other.languages) !== false;
+    });
+    if (!free.length) return;
+
+    const { weights } = await weightsFor(this.db, "calls", ticket._id);
+    const signals = await this.callSignals(
+      ticket, viewer, free.map((o) => ({ userId: o.userId, interests: [] })), profiles, blocked,
+    );
+    const score = (o: LiveAvailability) => scoreOf(signals.get(String(o.userId)) ?? {}, weights);
+    free.sort((a, b) => score(b) - score(a));
+
+    for (const { _id, userId } of free) {
+      // Another search may have just rung them.
+      const rung = await this.availabilityCollection.findOneAndUpdate(
+        {
+          _id,
+          until: { $gt: now },
+          $or: [{ ring: { $exists: false } }, { "ring.expiresAt": { $lte: now } }],
+        },
+        {
+          $set: {
+            ring: { ticketId: ticket._id, expiresAt: new Date(now.getTime() + SURPRISE_RING_MS) },
+          },
+        },
+      );
+      if (!rung) continue;
+      await this.ticketsCollection.updateOne({ _id: ticket._id }, { $addToSet: { rung: userId } });
+      liveMatchEvents.publishSurpriseCall(userId);
+      return;
+    }
   }
 
   /** Calls the other person in a chat. Free, since they already matched. */
@@ -677,7 +901,7 @@ export class LiveMatchService {
    */
   private async tryToPair(ticket: LiveMatchTicket): Promise<LiveSession | null> {
     const now = new Date();
-    const [candidates, blocked, recent, reports] = await Promise.all([
+    const [candidates, { avoid, skipped, blocked }] = await Promise.all([
       this.ticketsCollection
         .find({
           status: "searching",
@@ -687,42 +911,10 @@ export class LiveMatchService {
         })
         .sort({ createdAt: 1 })
         .toArray(),
-      new SafetyService(this.db).getBlockedUserIds(ticket.userId),
-      this.sessionsCollection
-        .find({
-          participants: ticket.userId,
-          createdAt: { $gte: new Date(now.getTime() - SKIPPED_MS) },
-        })
-        .sort({ createdAt: -1 })
-        .limit(500)
-        .project<Pick<LiveSession, "participants" | "createdAt" | "decisions">>({
-          participants: 1, createdAt: 1, decisions: 1,
-        })
-        .toArray(),
-      this.db.collection(COLLECTIONS.REPORTS)
-        .find({ $or: [{ reporterUserId: ticket.userId }, { reportedUserId: ticket.userId }] })
-        .project<{ reporterUserId: ObjectId; reportedUserId: ObjectId }>({ reporterUserId: 1, reportedUserId: 1 })
-        .toArray(),
+      this.peopleToAvoid(ticket, now),
     ]);
-    // Includes the searcher, who takes part in all of their own calls.
-    const avoid = new Set(
-      [
-        ticket.userId,
-        ...blocked,
-        ...reports.flatMap((report) => [report.reporterUserId, report.reportedUserId]),
-        ...recent
-          .filter((s) => now.getTime() - s.createdAt.getTime() <= REMATCH_COOLDOWN_MS)
-          .flatMap((s) => s.participants),
-      ].map(String),
-    );
-    const skipped = new Set(
-      recent
-        .filter((s) => Object.values(s.decisions ?? {}).includes("skip"))
-        .flatMap((s) => s.participants.map(String)),
-    );
     // Nobody pays to meet someone they skipped.
     if (ticket.mode !== "random") for (const id of skipped) avoid.add(id);
-
     const available = candidates.filter((c) => !avoid.has(String(c.userId)));
     if (!available.length) return null;
 
@@ -790,10 +982,49 @@ export class LiveMatchService {
     return null;
   }
 
+  /** Blocked, reported, met a moment ago, or themselves. Skipped people are listed apart. */
+  private async peopleToAvoid(ticket: LiveMatchTicket, now: Date) {
+    const [blocked, recent, reports] = await Promise.all([
+      new SafetyService(this.db).getBlockedUserIds(ticket.userId),
+      this.sessionsCollection
+        .find({
+          participants: ticket.userId,
+          createdAt: { $gte: new Date(now.getTime() - SKIPPED_MS) },
+        })
+        .sort({ createdAt: -1 })
+        .limit(500)
+        .project<Pick<LiveSession, "participants" | "createdAt" | "decisions">>({
+          participants: 1, createdAt: 1, decisions: 1,
+        })
+        .toArray(),
+      this.db.collection(COLLECTIONS.REPORTS)
+        .find({ $or: [{ reporterUserId: ticket.userId }, { reportedUserId: ticket.userId }] })
+        .project<{ reporterUserId: ObjectId; reportedUserId: ObjectId }>({ reporterUserId: 1, reportedUserId: 1 })
+        .toArray(),
+    ]);
+    // Includes the searcher, who takes part in all of their own calls.
+    const avoid = new Set(
+      [
+        ticket.userId,
+        ...blocked,
+        ...reports.flatMap((report) => [report.reporterUserId, report.reportedUserId]),
+        ...recent
+          .filter((s) => now.getTime() - s.createdAt.getTime() <= REMATCH_COOLDOWN_MS)
+          .flatMap((s) => s.participants),
+      ].map(String),
+    );
+    const skipped = new Set(
+      recent
+        .filter((s) => Object.values(s.decisions ?? {}).includes("skip"))
+        .flatMap((s) => s.participants.map(String)),
+    );
+    return { avoid, skipped, blocked };
+  }
+
   private async callSignals(
     ticket: LiveMatchTicket,
     viewer: LiveProfile,
-    others: LiveMatchTicket[],
+    others: Pick<LiveMatchTicket, "userId" | "interests">[],
     profiles: Map<string, LiveProfile>,
     blocked: ObjectId[],
   ): Promise<Map<string, CallSignals>> {
@@ -872,6 +1103,7 @@ export class LiveMatchService {
     const mode = ticketA.mode ?? "interests";
     // One of them was promised a free call, so neither pays.
     const powerHour = Boolean(ticketA.powerHour || ticketB.powerHour);
+    const answer = [ticketA, ticketB].find((t) => t.answering);
     const commonInterest = ticketA.interests.find((interest) =>
       ticketB.interests.some((other) => interestKey(other) === interestKey(interest)),
     );
@@ -894,6 +1126,7 @@ export class LiveMatchService {
       billingStatus: ticketA.reservationId || ticketB.reservationId ? "reserved" : "free",
       ...(powerHour ? { powerHour } : {}),
       mode,
+      ...(answer ? { answeredBy: answer.userId } : {}),
       region: ticketA.region,
       intent: ticketA.intent,
       interest: commonInterest,
@@ -908,7 +1141,7 @@ export class LiveMatchService {
     const result = await this.db.client.withSession(tx => tx.withTransaction(async () => {
       if (mode === "random" && !powerHour) {
         for (const ticket of [ticketA, ticketB]) {
-          if (ticket.reservationId) continue;
+          if (ticket.reservationId || ticket.answering) continue;
           await this.profilesCollection.updateOne({ userId: ticket.userId },
             { $set: { lastRandomRoom: sessionId } }, { session: tx });
           const pending = await this.sessionsCollection.findOne({

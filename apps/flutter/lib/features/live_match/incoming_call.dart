@@ -16,8 +16,9 @@ import '../auth/auth_provider.dart';
 import '../matches_chat/matches_provider.dart';
 import 'live_match_api.dart';
 import 'ringtone.dart';
+import 'surprise_calls.dart';
 
-/// Listens for what matches send while the app is open: calls, which it shows
+/// Listens for what others send while the app is open: calls, which it shows
 /// over whatever screen is up, and messages, which it hands to the chats.
 class IncomingCallLayer extends ConsumerStatefulWidget {
   const IncomingCallLayer({super.key, required this.child});
@@ -32,6 +33,10 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
     with WidgetsBindingObserver {
   /// Calls normally arrive over the socket. This finds the ones it missed.
   static const _lookEvery = Duration(seconds: 15);
+
+  /// While open to surprise calls. The server takes 12 seconds of silence for
+  /// a closed app, and stops ringing it.
+  static const _lookWhileOpen = Duration(seconds: 5);
 
   /// While ringing, so it stops soon after the caller gives up.
   static const _lookWhileRinging = Duration(seconds: 3);
@@ -93,8 +98,14 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
     _timer?.cancel();
     try {
       // First, because it also renews an expired session for the socket.
-      final call = await ref.read(liveMatchApiProvider).incomingCall();
+      final surprises = ref.read(surpriseCallsProvider.notifier);
+      final since = surprises.changes;
+      final life = WidgetsBinding.instance.lifecycleState;
+      final (:call, :openUntil) = await ref.read(liveMatchApiProvider).checkIn(
+            ready: !_busy && (life == null || life == AppLifecycleState.resumed),
+          );
       if (!mounted || !_listening) return;
+      surprises.sync(openUntil, since: since);
       _show(call);
       if (_socket == null) await _openSocket();
     } catch (_) {
@@ -102,7 +113,14 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
     }
     if (!mounted || !_listening) return;
     _timer?.cancel();
-    _timer = Timer(_call == null ? _lookEvery : _lookWhileRinging, _look);
+    _timer = Timer(
+      _call != null
+          ? _lookWhileRinging
+          : ref.read(surpriseCallsProvider) != null
+              ? _lookWhileOpen
+              : _lookEvery,
+      _look,
+    );
   }
 
   Future<void> _openSocket() async {
@@ -123,8 +141,11 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
           if (data['message'] case final Map<String, dynamic> message) {
             ref.read(matchesProvider.notifier).receive(message);
           }
-          // Any news about a call from a match: ask what is ringing now.
-          if ((data['session'] as Map?)?['mode'] == 'direct') _look();
+          // Any news about a call: ask what is ringing now.
+          if (data['type'] == 'surprise_call' ||
+              (data['session'] as Map?)?['mode'] == 'direct') {
+            _look();
+          }
         } on FormatException {
           // Not one of ours.
         }
@@ -135,11 +156,16 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
     );
   }
 
-  void _show(IncomingCall? call) {
+  /// Already talking to someone, or about to.
+  bool get _busy {
     final path = ref.read(appRouterProvider).routerDelegate.currentConfiguration.uri.path;
-    // Already talking to someone, or about to.
-    final busy = path == '/call' || path.startsWith('/live/');
-    final next = call == null || busy || _handled.contains(call.sessionId) ? null : call;
+    return path == '/call' || path.startsWith('/live/');
+  }
+
+  void _show(IncomingCall? call) {
+    // Once answered it no longer rings, but it is still being connected.
+    if (_answering) return;
+    final next = call == null || _busy || _handled.contains(call.sessionId) ? null : call;
     if (next?.sessionId == _call?.sessionId) {
       if (next != null) HapticFeedback.vibrate();
       return;
@@ -163,6 +189,7 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
     try {
       // First, so that it is not heard in the call.
       await _ringtone.stop();
+      if (call.surprise) return await _answerSurprise(call);
       final token = await ref.read(liveMatchApiProvider).createLiveKitToken(call.sessionId);
       if (!mounted) return;
       _close(call);
@@ -186,8 +213,41 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
     }
   }
 
+  Future<void> _answerSurprise(IncomingCall call) async {
+    final api = ref.read(liveMatchApiProvider);
+    final session = await api.answerSurprise(call.sessionId);
+    final LiveKitTokenResult token;
+    try {
+      token = await api.createLiveKitToken(session.sessionId);
+      if (token.url.isEmpty || token.url == 'development') {
+        throw StateError('Video calls are not set up on this server');
+      }
+    } catch (_) {
+      // Don't leave them waiting for a call nobody is in.
+      api.leave(session.sessionId).ignore();
+      rethrow;
+    }
+    if (!mounted) return api.leave(session.sessionId).ignore();
+    final me = ref.read(authProvider).user?.id;
+    _close(call);
+    ref.read(appRouterProvider).go(
+      '/live/room',
+      extra: {
+        'sessionId': session.sessionId,
+        'token': token.token,
+        'serverUrl': token.url,
+        'partnerId': session.participants.where((id) => id != me).firstOrNull,
+        'search': const LiveSearch.random(),
+      },
+    );
+  }
+
   void _decline(IncomingCall call) {
     _close(call);
+    if (call.surprise) {
+      ref.read(liveMatchApiProvider).declineSurprise(call.sessionId).ignore();
+      return;
+    }
     // If this fails the call just rings out on the other side.
     ref.read(liveMatchApiProvider).leave(call.sessionId).ignore();
   }
@@ -195,12 +255,18 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
   void _close(IncomingCall call) {
     _ringtone.stop();
     _handled.add(call.sessionId);
-    setState(() => _call = null);
+    setState(() {
+      _call = null;
+      _answering = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen(authProvider.select((auth) => auth.status), (_, _) => _update());
+    ref.listen(surpriseCallsProvider.select((until) => until != null), (_, open) {
+      if (open && _listening) _look();
+    });
     final call = _call;
     return Stack(
       fit: StackFit.expand,
@@ -210,6 +276,7 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
           IncomingCallView(
             name: call.callerName,
             photoUrl: call.callerPhotoUrl,
+            surprise: call.surprise,
             answering: _answering,
             error: _error,
             onAnswer: () => _answer(call),
@@ -227,6 +294,7 @@ class IncomingCallView extends StatelessWidget {
     super.key,
     required this.name,
     this.photoUrl,
+    this.surprise = false,
     this.answering = false,
     this.error,
     required this.onAnswer,
@@ -235,6 +303,7 @@ class IncomingCallView extends StatelessWidget {
 
   final String name;
   final String? photoUrl;
+  final bool surprise;
   final bool answering;
   final String? error;
   final VoidCallback onAnswer;
@@ -252,7 +321,14 @@ class IncomingCallView extends StatelessWidget {
             child: Column(
               children: [
                 const Spacer(),
-                DeltaAvatar(name: name, uri: photoUrl, size: 168),
+                if (surprise)
+                  CircleAvatar(
+                    radius: 84,
+                    backgroundColor: AppColors.live,
+                    child: const Icon(Icons.shuffle_rounded, size: 72, color: AppColors.white),
+                  )
+                else
+                  DeltaAvatar(name: name, uri: photoUrl, size: 168),
                 const SizedBox(height: AppSpacing.xl),
                 Text(
                   name,
@@ -265,7 +341,12 @@ class IncomingCallView extends StatelessWidget {
                 Semantics(
                   liveRegion: true,
                   child: Text(
-                    error ?? (answering ? 'Connecting…' : 'is calling you'),
+                    error ??
+                        (answering
+                            ? 'Connecting…'
+                            : surprise
+                                ? 'Someone wants to meet you. Free to answer.'
+                                : 'is calling you'),
                     textAlign: TextAlign.center,
                     style: AppTypography.body.copyWith(
                       fontSize: 17,
@@ -279,7 +360,7 @@ class IncomingCallView extends StatelessWidget {
                   children: [
                     _RoundButton(
                       icon: Icons.call_end,
-                      label: 'Decline',
+                      label: surprise ? 'Not now' : 'Decline',
                       color: AppColors.dangerFill,
                       onTap: onDecline,
                     ),

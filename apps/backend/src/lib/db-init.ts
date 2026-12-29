@@ -161,6 +161,15 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { expiresAt: 1 }, expireAfterSeconds: 86400 },
     ]);
 
+    // People open to surprise calls. Each entry goes when its period ends
+    await ensureCollection(db, COLLECTIONS.LIVE_AVAILABILITY);
+    await createIndexes(db, COLLECTIONS.LIVE_AVAILABILITY, [
+      { key: { userId: 1 }, unique: true },
+      { key: { lastSeenAt: -1 } },
+      { key: { "ring.ticketId": 1 } },
+      { key: { until: 1 }, expireAfterSeconds: 0 },
+    ]);
+
     // Live Sessions Collection
     await ensureCollection(db, COLLECTIONS.LIVE_SESSIONS);
     await createIndexes(db, COLLECTIONS.LIVE_SESSIONS, [

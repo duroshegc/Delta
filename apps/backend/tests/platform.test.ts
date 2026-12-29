@@ -196,6 +196,7 @@ describe("push notifications", () => {
       assert.deepEqual(ny.map((item) => item.android.notification.sound), [undefined, undefined, "default"]);
       assert.deepEqual(ny.map((item) => item.apns.payload.aps.sound), [undefined, undefined, "default"]);
       assert.equal(new Set(ny.map((item) => item.android.notification.tag)).size, 1);
+      assert.deepEqual(ny.map((item) => item.android.notification.channel_id), ["reminders", "reminders", "updates"]);
       assert.deepEqual(ny.map((item) => item.android.ttl), ["10200s", "600s", "3600s"]);
       assert.ok(ny.every((item) => item.data.route === "/live"));
     });

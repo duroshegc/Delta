@@ -14,6 +14,139 @@ import { SafetyService } from "../src/lib/safety-service.ts";
 import { powerHourAt } from "../src/lib/power-hour.ts";
 import { WalletService } from "../src/lib/wallet-service.ts";
 
+describe("surprise calls", () => {
+  const waiting = async (service: LiveMatchService, userId: ObjectId) => {
+    const { ticket } = await service.search({
+      userId, mode: "random", interests: [], idempotencyKey: String(new ObjectId()),
+    });
+    return ticket._id;
+  };
+  const ringsBob = async (service: LiveMatchService, bob: ObjectId, ticketId: ObjectId) =>
+    (await service.checkIn(bob, true)).surprise?.ticketId === ticketId.toString();
+
+  it("rings nobody who did not ask for it", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    assert.deepEqual(await service.checkIn(users.bob, true), { openUntil: null, surprise: null });
+    const ticketId = await waiting(service, users.alice);
+    await service.getStatus(users.alice, ticketId);
+    assert.equal((await service.checkIn(users.bob, true)).surprise, null);
+  });
+
+  it("connects someone who opted in, for free and without using their free calls", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    const events: string[] = [];
+    const stop = liveMatchEvents.subscribe(liveMatchEvents.topicForUser(users.bob), (e) => events.push(e.type));
+    assert.ok(await service.setAvailability(users.bob, 30));
+    const ticketId = await waiting(service, users.alice);
+    await service.getStatus(users.alice, ticketId);
+    assert.deepEqual(events, ["surprise_call"]);
+    stop();
+    assert.ok(await ringsBob(service, users.bob, ticketId));
+    assert.equal(await ringsBob(service, users.bob, ticketId), true, "keeps ringing");
+
+    const session = await service.answerSurprise(users.bob, ticketId);
+    assert.equal((await service.getStatus(users.alice, ticketId)).session?.sessionId, session.sessionId);
+    await assert.rejects(service.answerSurprise(users.bob, ticketId), /no longer waiting/);
+    await service.handleParticipantJoined({ sessionId: session.sessionId, userId: users.alice });
+    await service.handleParticipantJoined({ sessionId: session.sessionId, userId: users.bob });
+    const before = (await service.allowance(users.bob)).limit;
+    assert.equal((await service.allowance(users.bob)).left, before);
+    assert.equal((await service.allowance(users.alice)).left, before - 1);
+    assert.equal((await new WalletService(db as any).getWallet(users.bob)).wallet.balance, 30);
+  });
+
+  const cases: [string, (db: InMemoryDb, bob: ObjectId, alice: ObjectId, s: LiveMatchService) => Promise<unknown>][] = [
+    ["whose app is closed", (db, bob) => db.collection(COLLECTIONS.LIVE_AVAILABILITY)
+      .updateOne({ userId: bob }, { $set: { lastSeenAt: new Date(Date.now() - 13_000) } })],
+    ["whose period is over", (db, bob) => db.collection(COLLECTIONS.LIVE_AVAILABILITY)
+      .updateOne({ userId: bob }, { $set: { until: new Date(Date.now() - 1) } })],
+    ["who switched it off", (_db, bob, _alice, s) => s.setAvailability(bob, 0)],
+    ["who blocked the caller", (db, bob, alice) => new SafetyService(db as any).blockUser({ blockerUserId: bob, blockedUserId: alice })],
+    ["who hid their profile", (db, bob) => db.collection(COLLECTIONS.PROFILES)
+      .updateOne({ userId: bob }, { $set: { visibility: "hidden" } })],
+    ["who speaks another language", (db, bob, alice) => Promise.all([
+      db.collection(COLLECTIONS.PROFILES).updateOne({ userId: bob }, { $set: { languages: ["ja"] } }),
+      db.collection(COLLECTIONS.PROFILES).updateOne({ userId: alice }, { $set: { languages: ["en"] } }),
+    ])],
+    ["who is on a call", (db, bob) => db.collection(COLLECTIONS.LIVE_SESSIONS).insertOne({
+      _id: new ObjectId(), sessionId: "busy", participants: [bob, new ObjectId()], status: "active",
+      joinedParticipants: [], createdAt: new Date(),
+    })],
+  ];
+  for (const [name, change] of cases) {
+    it(`does not ring someone ${name}`, async () => {
+      const { db, users } = await seedLiveMatchDb();
+      const service = new LiveMatchService(db as any);
+      await service.setAvailability(users.bob, 60);
+      await change(db, users.bob, users.alice, service);
+      const ticketId = await waiting(service, users.alice);
+      await service.getStatus(users.alice, ticketId);
+      const entry = await db.collection(COLLECTIONS.LIVE_AVAILABILITY).findOne({ userId: users.bob });
+      assert.equal(entry?.ring, undefined);
+    });
+  }
+
+  it("moves on after Not now, and leaves that person alone for a while", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    const cam = new ObjectId();
+    await db.collection(COLLECTIONS.PROFILES).insertOne(createProfile(cam, "Cam", "casual", ["art"]));
+    await service.setAvailability(users.bob, 60);
+    const ticketId = await waiting(service, users.alice);
+    await service.getStatus(users.alice, ticketId);
+    await service.setAvailability(cam, 60);
+    await service.getStatus(users.alice, ticketId);
+    assert.equal(await ringsBob(service, cam, ticketId), false, "one person at a time");
+    await service.declineSurprise(users.bob, ticketId);
+    await service.getStatus(users.alice, ticketId);
+    assert.equal(await ringsBob(service, users.bob, ticketId), false);
+    assert.equal(await ringsBob(service, cam, ticketId), true);
+    const other = await waiting(service, users.alice);
+    await service.getStatus(users.alice, other);
+    assert.equal(await ringsBob(service, users.bob, other), false);
+    assert.ok((await service.checkIn(users.bob, true)).openUntil, "still open afterwards");
+  });
+
+  it("switches someone off when they do not pick up", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    await service.setAvailability(users.bob, 60);
+    const ticketId = await waiting(service, users.alice);
+    await service.getStatus(users.alice, ticketId);
+    await db.collection(COLLECTIONS.LIVE_AVAILABILITY).updateOne(
+      { userId: users.bob }, { $set: { "ring.expiresAt": new Date(Date.now() - 1) } },
+    );
+    await assert.rejects(service.answerSurprise(users.bob, ticketId), /no longer waiting/);
+    await service.getStatus(users.alice, ticketId);
+    assert.equal((await service.checkIn(users.bob, true)).openUntil, null);
+  });
+
+  it("stops ringing when the caller gives up", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    await service.setAvailability(users.bob, 60);
+    const ticketId = await waiting(service, users.alice);
+    await service.getStatus(users.alice, ticketId);
+    await service.cancel({ userId: users.alice, ticketId, idempotencyKey: "gave-up-1" });
+    assert.equal(await ringsBob(service, users.bob, ticketId), false);
+    await assert.rejects(service.answerSurprise(users.bob, ticketId), /no longer waiting/);
+    assert.equal(await db.collection(COLLECTIONS.LIVE_SESSIONS).countDocuments(), 0);
+  });
+
+  it("does not ring for shared-interest searches", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    await service.setAvailability(users.bob, 60);
+    const { ticket } = await service.search({
+      userId: users.alice, interests: ["music"], idempotencyKey: "interests-1",
+    });
+    await service.getStatus(users.alice, ticket._id);
+    assert.equal(await ringsBob(service, users.bob, ticket._id), false);
+  });
+});
+
 describe("live match integration", () => {
   for (const mode of ["random", "interests"] as const) {
     for (const [name, patch] of [

@@ -185,20 +185,88 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
   .get(
     "/incoming",
     async (context) => {
-      const { user } = context as any;
-      const incoming = await new LiveMatchService(getDatabase()).getIncomingCall(
-        new ObjectId(user.userId),
-      );
+      const { user, query } = context as any;
+      const userId = new ObjectId(user.userId);
+      const service = new LiveMatchService(getDatabase());
+      const [incoming, { openUntil, surprise }] = await Promise.all([
+        service.getIncomingCall(userId),
+        service.checkIn(userId, query.ready === "true"),
+      ]);
       return {
         success: true,
-        data: { call: incoming && { ...incoming, session: serializeSession(incoming.session) } },
+        data: {
+          call: incoming && { ...incoming, session: serializeSession(incoming.session) },
+          openUntil,
+          surprise,
+        },
       };
     },
     {
       beforeHandle: userRateLimit(RATE_LIMITS.LIVE_STATUS),
+      // Sent while the app is open and its user is not in a call or search.
+      query: t.Object({ ready: t.Optional(t.String()) }),
       detail: {
         tags: ["Live Match"],
-        summary: "The call from a match that is ringing now, or null",
+        summary: "What is ringing now: a call from a match, or a surprise call",
+      },
+    },
+  )
+  .post(
+    "/availability",
+    async (context) => {
+      const { user, body } = context as any;
+      const openUntil = await new LiveMatchService(getDatabase()).setAvailability(
+        new ObjectId(user.userId),
+        body.minutes,
+      );
+      return { success: true, data: { openUntil } };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.LIVE_MATCH),
+      body: t.Object({
+        minutes: t.Union([t.Literal(0), t.Literal(30), t.Literal(60), t.Literal(120)]),
+      }),
+      detail: {
+        tags: ["Live Match"],
+        summary: "Be open to surprise calls for a while, or stop with 0",
+        description: "Only rings while the app is open. Never sends a push notification.",
+      },
+    },
+  )
+  .post(
+    "/surprise/answer",
+    async (context) => {
+      const { user, body } = context as any;
+      if (!ObjectId.isValid(body.ticketId)) throw new ValidationError("Invalid ticket ID");
+      const session = await new LiveMatchService(getDatabase()).answerSurprise(
+        new ObjectId(user.userId),
+        new ObjectId(body.ticketId),
+      );
+      return { success: true, data: serializeSession(session) };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.LIVE_MATCH),
+      body: t.Object({ ticketId: t.String() }),
+      detail: { tags: ["Live Match"], summary: "Answer a surprise call. Free" },
+    },
+  )
+  .post(
+    "/surprise/decline",
+    async (context) => {
+      const { user, body } = context as any;
+      if (!ObjectId.isValid(body.ticketId)) throw new ValidationError("Invalid ticket ID");
+      await new LiveMatchService(getDatabase()).declineSurprise(
+        new ObjectId(user.userId),
+        new ObjectId(body.ticketId),
+      );
+      return { success: true };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.LIVE_MATCH),
+      body: t.Object({ ticketId: t.String() }),
+      detail: {
+        tags: ["Live Match"],
+        summary: "Not now. The caller is not told",
       },
     },
   )

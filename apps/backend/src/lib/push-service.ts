@@ -19,6 +19,15 @@ const MAX_DEVICES = 10;
 
 export type PushKind = "matches" | "messages" | "liveMatch" | "powerHour" | "account";
 
+/** Android channels, made in MainActivity.kt. Calls and messages pop up on the screen. */
+const CHANNELS: Record<PushKind, string> = {
+  liveMatch: "calls",
+  messages: "messages",
+  matches: "messages",
+  powerHour: "updates",
+  account: "updates",
+};
+
 export interface PushNotification {
   kind: PushKind;
   title: string;
@@ -119,8 +128,8 @@ export class PushService {
               ...(ttlSeconds ? { ttl: `${ttlSeconds}s` } : {}),
               ...(tag ? { collapse_key: tag } : {}),
               notification: {
-                // The app creates this channel in MainActivity.kt.
-                ...(silent ? { channel_id: "reminders" } : { sound: "default" }),
+                channel_id: silent ? "reminders" : CHANNELS[kind],
+                ...(silent ? {} : { sound: "default" }),
                 ...(tag ? { tag } : {}),
               },
             },

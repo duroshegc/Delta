@@ -138,6 +138,12 @@ Calls are compared with others of the same member and kind. One search in ten is
   The control group picks from the same people, so the dashboard shows less than the full effect.
 - People who both said what they speak and have no language in common come last. Surprise calls look up to
   eight seconds for someone else; paid calls never pair them. Not having said counts as neutral.
+- **Open to surprise calls** (`POST /live-match/availability`, 30, 60 or 120 minutes): members can let
+  a waiting surprise search ring them. People who are searching themselves are paired first. The API
+  rings one person at a time for 20 seconds, only while their app is open and they are free (it
+  checks in every 5 seconds through `GET /live-match/incoming?ready=true`; 12 seconds of silence counts as closed),
+  and never sends a push. "Not now" gives two minutes of rest; a missed call ends the period.
+  Answering is free and not one of the free calls of the day. The caller pays or uses theirs as usual.
 - Someone skipped in the last seven days comes up in a surprise call only if nobody else is there, and
   never in a paid one. People who reported one another are never paired.
 

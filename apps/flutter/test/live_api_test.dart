@@ -172,14 +172,14 @@ void main() {
       partnerName: 'ben',
     );
     expect(call.token.token, isNotEmpty);
-    expect(await adaLive.incomingCall(), isNull);
-    final ringing = (await benLive.incomingCall())!;
+    expect((await adaLive.checkIn(ready: false)).call, isNull);
+    final ringing = (await benLive.checkIn(ready: false)).call!;
     expect(ringing.sessionId, call.sessionId);
     expect(ringing.conversationId, chatId);
     expect(ringing.callerId, ada.id);
 
     await benLive.leave(call.sessionId);
-    expect(await benLive.incomingCall(), isNull);
+    expect((await benLive.checkIn(ready: false)).call, isNull);
     final trace = (await MatchesApi(ada.client, ada.id).messages(chatId)).last;
     expect(trace.isMine, isTrue);
     expect(trace.call, CallOutcome.missed);
