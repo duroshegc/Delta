@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/api/api_errors.dart';
 import '../../../core/config/env.dart';
+import '../../../core/site_pages.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/appearance.dart';
 import '../../auth/auth_provider.dart';
+import '../../wallet/wallet_provider.dart';
 import '../settings_api.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -73,9 +74,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _resendConfirmation() async {
     try {
       await ref.read(settingsApiProvider).resendConfirmation();
-      if (mounted) _showInfo('Check your inbox', 'Open the link we sent you to confirm your email.');
+      if (mounted) showInfo(context, 'Check your inbox', 'Open the link we sent you to confirm your email.');
     } catch (err) {
-      if (mounted) _showInfo('Not sent', getApiErrorMessage(err, 'Could not send the email'));
+      if (mounted) showInfo(context, 'Not sent', getApiErrorMessage(err, 'Could not send the email'));
     }
   }
 
@@ -88,6 +89,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _promptDeleteAccount() async {
+    await ref.read(walletProvider.notifier).load();
+    if (!mounted) return;
+    final plan = ref.read(walletProvider).balance?.plan;
     final passwordCtrl = TextEditingController();
     final password = await showDialog<String>(
       context: context,
@@ -98,6 +102,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Enter your password to permanently delete your account.'),
+            if (plan != null && plan.renews) ...[
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                'This does not cancel ${plan.name}. Cancel it first in '
+                '${plan.platform == 'ios' ? 'the App Store' : 'Google Play'}, or it goes on costing money.',
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
             TextField(
               controller: passwordCtrl,
@@ -199,9 +210,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ]),
             _section('Support', [
               _navRow('Community guidelines', () => context.push('/profile/guidelines')),
-              _navRow('Help & support', () => _showInfo('Help', 'support@delta.app')),
-              _navRow('Privacy policy', () => _openPage('Privacy policy', 'privacy')),
-              _navRow('Terms of service', () => _openPage('Terms of service', 'terms')),
+              _navRow('Help & support', () => showInfo(context, 'Help', 'support@delta.app')),
+              _navRow('Privacy policy', () => openSitePage(context, 'Privacy policy', 'privacy')),
+              _navRow('Terms of service', () => openSitePage(context, 'Terms of service', 'terms')),
             ]),
             _section('Account', [
               if (_emailConfirmed == false) _navRow('Confirm your email', _resendConfirmation),
@@ -218,34 +229,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Future<void> _openPage(String title, String page) async {
-    final site = Env.websiteUrl;
-    if (site.isEmpty) {
-      _showInfo(title, 'Not published yet. Write to support@delta.app for a copy.');
-      return;
-    }
-    var opened = false;
-    try {
-      opened = await launchUrl(Uri.parse('$site/$page'), mode: LaunchMode.inAppBrowserView);
-    } catch (_) {
-      // Shown below
-    }
-    if (!opened && mounted) _showInfo(title, '$site/$page');
-  }
-
-  void _showInfo(String title, String body) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
-        ],
       ),
     );
   }

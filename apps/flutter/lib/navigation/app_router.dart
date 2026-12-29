@@ -31,6 +31,7 @@ import '../features/safety/screens/blocked_users_screen.dart';
 import '../features/safety/screens/community_guidelines_screen.dart';
 import '../features/safety/screens/report_user_screen.dart';
 import '../features/settings/screens/settings_screen.dart';
+import '../features/wallet/screens/plans_screen.dart';
 import '../features/wallet/screens/token_packages_screen.dart';
 import '../features/wallet/screens/transaction_history_screen.dart';
 import '../features/wallet/screens/wallet_home_screen.dart';
@@ -191,6 +192,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   _Screen(
                     path: 'packages',
                     builder: (_, _) => const TokenPackagesScreen(),
+                  ),
+                  _Screen(
+                    path: 'plans',
+                    builder: (_, _) => const PlansScreen(),
                   ),
                   _Screen(
                     path: 'history',

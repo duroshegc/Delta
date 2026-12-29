@@ -1,4 +1,5 @@
 import type { ObjectId } from "mongodb";
+import type { PlanTier } from "./subscription";
 import type {
   Gender,
   DatingIntent,
@@ -22,6 +23,12 @@ export interface Profile {
   revealUntil?: Date;
   filtersUntil?: Date;
   boostUntil?: Date;
+  /** Delta Plus or Pro, while it runs */
+  plan?: { tier: PlanTier; until: Date };
+  /** When the weekly boost of Delta Pro was last used */
+  freeBoostAt?: Date;
+  /** The trip is part of Delta Pro, and ends with it */
+  travelIncluded?: boolean;
   _id: ObjectId;
   userId: ObjectId;
 

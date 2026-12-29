@@ -7,6 +7,7 @@ import type { Wallet, WalletTransaction } from "../types/wallet";
 import { ConflictError, NotFoundError } from "../utils/errors";
 import { WalletService } from "./wallet-service";
 import { likeDay } from "./like-allowance";
+import { hasFilters, hasFreeBoost, planOf, seesLikes } from "./plans";
 
 export const PERK_PRICES = { likes: 5, undo: 2, reveal: 10, filters: 10, boost: 15, super_like: 3 };
 export const perkRequest = z.object({
@@ -16,10 +17,10 @@ export const perkRequest = z.object({
 });
 
 export async function spend(db: Db, session: ClientSession, userId: ObjectId,
-  perk: keyof typeof PERK_PRICES, key: string, now: Date) {
-  const amount = PERK_PRICES[perk];
+  perk: keyof typeof PERK_PRICES, key: string, now: Date, amount = PERK_PRICES[perk]) {
   const wallet = await db.collection<Wallet>(COLLECTIONS.WALLETS).findOneAndUpdate(
-    { userId, balance: { $gte: amount } },
+    // Someone who owes delts can still use what costs none.
+    { userId, ...(amount ? { balance: { $gte: amount } } : {}) },
     { $inc: { balance: -amount, lifetimeSpent: amount }, $set: { updatedAt: now } },
     { session, returnDocument: "after" },
   );
@@ -33,7 +34,6 @@ export async function spend(db: Db, session: ClientSession, userId: ObjectId,
 
 export async function buyPerk(db: Db, userId: ObjectId, request: z.infer<typeof perkRequest>, now = new Date()) {
   const { perk, agreedCost, requestId } = request;
-  if (PERK_PRICES[perk] !== agreedCost) throw new ConflictError("Confirm the current price first.");
   await new WalletService(db).ensureWallet(userId);
   const profiles = db.collection<Profile>(COLLECTIONS.PROFILES);
   const key = `perk:${userId}:${perk}:${requestId}`;
@@ -43,6 +43,13 @@ export async function buyPerk(db: Db, userId: ObjectId, request: z.infer<typeof 
     const receipt = await db.collection(COLLECTIONS.WALLET_TRANSACTIONS)
       .findOne({ idempotencyKey: key }, { session });
     if (receipt) return;
+    const freeBoost = perk === "boost" && hasFreeBoost(profile, now);
+    const included = freeBoost || (perk === "undo" && planOf(profile, now) !== undefined);
+    // Older apps ask with the full price. They pay nothing either.
+    if (agreedCost !== PERK_PRICES[perk] && !(included && agreedCost === 0)) {
+      throw new ConflictError("Confirm the current price first.");
+    }
+    if ((perk === "reveal" && seesLikes(profile, now)) || (perk === "filters" && hasFilters(profile, now))) return;
     if ((perk === "likes" || perk === "boost") && profile.verificationStatus !== "verified") {
       throw new ConflictError("Verify your profile first. It takes a minute, under Profile.");
     }
@@ -69,8 +76,9 @@ export async function buyPerk(db: Db, userId: ObjectId, request: z.infer<typeof 
       const minutes = { boost: 30, filters: 10080, reveal: 1440 };
       await profiles.updateOne({ userId }, { $set: {
         [field[perk]]: new Date(+now + minutes[perk] * 60000),
+        ...(freeBoost ? { freeBoostAt: now } : {}),
       } }, { session });
     }
-    await spend(db, session, userId, perk, key, now);
+    await spend(db, session, userId, perk, key, now, included ? 0 : undefined);
   }));
 }

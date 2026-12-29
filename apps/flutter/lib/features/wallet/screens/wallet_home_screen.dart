@@ -142,7 +142,26 @@ class _WalletHomeScreenState extends ConsumerState<WalletHomeScreen> {
                           ],
                         ),
                       ),
+                      if (balance != null && balance.balance < 0) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        Text(
+                          'The store refunded delts you had already spent. Top up, or wait for your '
+                          'weekly delts, to use them again.',
+                          style: AppTypography.body.copyWith(color: AppColors.textSecondary),
+                        ),
+                      ],
                       const SizedBox(height: AppSpacing.xl),
+                      _actionTile(
+                        icon: Icons.workspace_premium_rounded,
+                        tone: BadgeTone.brand,
+                        title: balance?.plan?.name ?? 'Delta Plus and Pro',
+                        subtitle: switch (balance?.plan) {
+                          null => 'More likes, Likes You, undo and filters',
+                          final plan =>
+                            '${plan.renews ? 'Renews' : 'Ends'} on ${DateFormat.yMMMd().format(plan.expiresAt)}',
+                        },
+                        onTap: () => context.push('/wallet/plans'),
+                      ),
                       _card(
                         Row(
                           children: [

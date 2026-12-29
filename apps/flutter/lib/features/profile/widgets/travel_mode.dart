@@ -119,8 +119,9 @@ class _TravelModeState extends ConsumerState<TravelMode> {
     final profile = ref.watch(profileProvider).profile;
     final balance = ref.watch(walletProvider).balance?.balance;
     final pass = profile?.hasTravelPass ?? false;
-    final cost = pass ? 0 : travelCost;
-    final short = balance != null && balance < cost;
+    final included = !pass && (profile?.isPro ?? false);
+    final cost = pass || included ? 0 : travelCost;
+    final short = cost > 0 && balance != null && balance < cost;
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
@@ -131,7 +132,9 @@ class _TravelModeState extends ConsumerState<TravelMode> {
           children: [
             Text('Travel Mode', style: AppTypography.h1),
             Text(
-              pass
+              included
+                  ? 'Part of Delta Pro. Explore another city, and switch as often as you like.'
+                  : pass
                   ? 'Switch cities at no extra cost until ${DateFormat.yMMMd().add_jm().format(profile!.travelUntil!)}.'
                   : 'Explore another city for 7 days. $travelCost delts once, no automatic renewal.',
             ),
@@ -172,11 +175,11 @@ class _TravelModeState extends ConsumerState<TravelMode> {
               Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             if (preview case final place?) ...[
               Text('${place.city}, ${place.country}', style: AppTypography.h2),
-              if (balance != null) Text('Your balance: $balance delts'),
+              if (balance != null && cost > 0) Text('Your balance: $balance delts'),
               PrimaryButton(
                 title: short
                     ? 'Top up delts'
-                    : pass
+                    : cost == 0
                     ? 'Use this city'
                     : 'Start 7 days for $cost delts',
                 disabled: busy,

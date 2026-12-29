@@ -6,6 +6,14 @@
       `com.delta.tokens.40|100|250|600|2000` (App Store) and `delta_tokens_40|100|250|600|2000`
       (Google Play), set the
       Google Play keys on the API, then test with sandbox accounts on real phones.
+- [ ] **Delta Plus and Pro.** Built, but never tried against a real store. Prices: Plus $3.99, Pro $7.99 a month.
+  - App Store: one subscription group with Pro above Plus, `com.delta.plus.monthly` and
+    `com.delta.pro.monthly`, each with an introductory offer of one month at $1.99 and $3.99. The app says
+    that the first month costs less, so do not leave the offer out. Set the notification URL (see "Stores"
+    in `apps/backend/DEPLOYMENT.md`).
+  - Google Play: subscriptions `delta_plus` and `delta_pro`, each with one monthly auto-renewing base plan
+    and an offer for new customers with the same first month.
+  - Test buying, renewing, changing plan both ways, cancelling, restoring and a refund.
 - [ ] **Someone to review photos, videos and appeals.** New photos are hidden from others until a
       moderator approves them under "Media review" in the dashboard. Verification videos
       wait there too, and until one is approved that person has 5 likes and 20 messages a day, and people whose account was closed wait under "Appeals".

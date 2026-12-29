@@ -757,6 +757,7 @@ function UsersView({
           <SectionTitle title="Wallet and activity" />
           <div className="mini-grid">
             <InfoTile label="Balance" value={`${formatNumber(selectedUser.wallet.balance)} delt`} />
+            <InfoTile label="Plan" value={humanize(selectedUser.subscription)} />
             <InfoTile label="Reports against" value={String(selectedUser.reportsAgainst.length)} />
             <InfoTile label="Reports filed" value={String(selectedUser.reportsFiled.length)} />
             <InfoTile label="Photos" value={String(selectedUser.profile.media.length)} />
@@ -1239,7 +1240,7 @@ function ProfitEstimate({ analytics }: { analytics: AdminDataset["analytics"] })
       <PanelHeader title="30-day profit estimate" icon={CircleDollarSign}
         subtitle="Uses USD list prices and completed call durations. Enter your own estimates for the same 30 days. Inputs stay on this screen." />
       <div className="metric-grid compact">
-        <label className="field"><span>Store fees, taxes and refunds (% of sales)</span>
+        <label className="field"><span>Store fees and taxes (% of sales)</span>
           <input type="number" min="0" max="100" step="any" value={deductions} onChange={(e) => setDeductions(e.target.value)} />
         </label>
         <label className="field"><span>Video cost per participant minute ($)</span>
@@ -1286,7 +1287,9 @@ function WalletView({
     <div className="view-stack">
       <section className="metric-grid compact">
         <Metric icon={Coins} label="Delts in wallets" value={formatNumber(analytics.revenue.deltsInWallets)} detail={`${formatNumber(analytics.revenue.deltsReserved)} reserved for calls`} tone="delt" />
-        <Metric icon={CircleDollarSign} label="Sales in 30 days" value={currency(analytics.revenue.month)} detail="Before store fees and refunds" tone="success" />
+        <Metric icon={CircleDollarSign} label="Sales in 30 days" value={currency(analytics.revenue.month)} detail="Without refunds, before store fees" tone="success" />
+        <Metric icon={Users} label="Plus and Pro members" value={formatNumber(analytics.revenue.subscribers)} detail={`${formatNumber(analytics.revenue.subscribersLeaving)} cancelled and will end`} tone="success" />
+        <Metric icon={CircleDollarSign} label="Refunded in 30 days" value={currency(analytics.revenue.refunded)} detail={`${formatNumber(analytics.revenue.refunds)} refunds · ${formatNumber(analytics.revenue.owingMembers)} members owe delts`} tone="accent" />
         <Metric icon={Users} label="Members who bought" value={percent(analytics.revenue.buyerRate)} detail={`${formatNumber(analytics.revenue.purchases)} purchases in 365 days · ${percent(analytics.revenue.repeatBuyerRate)} of buyers bought again`} tone="accent" />
       </section>
       <ProfitEstimate analytics={analytics} />
@@ -1330,6 +1333,7 @@ function WalletView({
       </section>
       <section className="three-column-grid">
         <BreakdownPanel title="Purchases by package" icon={Coins} items={analytics.revenue.byPackage} />
+        <BreakdownPanel title="Members by plan" icon={Users} items={analytics.revenue.byPlan} />
       </section>
     </div>
   );

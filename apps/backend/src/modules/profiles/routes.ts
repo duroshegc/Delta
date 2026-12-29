@@ -1,3 +1,4 @@
+import { hasFreeBoost, planOf } from "../../lib/plans";
 import { Elysia, t } from "elysia";
 import { ObjectId } from "mongodb";
 import { getDatabase } from "../../config/database";
@@ -161,6 +162,8 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
           boostUntil: profile.boostUntil,
           revealUntil: profile.revealUntil,
           filtersUntil: profile.filtersUntil,
+          plan: planOf(profile) && profile.plan,
+          freeBoost: hasFreeBoost(profile),
           destination: trip(profile),
           city: profile.city,
           country: profileCountry(profile),

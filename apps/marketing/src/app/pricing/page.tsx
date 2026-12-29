@@ -20,11 +20,16 @@ const prices = [
   ["Travel Mode", "20 delts for 7 days, with unlimited city changes"],
 ];
 
+const plans = [
+  ["Delta Plus, $3.99 a month", "Your first month is half price. Twice the likes, see everyone who liked you, undo as often as you like, and advanced filters."],
+  ["Delta Pro, $7.99 a month", "Your first month is half price. Everything in Plus with four times the likes, 100 delts every month, a free Boost every week, and Travel Mode."],
+];
+
 export default function PricingPage() {
   return (
     <div className="prose">
       <h1>Delt tokens</h1>
-      <p>You start with 30 free delts and get up to 10 more every week, while you have fewer than 30 free ones. Delts you buy do not expire. Nothing renews by itself.</p>
+      <p>You start with 30 free delts and get up to 10 more every week, while you have fewer than 30 free ones. Delts you buy do not expire, and buying them never renews by itself.</p>
       <h2>Power Hour</h2>
       <p>Once a day, every surprise and refined call is free for an hour. No delts needed. The app shows when it starts where you are.</p>
       <h2>What things cost</h2>
@@ -33,6 +38,16 @@ export default function PricingPage() {
           <li key={name}><strong>{name}:</strong> {price}</li>
         ))}
       </ul>
+      <h2>Delta Plus and Pro</h2>
+      <div className="grid">
+        {plans.map(([name, detail]) => (
+          <article className="card" key={name}>
+            <h3>{name}</h3>
+            <p>{detail}</p>
+          </article>
+        ))}
+      </div>
+      <p className="note">Plans renew every month until you cancel in the App Store or Google Play. More likes and Boost start once you are verified.</p>
       <h2>Packages</h2>
       <div className="grid">
         {packages.map(([name, detail]) => (

@@ -6,6 +6,7 @@
 import type { ObjectId, Collection, ClientSession } from "mongodb";
 import type { Like } from "../types/matching";
 import type { Profile } from "../types/profile";
+import { planOf } from "./plans";
 import { hasKnownLocation } from "./profile-service";
 import { UNVERIFIED_LIKES } from "./verification-service";
 
@@ -38,7 +39,7 @@ export function likeDay(profile: Pick<Profile, "location">, now: Date) {
 export async function getLikeAllowance(
   likes: Collection<Like>,
   userId: ObjectId,
-  profile: Pick<Profile, "location" | "extraLikesUntil" | "extraLikes" | "verificationStatus">,
+  profile: Pick<Profile, "location" | "extraLikesUntil" | "extraLikes" | "verificationStatus" | "plan">,
   now = new Date(),
   session?: ClientSession,
 ): Promise<LikeAllowance & { used: number }> {
@@ -46,7 +47,7 @@ export async function getLikeAllowance(
   // Bought likes wait too, or anyone could pay their way around the check.
   const limit = profile.verificationStatus !== "verified"
     ? UNVERIFIED_LIKES
-    : base + (profile.extraLikesUntil && profile.extraLikesUntil > now ? profile.extraLikes ?? 0 : 0);
+    : base * (planOf(profile, now)?.likesTimes ?? 1) + (profile.extraLikesUntil && profile.extraLikesUntil > now ? profile.extraLikes ?? 0 : 0);
   const used = await likes.countDocuments({ fromUserId: userId, createdAt: { $gte: start } }, { session });
   return { used, limit, left: Math.max(0, limit - used), resetsAt: end };
 }

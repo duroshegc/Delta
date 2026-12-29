@@ -33,6 +33,15 @@ Use `.env.example` as the source of truth. Production must provide:
 - `FCM_SERVICE_ACCOUNT_JSON` for push notifications
 - `EVENT_RELAY=true` if more than one API server runs
 
+### Stores
+
+- **App Store Connect:** under App Information, set the App Store Server Notifications URL, version 2, for
+  production and sandbox to `https://<api host>/store/apple`. Without it refunds go unnoticed, and renewals
+  only count when the member opens the app.
+- **Google Play Console:** give the service account "View financial data" and "Manage orders and
+  subscriptions". Refunds and renewals need nothing else.
+- Products are listed in `TODO.md`.
+
 `IAP_SKIP_PROVIDER_VERIFY` is ignored when `APP_ENV=production`. Each store purchase (iOS transaction ID, Android purchase token) can be credited once; a replay from another account returns `409`.
 
 ## Preflight

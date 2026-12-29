@@ -35,56 +35,65 @@ const APPLE_ROOT =
 const RECEIPT_SIGNING = Buffer.from("060a2a864886f76364060b01", "hex");
 const APPLE_INTERMEDIATE = Buffer.from("060a2a864886f76364060201", "hex");
 
+/** Only for development: takes the app's word for it. */
+export const skipsStores = (deps: PurchaseVerifyDeps = {}) =>
+  deps.skipProvider ?? (env.APP_ENV !== "production" && env.IAP_SKIP_PROVIDER_VERIFY);
+
+/** Test purchases cost nothing, so they do not count as sales. */
 export async function verifyPurchaseWithProviders(
   input: PurchaseVerifyInput,
   deps: PurchaseVerifyDeps = {},
-): Promise<void> {
+): Promise<{ sandbox: boolean }> {
   if (!input.receipt.trim()) {
     throw new ValidationError("Purchase receipt is required");
   }
 
-  const skipProvider =
-    deps.skipProvider ??
-    (env.APP_ENV !== "production" && env.IAP_SKIP_PROVIDER_VERIFY);
-  if (skipProvider) {
-    return;
-  }
+  if (skipsStores(deps)) return { sandbox: false };
 
   if (input.platform === "ios") {
     // StoreKit 2 sends a signed transaction, older versions a receipt.
     if (input.receipt.split(".").length === 3) {
-      verifyAppleTransaction(input, deps.appleRoot ?? APPLE_ROOT);
-      return;
+      return { sandbox: verifyAppleTransaction(input, deps).environment === "Sandbox" };
     }
     await verifyAppleReceipt(input, deps.fetchImpl ?? fetch);
-    return;
+    return { sandbox: false };
   }
 
-  await verifyGooglePlayPurchase(input, deps.fetchImpl ?? fetch);
+  return { sandbox: await verifyGooglePlayPurchase(input, deps) };
 }
 
-/** Checks a StoreKit 2 transaction, which Apple signed. Needs no network. */
-function verifyAppleTransaction(input: PurchaseVerifyInput, trustedRoot: string): void {
-  const [header, body, signature] = input.receipt.split(".") as [string, string, string];
-  let transaction: {
-    transactionId?: string;
-    productId?: string;
-    bundleId?: string;
-    signedDate?: number;
-    revocationDate?: number;
-  };
+/** What Apple signs about a purchase. Dates are in milliseconds. */
+export interface AppleTransaction {
+  transactionId: string;
+  originalTransactionId: string;
+  productId: string;
+  bundleId: string;
+  purchaseDate: number;
+  expiresDate?: number;
+  revocationDate?: number;
+  /** 1 is the introductory offer */
+  offerType?: number;
+  environment?: string;
+  price?: number;
+  currency?: string;
+}
+
+/** Reads something that Apple signed. Needs no network. */
+export function readApple<T>(signed: string, deps: PurchaseVerifyDeps = {}): T {
+  let payload: T & { signedDate?: number };
   let genuine = false;
   try {
+    const [header, body, signature] = signed.split(".") as [string, string, string];
     const { alg, x5c } = JSON.parse(Buffer.from(header, "base64url").toString());
-    transaction = JSON.parse(Buffer.from(body, "base64url").toString());
+    payload = JSON.parse(Buffer.from(body, "base64url").toString());
     const [leaf, intermediate, root] = (x5c as string[]).map(
       (der) => new X509Certificate(Buffer.from(der, "base64")),
     ) as [X509Certificate, X509Certificate, X509Certificate];
-    const signedAt = transaction.signedDate ?? 0;
+    const signedAt = payload.signedDate ?? 0;
     genuine =
       alg === "ES256" &&
       x5c.length === 3 &&
-      root.fingerprint256 === trustedRoot &&
+      root.fingerprint256 === (deps.appleRoot ?? APPLE_ROOT) &&
       intermediate.verify(root.publicKey) &&
       leaf.verify(intermediate.publicKey) &&
       intermediate.ca &&
@@ -103,14 +112,30 @@ function verifyAppleTransaction(input: PurchaseVerifyInput, trustedRoot: string)
     throw new ValidationError("Apple purchase could not be read");
   }
   if (!genuine) throw new ValidationError("Apple purchase is not genuine");
+  return payload;
+}
+
+/** A purchase in our own app. It may have been refunded since. */
+export function appleTransaction(signed: string, deps: PurchaseVerifyDeps = {}): AppleTransaction {
+  const transaction = readApple<AppleTransaction>(signed, deps);
+  if (transaction.bundleId !== env.APPLE_BUNDLE_ID) {
+    throw new ValidationError("Apple purchase does not match the app");
+  }
+  return transaction;
+}
+
+function verifyAppleTransaction(
+  input: PurchaseVerifyInput, deps: PurchaseVerifyDeps,
+): AppleTransaction {
+  const transaction = appleTransaction(input.receipt, deps);
   if (
-    transaction.bundleId !== env.APPLE_BUNDLE_ID ||
     transaction.productId !== input.productId ||
     transaction.transactionId !== input.transactionId
   ) {
     throw new ValidationError("Apple purchase does not match the product or transaction");
   }
   if (transaction.revocationDate) throw new ValidationError("Apple refunded this purchase");
+  return transaction;
 }
 
 async function verifyAppleReceipt(
@@ -215,53 +240,58 @@ async function postApple(
   };
 }
 
-async function verifyGooglePlayPurchase(
-  input: PurchaseVerifyInput,
-  fetchImpl: FetchLike,
-): Promise<void> {
+export const canAskGooglePlay = () =>
+  Boolean(env.GOOGLE_PLAY_PACKAGE_NAME && env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON);
+
+/** Asks Google Play about purchases. Undefined when it does not know them (any more). */
+export async function googlePlay<T>(
+  path: string, deps: PurchaseVerifyDeps = {},
+): Promise<T | undefined> {
   const packageName = env.GOOGLE_PLAY_PACKAGE_NAME;
   const serviceAccountJson = env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON;
-  const token = input.purchaseToken || input.receipt;
-
   if (!packageName || !serviceAccountJson) {
     throw new ExternalServiceError(
       "Google Play Billing",
       "GOOGLE_PLAY_PACKAGE_NAME and GOOGLE_PLAY_SERVICE_ACCOUNT_JSON are required",
     );
   }
-
-  if (!token.trim()) {
-    throw new ValidationError("Google Play purchase token is required");
-  }
-
+  const fetchImpl = deps.fetchImpl ?? fetch;
   const accessToken = await googleAccessToken(
     parseServiceAccount(serviceAccountJson, "Google Play Billing"),
     "https://www.googleapis.com/auth/androidpublisher",
     "Google Play Billing",
     fetchImpl,
   );
-  const url =
+  const response = await fetchImpl(
     `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/` +
-    `${encodeURIComponent(packageName)}/purchases/products/` +
-    `${encodeURIComponent(input.productId)}/tokens/${encodeURIComponent(token)}`;
-
-  const response = await fetchImpl(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-
+      `${encodeURIComponent(packageName)}/purchases/${path}`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  if (response.status === 404 || response.status === 410) return undefined;
   if (!response.ok) {
     throw new ExternalServiceError(
       "Google Play Billing",
       `Google Play rejected the purchase (HTTP ${response.status})`,
     );
   }
+  return (await response.json()) as T;
+}
 
-  const body = (await response.json()) as {
-    purchaseState?: number;
-    orderId?: string;
-  };
-
-  if (body.purchaseState !== 0) {
+/** Returns whether it was a test purchase. */
+async function verifyGooglePlayPurchase(
+  input: PurchaseVerifyInput, deps: PurchaseVerifyDeps,
+): Promise<boolean> {
+  const token = input.purchaseToken || input.receipt;
+  if (!token.trim()) {
+    throw new ValidationError("Google Play purchase token is required");
+  }
+  const purchase = await googlePlay<{ purchaseState?: number; purchaseType?: number }>(
+    `products/${encodeURIComponent(input.productId)}/tokens/${encodeURIComponent(token)}`, deps);
+  if (!purchase) {
+    throw new ExternalServiceError("Google Play Billing", "Google Play does not know this purchase");
+  }
+  if (purchase.purchaseState !== 0) {
     throw new ValidationError("Google Play purchase is not completed");
   }
+  return purchase.purchaseType === 0;
 }

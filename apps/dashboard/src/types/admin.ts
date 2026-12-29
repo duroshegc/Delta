@@ -89,6 +89,13 @@ export type Analytics = {
     buyerRate: Known;
     repeatBuyerRate: Known;
     byPackage: MetricBreakdown[];
+    /** In the last 30 days */
+    refunds: number;
+    refunded: number;
+    owingMembers: number;
+    subscribers: number;
+    subscribersLeaving: number;
+    byPlan: MetricBreakdown[];
   };
   safety: {
     reports: number;
@@ -150,7 +157,7 @@ export type AdminUser = {
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string;
-  subscription: "free" | "plus" | "premium";
+  subscription: "free" | "plus" | "pro";
   profile: {
     bio: string;
     intent: string;

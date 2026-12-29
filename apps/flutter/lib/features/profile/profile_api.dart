@@ -59,12 +59,16 @@ class ProfileApi {
 
     final country = (p['country'] as String?)?.trim().toUpperCase() ?? '';
     final trip = p['destination'] as Map?;
+    final plan = p['plan'] as Map?;
     return Profile(
       destination: trip == null ? null : "${trip['city']}, ${trip['country']}",
       travelUntil: DateTime.tryParse('${p['travelUntil']}')?.toLocal(),
       boostUntil: DateTime.tryParse('${p['boostUntil']}')?.toLocal(),
       revealUntil: DateTime.tryParse('${p['revealUntil']}')?.toLocal(),
       filtersUntil: DateTime.tryParse('${p['filtersUntil']}')?.toLocal(),
+      plan: plan?['tier'] as String?,
+      planUntil: DateTime.tryParse('${plan?['until']}')?.toLocal(),
+      freeBoost: p['freeBoost'] == true,
       country: RegExp(r'^[A-Z]{2}$').hasMatch(country) ? country : null,
       userId: (p['userId'] ?? p['id'] ?? '').toString(),
       displayName: (p['displayName'] ?? '').toString(),

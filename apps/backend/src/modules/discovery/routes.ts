@@ -22,6 +22,7 @@ import { RATE_LIMITS } from "../../config/rate-limits";
 import { SafetyService } from "../../lib/safety-service";
 import { hasKnownLocation } from "../../lib/profile-service";
 import { getLikeAllowance } from "../../lib/like-allowance";
+import { hasFilters, seesLikes } from "../../lib/plans";
 
 function createDiscoveryService(db: Db) {
   return new DiscoveryService(
@@ -86,13 +87,13 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
         const filters: any = {};
         const now = new Date();
         if (validatedQuery.likedYou) {
-          if (!userProfile.revealUntil || userProfile.revealUntil <= now)
+          if (!seesLikes(userProfile, now))
             throw new ValidationError("Unlock Likes You first.");
           filters.likedYou = true;
         }
         if ((validatedQuery.verifiedOnly || validatedQuery.minCompletion || validatedQuery.intent ||
             validatedQuery.interests || validatedQuery.maxDistance) &&
-            (!userProfile.filtersUntil || userProfile.filtersUntil <= now)) {
+            !hasFilters(userProfile, now)) {
           throw new ValidationError("Unlock advanced filters first.");
         }
 

@@ -156,6 +156,31 @@ Expiry is checked on the server. Travel affects Discovery only. Run `bun run db:
 before deployment to add the destination geospatial index. Confirm transaction
 support in the target database before enabling purchases.
 
+## Delta Plus and Pro
+
+Monthly subscriptions, sold by the stores. `src/types/subscription.ts` says what is in them; the running
+plan is on the profile as `plan`, and `src/lib/plans.ts` answers what it includes.
+
+| | Plus | Pro |
+| --- | --- | --- |
+| List price, first month | $3.99, $1.99 | $7.99, $3.99 |
+| Likes of the day | twice | four times |
+| Undo, who liked you, advanced filters | yes | yes |
+| With each payment | | 100 delts |
+| Boost | | one free a week |
+| Travel Mode | | yes |
+
+The app confirms a purchase with `POST /wallet/plans/verify`. After that Apple reports renewals, refunds
+and cancellations to `POST /store/apple`, and the API asks Google Play every ten minutes about the
+subscriptions that are due. A subscription belongs to one Delta account.
+
+## Refunds
+
+Google Play is asked every ten minutes what it refunded in the last 30 days; Apple tells us. The delts are
+taken back once, with a `store_refund` entry in the ledger. If they were spent, the balance goes below zero
+and whatever costs delts is refused until weekly delts or a top-up make up for it. A refunded plan ends, with
+the delts of that month. Sales in the dashboard leave out refunds and test purchases.
+
 ## Discovery extras
 
 `POST /discovery/perks` takes `perk`, `agreedCost` and `requestId`. A repeated requestId, or one that

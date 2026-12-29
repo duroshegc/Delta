@@ -12,14 +12,14 @@ import '../../wallet/wallet_provider.dart';
 import '../discovery_provider.dart';
 
 Future<void> openExtras(BuildContext context) async {
-  final buy = await showModalBottomSheet<bool>(
+  final next = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
     builder: (_) => const ExtrasSheet(),
   );
-  if (buy == true && context.mounted) context.push('/wallet/packages');
+  if (next != null && context.mounted) context.push(next);
 }
 
 /// Asks before a Super Like, because it costs delts.
@@ -76,7 +76,7 @@ class _ExtrasSheetState extends ConsumerState<ExtrasSheet> {
     });
   }
 
-  Future<void> _buy(Perk perk) async {
+  Future<void> _buy(Perk perk, int cost) async {
     if (_busy != null) return;
     setState(() {
       _busy = perk;
@@ -84,7 +84,7 @@ class _ExtrasSheetState extends ConsumerState<ExtrasSheet> {
     });
     final request = _requests[perk] ??= '${perk.name}-${DateTime.now().microsecondsSinceEpoch}';
     try {
-      await ref.read(discoveryProvider.notifier).buy(perk, request);
+      await ref.read(discoveryProvider.notifier).buy(perk, request, cost: cost);
       _requests.remove(perk);
       if (!mounted) return;
       ref.read(walletProvider.notifier).load();
@@ -112,6 +112,7 @@ class _ExtrasSheetState extends ConsumerState<ExtrasSheet> {
     final revealed = _until(profile?.revealUntil);
     final boosted = _until(profile?.boostUntil);
     // The server sells these two only to verified members.
+    final hasPlan = profile?.hasPlan ?? false;
     final verifyFirst =
         profile == null || profile.verified ? null : const Text('Once verified');
 
@@ -124,10 +125,21 @@ class _ExtrasSheetState extends ConsumerState<ExtrasSheet> {
           children: [
             Text('Extras', style: AppTypography.h1),
             Text(
-              '${balance == null ? '' : 'You have $balance delts. '}Nothing renews by itself.',
+              '${balance == null ? '' : 'You have $balance delts. '}Extras never renew by themselves.',
               style: AppTypography.body,
             ),
             const SizedBox(height: AppSpacing.md),
+            if (!hasPlan)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.workspace_premium_rounded),
+                title: Text('Delta Plus and Pro', style: AppTypography.h3),
+                subtitle: const Text('Undo, Likes You, filters and more likes, every day'),
+                trailing: OutlinedButton(
+                  onPressed: () => Navigator.pop(context, '/wallet/plans'),
+                  child: const Text('See plans'),
+                ),
+              ),
             if (_error case final error?)
               Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             _tile(
@@ -138,14 +150,15 @@ class _ExtrasSheetState extends ConsumerState<ExtrasSheet> {
               balance,
               open: verifyFirst,
             ),
-            _tile(Icons.undo_rounded, 'Undo', 'Bring back the last person you passed on', Perk.undo, balance),
+            _tile(Icons.undo_rounded, 'Undo', 'Bring back the last person you passed on', Perk.undo, balance,
+                free: hasPlan),
             _tile(
               Icons.visibility_rounded,
               'See who liked you',
-              revealed ?? 'For 24 hours',
+              hasPlan ? 'Part of your plan' : revealed ?? 'For 24 hours',
               Perk.reveal,
               balance,
-              open: revealed == null
+              open: revealed == null && !hasPlan
                   ? null
                   : TextButton(
                       onPressed: () => _show(DeckFilter(likedYou: !filter.likedYou)),
@@ -155,20 +168,24 @@ class _ExtrasSheetState extends ConsumerState<ExtrasSheet> {
             _tile(
               Icons.rocket_launch_rounded,
               'Profile boost',
-              boosted ?? 'Be seen by more people for 30 minutes',
+              boosted ??
+                  (profile?.freeBoost ?? false
+                      ? 'Your free one of this week, for 30 minutes'
+                      : 'Be seen by more people for 30 minutes'),
               Perk.boost,
               balance,
               open: boosted == null ? verifyFirst : const Text('On'),
+              free: profile?.freeBoost ?? false,
             ),
             _tile(
               Icons.tune_rounded,
               'Advanced filters',
-              filtering ?? 'Verified people and what they look for, for 7 days',
+              hasPlan ? 'Part of your plan' : filtering ?? 'Verified people and what they look for, for 7 days',
               Perk.filters,
               balance,
-              open: filtering == null ? null : const Text('On'),
+              open: filtering == null && !hasPlan ? null : const Text('On'),
             ),
-            if (filtering != null) ...[
+            if (filtering != null || hasPlan) ...[
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Verified people only'),
@@ -211,8 +228,10 @@ class _ExtrasSheetState extends ConsumerState<ExtrasSheet> {
     Perk perk,
     int? balance, {
     Widget? open,
+    bool free = false,
   }) {
-    final short = balance != null && balance < perk.cost;
+    final cost = free ? 0 : perk.cost;
+    final short = !free && balance != null && balance < cost;
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(icon),
@@ -223,13 +242,15 @@ class _ExtrasSheetState extends ConsumerState<ExtrasSheet> {
             onPressed: _busy != null
                 ? null
                 : short
-                    ? () => Navigator.pop(context, true)
-                    : () => _buy(perk),
+                    ? () => Navigator.pop(context, '/wallet/packages')
+                    : () => _buy(perk, cost),
             child: Text(_busy == perk
                 ? '...'
                 : short
                     ? 'Top up'
-                    : '${perk.cost} delts'),
+                    : free
+                        ? 'Free'
+                        : '$cost delts'),
           ),
     );
   }

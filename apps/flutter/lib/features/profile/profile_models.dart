@@ -120,6 +120,9 @@ class Profile {
     this.boostUntil,
     this.revealUntil,
     this.filtersUntil,
+    this.plan,
+    this.planUntil,
+    this.freeBoost = false,
     this.ageMin = 18,
     this.ageMax = 100,
     this.distanceKm = 50,
@@ -151,6 +154,15 @@ class Profile {
   final DateTime? boostUntil;
   final DateTime? revealUntil;
   final DateTime? filtersUntil;
+
+  /// plus or pro
+  final String? plan;
+  final DateTime? planUntil;
+
+  /// The weekly boost of Delta Pro is still there.
+  final bool freeBoost;
+  bool get hasPlan => plan != null && (planUntil?.isAfter(DateTime.now()) ?? false);
+  bool get isPro => hasPlan && plan == 'pro';
   bool get hasTravelPass => travelUntil?.isAfter(DateTime.now()) ?? false;
   String? get visiting => hasTravelPass ? destination : null;
   final int ageMin;

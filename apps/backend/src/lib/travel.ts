@@ -4,6 +4,7 @@ import { COLLECTIONS } from "../types/database";
 import type { Profile } from "../types/profile";
 import type { Wallet, WalletTransaction } from "../types/wallet";
 import { ConflictError, NotFoundError } from "../utils/errors";
+import { planOf } from "./plans";
 import { WalletService } from "./wallet-service";
 
 export const TRAVEL_COST = 20;
@@ -28,7 +29,7 @@ export async function setTravel(db: Db, userId: ObjectId, request: z.infer<typeo
   const ledger = db.collection<WalletTransaction>(COLLECTIONS.WALLET_TRANSACTIONS);
   const key = `travel:${userId}:${request.requestId}`;
   const place = request.destination;
-  if (place && request.agreedCost === TRAVEL_COST) await new WalletService(db).ensureWallet(userId);
+  if (place && request.agreedCost) await new WalletService(db).ensureWallet(userId);
 
   // Changing or pausing a destination never resets the original expiry.
   // Commit the debit, receipt and entitlement together, even under retries.
@@ -41,7 +42,13 @@ export async function setTravel(db: Db, userId: ObjectId, request: z.infer<typeo
       return;
     }
     let travelUntil = profile.travelUntil;
+    let travelIncluded = profile.travelIncluded === true;
     if (!travelUntil || travelUntil <= now) {
+      travelIncluded = planOf(profile, now)?.travel === true;
+      if (travelIncluded) travelUntil = profile.plan!.until;
+    }
+    if (!travelUntil || travelUntil <= now) {
+      travelIncluded = false;
       if (request.agreedCost !== TRAVEL_COST) throw new ConflictError("Confirm the Travel Mode price first.");
       const wallet = await db.collection<Wallet>(COLLECTIONS.WALLETS).findOneAndUpdate(
         { userId, balance: { $gte: TRAVEL_COST } },
@@ -57,6 +64,7 @@ export async function setTravel(db: Db, userId: ObjectId, request: z.infer<typeo
     }
     await profiles.updateOne({ userId }, { $set: {
       travelUntil,
+      travelIncluded,
       destination: {
         city: place.city, country: place.country,
         location: { type: "Point", coordinates: [place.longitude, place.latitude].map(

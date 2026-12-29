@@ -188,6 +188,8 @@ async fn adds_the_weekly_delts() -> Result<()> {
     let regular = test.wallet(5, 0, due.clone()).await?;
     let nearly_full = test.wallet(Bson::Double(25.0), 0, due.clone()).await?;
     let had_more = test.wallet(100, 0, due.clone()).await?;
+    // A store refunded delts that were already spent.
+    let owing = test.wallet(-25, 0, due.clone()).await?;
     let not_yet = test.wallet(5, 0, test.at(60).into()).await?;
     let older_account = test.wallet(20, 0, Bson::Null).await?;
     // Spent the 30 welcome delts and 10 more, out of 700 bought.
@@ -214,6 +216,7 @@ async fn adds_the_weekly_delts() -> Result<()> {
         (regular, 15, 1),
         (nearly_full, 30, 1),
         (had_more, 100, 0),
+        (owing, -15, 1),
         (not_yet, 5, 0),
         (older_account, 30, 1),
         (bought, 700, 1),

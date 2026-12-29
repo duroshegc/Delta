@@ -13,6 +13,7 @@ import { RATE_LIMITS } from "../config/rate-limits";
 import { WELCOME_DELTS } from "../types/wallet";
 import { env } from "../config/env";
 import { currentModel } from "./ranking-model";
+import { PLANS, type Subscription, type SubscriptionPayment } from "../types/subscription";
 import { TRAVEL_COST } from "./travel";
 import { PERK_PRICES } from "./discovery-perks";
 import {
@@ -283,7 +284,13 @@ export class InsightsService {
   private async purchases(days: number) {
     const purchases = await this.db
       .collection(COLLECTIONS.WALLET_TRANSACTIONS)
-      .find({ type: "purchase", status: "completed", createdAt: { $gte: this.daysAgo(days) } })
+      .find({
+        type: "purchase",
+        status: "completed",
+        refundedAt: { $exists: false },
+        "metadata.sandbox": { $ne: true },
+        createdAt: { $gte: this.daysAgo(days) },
+      })
       .project<{ userId: ObjectId; productId?: string; amount: number; createdAt: Date }>({
         userId: 1,
         productId: 1,
@@ -291,7 +298,18 @@ export class InsightsService {
         createdAt: 1,
       })
       .toArray();
-    return purchases.map((purchase) => {
+    const payments = await this.db
+      .collection<SubscriptionPayment>(COLLECTIONS.SUBSCRIPTION_PAYMENTS)
+      .find({ sandbox: false, refundedAt: { $exists: false }, paidAt: { $gte: this.daysAgo(days) } })
+      .toArray();
+    const plans = payments.map((payment) => ({
+      userId: payment.userId,
+      amount: 0,
+      createdAt: payment.paidAt,
+      name: PLANS.find((plan) => plan.tier === payment.tier)?.name,
+      usd: payment.priceCents / 100,
+    }));
+    const packages = purchases.map((purchase) => {
       const found = TOKEN_PACKAGES.find((item) =>
         [item.productId, item.platformProductIds.ios, item.platformProductIds.android].includes(
           purchase.productId ?? "",
@@ -299,6 +317,35 @@ export class InsightsService {
       );
       return { ...purchase, name: found?.name, usd: (found?.priceCents ?? 0) / 100 };
     });
+    return [...packages, ...plans];
+  }
+
+  /** What the stores gave back in the last 30 days, and who has a plan. */
+  private async plansAndRefunds() {
+    const back = { refundedAt: { $gte: this.daysAgo(30) } };
+    const [purchases, payments, running, owing] = await Promise.all([
+      this.db.collection(COLLECTIONS.WALLET_TRANSACTIONS)
+        .find({ ...back, type: "purchase", "metadata.sandbox": { $ne: true } }).toArray(),
+      this.db.collection<SubscriptionPayment>(COLLECTIONS.SUBSCRIPTION_PAYMENTS)
+        .find({ ...back, sandbox: false }).toArray(),
+      this.db.collection<Subscription>(COLLECTIONS.SUBSCRIPTIONS)
+        .find({ sandbox: false, expiresAt: { $gt: this.now } }).toArray(),
+      this.count(COLLECTIONS.WALLETS, { balance: { $lt: 0 } }),
+    ]);
+    const cents = [
+      ...purchases.map((purchase) => Number(purchase.metadata?.priceCents ?? 0)),
+      ...payments.map((payment) => payment.priceCents),
+    ];
+    return {
+      refunds: cents.length,
+      refunded: cents.reduce((sum, value) => sum + value, 0) / 100,
+      owingMembers: owing,
+      subscribers: running.length,
+      subscribersLeaving: running.filter((item) => !item.renews).length,
+      byPlan: PLANS.map((plan) => ({
+        label: plan.name, value: running.filter((item) => item.tier === plan.tier).length,
+      })),
+    };
   }
 
   private async sum(name: string, field: string): Promise<number> {
@@ -309,13 +356,14 @@ export class InsightsService {
     return row?.total ?? 0;
   }
 
-  /** List prices in dollars, before the stores take their part and before refunds. */
+  /** List prices in dollars, before the stores take their part, without refunds. */
   private async revenue() {
-    const [purchases, inWallets, reserved, users] = await Promise.all([
+    const [purchases, inWallets, reserved, users, plans] = await Promise.all([
       this.purchases(365),
       this.sum(COLLECTIONS.WALLETS, "balance"),
       this.sum(COLLECTIONS.WALLETS, "reservedBalance"),
       this.count(COLLECTIONS.USERS, MEMBER),
+      this.plansAndRefunds(),
     ]);
     const since = (date: Date) =>
       purchases
@@ -341,6 +389,7 @@ export class InsightsService {
       buyerRate: share(buyers.size, users),
       repeatBuyerRate: share(repeatBuyers.size, buyers.size),
       byPackage: packages,
+      ...plans,
     };
   }
 

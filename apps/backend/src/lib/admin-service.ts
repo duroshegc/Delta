@@ -4,6 +4,7 @@ import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
 import type { AuditLog, ModerationCase, Report, StaffNote, TrustScore } from "../types/safety";
 import { hashPassword } from "./password";
+import { planOf } from "./plans";
 import { byPerson, SafetyService } from "./safety-service";
 import { samePhotoOwners, ScamRiskService } from "./scam-risk";
 import { linksTo } from "./storage";
@@ -110,6 +111,7 @@ export class AdminService {
         riskLevel: score?.riskLevel,
         restrictions: score?.restrictions,
         wallet: serializeBalances(walletOf.get(id)),
+        subscription: profile && planOf(profile)?.tier,
         notes: notes
           .filter((note) => note.userId.toString() === id)
           .map((note) => ({

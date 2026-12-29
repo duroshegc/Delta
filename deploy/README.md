@@ -17,7 +17,8 @@ No ports are published on the server.
    | `SITE_HOST` | `http://marketing:3002` |
 
 4. In LiveKit Cloud, add the webhook `https://<API_HOST>/livekit/webhook`, signed with the same API key. Without it every call ends after 45 seconds.
-5. From this folder:
+5. When the app is in the stores, set `https://<API_HOST>/store/apple` in App Store Connect; see "Stores" in `apps/backend/DEPLOYMENT.md`.
+6. From this folder:
 
    ```bash
    docker compose build
@@ -27,7 +28,7 @@ No ports are published on the server.
    ```
 
    Every service except `tunnel` should become `healthy`.
-6. Create the first dashboard account with `admin:create-master`; see `apps/backend/DEPLOYMENT.md`.
+7. Create the first dashboard account with `admin:create-master`; see `apps/backend/DEPLOYMENT.md`.
 
 ## Update
 

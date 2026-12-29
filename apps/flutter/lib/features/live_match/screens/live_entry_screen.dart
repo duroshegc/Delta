@@ -107,7 +107,7 @@ class _LiveEntryScreenState extends ConsumerState<LiveEntryScreen> {
     final randomCost = allowance?.cost(random: true) ?? 0;
     final interestCost = allowance?.cost(random: false) ?? interestCallCost;
     final cost = _random ? randomCost : interestCost;
-    final short = balance != null && balance < cost;
+    final short = cost > 0 && balance != null && balance < cost;
     final (label, onPressed) = hidden
         ? ('Finish my profile first', () => context.go('/profile'))
         : short

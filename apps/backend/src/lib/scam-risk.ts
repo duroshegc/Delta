@@ -17,6 +17,7 @@ import type { Profile } from "../types/profile";
 import type { Block, Report, ScamRisk, ScamSign } from "../types/safety";
 import { NotFoundError } from "../utils/errors";
 import { DAY_MS } from "./activity";
+import { runEvery } from "./jobs";
 import { byPerson } from "./safety-service";
 import { matchNewPhotos, matchPhoto, type FetchPhoto } from "./photo-match";
 import { asksForMoney, asksToLeave, templateOf } from "./scam-signs";
@@ -377,41 +378,6 @@ export async function checkForScams(db: Db, now = new Date(), photoOwners?: Obje
   return userIds.length;
 }
 
-/** One server at a time, and another takes over if that one stops. */
-async function claim(db: Db, now = new Date()): Promise<boolean> {
-  try {
-    await db.collection<{ _id: string; claimedAt?: Date }>(COLLECTIONS.JOBS).updateOne(
-      {
-        _id: "scam-risk",
-        $or: [
-          { claimedAt: { $exists: false } },
-          { claimedAt: { $lte: new Date(now.getTime() - CHECK_EVERY + 5_000) } },
-        ],
-      },
-      { $set: { claimedAt: now } },
-      { upsert: true },
-    );
-    return true;
-  } catch (error: any) {
-    if (error?.code === 11000) return false;
-    throw error;
-  }
-}
-
 export function startScamChecks(db: Db): () => void {
-  let busy = false;
-  const check = async () => {
-    if (busy) return;
-    busy = true;
-    try {
-      if (await claim(db)) await checkForScams(db);
-    } catch (error) {
-      logger.warn({ error }, "Could not look for scams");
-    } finally {
-      busy = false;
-    }
-  };
-  const timer = setInterval(check, CHECK_EVERY);
-  void check();
-  return () => clearInterval(timer);
+  return runEvery(db, "scam-risk", CHECK_EVERY, () => checkForScams(db));
 }

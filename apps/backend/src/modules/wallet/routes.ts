@@ -11,12 +11,15 @@ import { RATE_LIMITS } from "../../config/rate-limits";
 import { AdminService } from "../../lib/admin-service";
 import { requireAuth, requireRole } from "../../middleware/auth";
 import { userRateLimit } from "../../middleware/rate-limit";
+import { SubscriptionService } from "../../lib/subscription-service";
 import { WalletService } from "../../lib/wallet-service";
+import { PLANS, type Subscription } from "../../types/subscription";
 import {
   adminAdjustmentSchema,
   androidPurchaseVerificationSchema,
   createReservationSchema,
   iosPurchaseVerificationSchema,
+  planVerificationSchema,
   reservationActionSchema,
   walletQuerySchema,
 } from "./schemas";
@@ -34,11 +37,13 @@ export const walletRoutes = new Elysia({ prefix: "/wallet" })
         new ObjectId(user.userId),
         validatedQuery.historyLimit,
       );
+      const plan = await new SubscriptionService(getDatabase()).current(new ObjectId(user.userId));
 
       return {
         success: true,
         data: {
           wallet: serializeWallet(result.wallet),
+          plan: serializePlan(plan),
           ledgerBalance: result.ledgerBalance,
           transactions: result.transactions.map(serializeTransaction),
         },
@@ -72,6 +77,33 @@ export const walletRoutes = new Elysia({ prefix: "/wallet" })
         summary: "List token packages",
         description: "List purchasable Delt token packages",
       },
+    },
+  )
+  .get("/plans", () => ({ success: true, data: PLANS }), {
+    beforeHandle: userRateLimit(RATE_LIMITS.API),
+    detail: { tags: ["Wallet"], summary: "List Delta Plus and Pro" },
+  })
+  .post(
+    "/plans/verify",
+    async (context) => {
+      const { user, body } = context as any;
+      const plan = await new SubscriptionService(getDatabase()).confirm({
+        ...planVerificationSchema.parse(body),
+        userId: new ObjectId(user.userId),
+      });
+      logger.info({ userId: user.userId, tier: plan?.tier }, "Subscription confirmed");
+      return { success: true, data: { plan: serializePlan(plan) } };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.API),
+      body: t.Object({
+        platform: t.String(),
+        productId: t.String(),
+        transactionId: t.String(),
+        receipt: t.String(),
+        purchaseToken: t.Optional(t.String()),
+      }),
+      detail: { tags: ["Wallet"], summary: "Confirm a bought or restored subscription" },
     },
   )
   .post(
@@ -371,6 +403,15 @@ export const walletRoutes = new Elysia({ prefix: "/wallet" })
       },
     },
   );
+
+function serializePlan(plan: Subscription | null) {
+  return plan && {
+    tier: plan.tier,
+    platform: plan.platform,
+    expiresAt: plan.expiresAt,
+    renews: plan.renews,
+  };
+}
 
 function serializeWallet(wallet: any) {
   return {

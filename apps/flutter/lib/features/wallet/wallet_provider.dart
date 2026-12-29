@@ -9,11 +9,69 @@ import '../auth/auth_provider.dart';
 // Keep in sync with LIVE_MATCH_COST on the server.
 const interestCallCost = 10;
 
-class WalletBalance {
-  const WalletBalance({required this.balance, this.nextAllowanceAt});
+// Keep in sync with PLANS on the server.
+const _planIds = {'com.delta.plus.monthly', 'com.delta.pro.monthly', 'delta_plus', 'delta_pro'};
 
+bool isPlan(String storeId) => _planIds.contains(storeId);
+
+/// Delta Plus or Pro, as the server describes it.
+class Plan {
+  const Plan({
+    required this.tier,
+    required this.name,
+    required this.storeId,
+    this.likesTimes = 1,
+    this.monthlyDelts = 0,
+    this.weeklyBoost = false,
+    this.travel = false,
+  });
+
+  final String tier;
+  final String name;
+  final String storeId;
+  final int likesTimes;
+  final int monthlyDelts;
+  final bool weeklyBoost;
+  final bool travel;
+}
+
+/// The subscription a member has.
+class MemberPlan {
+  const MemberPlan({
+    required this.tier,
+    required this.platform,
+    required this.expiresAt,
+    required this.renews,
+  });
+
+  static MemberPlan? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final expires = DateTime.tryParse('${json['expiresAt']}');
+    if (expires == null) return null;
+    return MemberPlan(
+      tier: '${json['tier']}',
+      platform: '${json['platform']}',
+      expiresAt: expires.toLocal(),
+      renews: json['renews'] == true,
+    );
+  }
+
+  final String tier;
+
+  /// ios or android: only that store can change or cancel it.
+  final String platform;
+  final DateTime expiresAt;
+  final bool renews;
+  String get name => tier == 'pro' ? 'Delta Pro' : 'Delta Plus';
+}
+
+class WalletBalance {
+  const WalletBalance({required this.balance, this.nextAllowanceAt, this.plan});
+
+  /// Below zero when a store refunded delts that were already spent.
   final int balance;
-  int get callsLeft => balance ~/ interestCallCost;
+  final MemberPlan? plan;
+  int get callsLeft => balance < 0 ? 0 : balance ~/ interestCallCost;
 
   /// When the next weekly delts arrive.
   final DateTime? nextAllowanceAt;
@@ -65,6 +123,7 @@ class WalletApi {
     final balance = WalletBalance(
       balance: (w['balance'] as num?)?.toInt() ?? 0,
       nextAllowanceAt: DateTime.tryParse('${w['nextAllowanceAt']}')?.toLocal(),
+      plan: MemberPlan.fromJson(data['plan']),
     );
     final txs = ((data['transactions'] as List?) ?? const [])
         .whereType<Map<String, dynamic>>()
@@ -85,7 +144,10 @@ class WalletApi {
   static String _title(Object? type, Object? reason) => switch ((type, reason)) {
         ('bonus', 'welcome') => 'Welcome gift',
         ('bonus', 'weekly_allowance') => 'Weekly delts',
+        ('bonus', 'plan') => 'Delts from Delta Pro',
         ('bonus', _) => 'Bonus',
+        ('store_refund', 'refund_reversed') => 'Refund cancelled by the store',
+        ('store_refund', _) => 'Refunded by the store',
         ('purchase', _) => 'Top-up',
         ('perk', 'super_like') => 'Super Like',
         ('perk', 'likes') => '10 more likes',
@@ -115,6 +177,37 @@ class WalletApi {
         'idempotencyKey': 'purchase-$id',
       },
     );
+  }
+
+  /// The same for Delta Plus and Pro, bought or restored.
+  Future<void> confirmPlan(PurchaseDetails purchase, {required bool android}) async {
+    final proof = purchase.verificationData;
+    await _client.dio.post<dynamic>(
+      '/wallet/plans/verify',
+      data: {
+        'platform': android ? 'android' : 'ios',
+        'productId': purchase.productID,
+        'transactionId': purchase.purchaseID!,
+        'receipt': android ? proof.localVerificationData : proof.serverVerificationData,
+        if (android) 'purchaseToken': proof.serverVerificationData,
+      },
+    );
+  }
+
+  Future<List<Plan>> plans() async {
+    final res = await _client.dio.get<dynamic>('/wallet/plans');
+    final platform = defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
+    return ((res.data as List?) ?? const []).whereType<Map<String, dynamic>>().map((plan) {
+      return Plan(
+        tier: '${plan['tier']}',
+        name: '${plan['name']}',
+        storeId: '${(plan['productIds'] as Map?)?[platform] ?? ''}',
+        likesTimes: (plan['likesTimes'] as num?)?.toInt() ?? 1,
+        monthlyDelts: (plan['monthlyDelts'] as num?)?.toInt() ?? 0,
+        weeklyBoost: plan['weeklyBoost'] == true,
+        travel: plan['travel'] == true,
+      );
+    }).toList();
   }
 
   Future<List<TokenPackage>> packages() async {
@@ -164,6 +257,11 @@ class WalletState {
 final walletApiProvider = Provider<WalletApi>((ref) {
   return WalletApi(ref.watch(apiClientProvider));
 });
+
+/// What there is to subscribe to.
+final plansProvider = FutureProvider.autoDispose<List<Plan>>(
+  (ref) => ref.watch(walletApiProvider).plans(),
+);
 
 final walletProvider = NotifierProvider<WalletNotifier, WalletState>(WalletNotifier.new);
 

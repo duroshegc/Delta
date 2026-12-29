@@ -19,6 +19,7 @@ export type WalletTransactionType =
   | "reservation"
   | "settlement"
   | "refund"
+  | "store_refund"
   | "admin_adjustment";
 
 export type WalletTransactionStatus =
@@ -62,6 +63,8 @@ export interface WalletTransaction {
   reservationId?: ObjectId;
   platform?: PurchasePlatform;
   productId?: string;
+  /** When the store gave the money back and we took back the delts */
+  refundedAt?: Date;
   metadata?: Record<string, unknown>;
   createdAt: Date;
   updatedAt: Date;

@@ -19,11 +19,13 @@ import {
 } from "./modules/live-match/routes";
 import { moderationRoutes } from "./modules/moderation/routes";
 import { adminRoutes } from "./modules/admin/routes";
+import { storeRoutes } from "./modules/store/routes";
 import { waitlistRoutes } from "./modules/waitlist/routes";
 import { startEventRelay, type RelayRedis } from "./lib/event-relay";
 import { startPowerHourReminders } from "./lib/power-hour-reminders";
 import { startRankingTraining } from "./lib/ranking-model";
 import { startScamChecks } from "./lib/scam-risk";
+import { startStoreChecks } from "./lib/subscription-service";
 import { recordRequest } from "./lib/request-metrics";
 import { ServiceUnavailableError } from "./utils/errors";
 
@@ -211,6 +213,7 @@ const app = new Elysia()
     },
   )
   .use(waitlistRoutes)
+  .use(storeRoutes)
   .use(mediaFileRoutes)
   // Mount authentication routes
   .use(authRoutes)
@@ -246,6 +249,7 @@ async function startServer() {
     startPowerHourReminders(getDatabase());
     startRankingTraining(getDatabase());
     startScamChecks(getDatabase());
+    startStoreChecks(getDatabase());
 
     // Start server
     app.listen(env.PORT, () => {

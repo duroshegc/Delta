@@ -68,7 +68,8 @@ export class WalletService {
   }> {
     const wallet = await this.ensureWallet(userId);
     const transactions = await this.transactionsCollection
-      .find({ userId })
+      // Leaves out extras that were part of a plan.
+      .find({ userId, $or: [{ type: { $ne: "perk" } }, { amount: { $ne: 0 } }] })
       .sort({ createdAt: -1, _id: -1 })
       .limit(historyLimit)
       .toArray();
@@ -123,13 +124,17 @@ export class WalletService {
       return { wallet, transaction: alreadyCredited, package: tokenPackage };
     }
 
-    await verifyPurchaseWithProviders({
+    const { sandbox } = await verifyPurchaseWithProviders({
       platform: input.platform,
       receipt: input.receipt,
       productId: input.productId,
       transactionId: input.transactionId,
       purchaseToken,
     });
+    if (await this.db.collection<{ _id: string }>(COLLECTIONS.STORE_REFUNDS)
+      .findOne({ _id: providerReference })) {
+      throw new ValidationError("The store refunded this purchase");
+    }
 
     const totalTokens = tokenPackage.tokens + tokenPackage.bonusTokens;
     const now = new Date();
@@ -153,6 +158,7 @@ export class WalletService {
         packageId: tokenPackage.id,
         priceCents: tokenPackage.priceCents,
         currency: tokenPackage.currency,
+        ...(sandbox ? { sandbox } : {}),
       },
     });
 
@@ -366,6 +372,84 @@ export class WalletService {
     });
 
     return { wallet, transaction };
+  }
+
+  /** Adds free delts once for each key. */
+  async grant(userId: ObjectId, amount: number, key: string, reason: string): Promise<void> {
+    await this.ensureWallet(userId);
+    await this.db.client.withSession((session) => session.withTransaction(async () => {
+      if (await this.transactionsCollection.findOne({ idempotencyKey: key }, { session })) return;
+      await this.move(session, userId, { amount, bonusAmount: amount }, {
+        type: "bonus", idempotencyKey: key, metadata: { reason },
+      });
+    }));
+  }
+
+  /**
+   * After a store refunded a purchase. What was already spent leaves the balance
+   * below zero, and nothing that costs delts works until it is made up.
+   */
+  async takeBack(credit: { providerReference: string } | { idempotencyKey: string }, now = new Date()) {
+    return this.undo(credit, true, now);
+  }
+
+  /** The store changed its mind about a refund. */
+  async giveBack(credit: { providerReference: string } | { idempotencyKey: string }, now = new Date()) {
+    return this.undo(credit, false, now);
+  }
+
+  private undo(credit: object, refunded: boolean, now: Date): Promise<boolean> {
+    return this.db.client.withSession((session) => session.withTransaction(async () => {
+      // The mark makes sure that it happens once, however often the store says so.
+      const found = await this.transactionsCollection.findOneAndUpdate(
+        { ...credit, refundedAt: { $exists: !refunded } } as any,
+        refunded
+          ? { $set: { refundedAt: now, updatedAt: now } }
+          : { $unset: { refundedAt: "" }, $set: { updatedAt: now } },
+        { session },
+      );
+      if (!found) return false;
+      const sign = refunded ? -1 : 1;
+      await this.move(session, found.userId, {
+        amount: sign * found.amount,
+        paidAmount: sign * (found.paidAmount ?? 0),
+        bonusAmount: sign * (found.bonusAmount ?? 0),
+      }, {
+        type: "store_refund",
+        idempotencyKey: `store-refund:${found._id}:${refunded}:${+now}`,
+        referenceId: found._id.toString(),
+        metadata: { reason: refunded ? "refunded" : "refund_reversed" },
+      }, found.type === "purchase" ? sign * found.amount : 0);
+      return true;
+    }));
+  }
+
+  private async move(
+    session: ClientSession,
+    userId: ObjectId,
+    delts: { amount: number; paidAmount?: number; bonusAmount?: number },
+    entry: Pick<WalletTransaction, "type" | "idempotencyKey" | "referenceId" | "metadata">,
+    purchased = 0,
+  ): Promise<void> {
+    const now = new Date();
+    const wallet = await this.walletsCollection.findOneAndUpdate(
+      { userId },
+      {
+        $inc: {
+          balance: delts.amount,
+          paidBalance: delts.paidAmount ?? 0,
+          bonusBalance: delts.bonusAmount ?? 0,
+          lifetimePurchased: purchased,
+        },
+        $set: { updatedAt: now },
+      },
+      { session, returnDocument: "after" },
+    );
+    if (!wallet) throw new NotFoundError("Wallet");
+    await this.transactionsCollection.insertOne({
+      _id: new ObjectId(), userId, status: "completed", ...delts, ...entry,
+      balanceAfter: wallet.balance, createdAt: now, updatedAt: now,
+    }, { session });
   }
 
   private async completeReservation(

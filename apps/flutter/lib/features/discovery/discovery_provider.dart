@@ -169,10 +169,10 @@ class DiscoveryApi {
     );
   }
 
-  Future<void> buy(Perk perk, String requestId) async {
+  Future<void> buy(Perk perk, String requestId, {int? cost}) async {
     await _client.dio.post<dynamic>(
       '/discovery/perks',
-      data: {'perk': perk.name, 'agreedCost': perk.cost, 'requestId': requestId},
+      data: {'perk': perk.name, 'agreedCost': cost ?? perk.cost, 'requestId': requestId},
     );
   }
 
@@ -323,10 +323,10 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
   }
 
   /// Pays for [perk] and applies it to the deck. Asking again with the same
-  /// [requestId] is not charged twice.
-  Future<void> buy(Perk perk, String requestId) async {
+  /// [requestId] is not charged twice. [cost] is zero when a plan includes it.
+  Future<void> buy(Perk perk, String requestId, {int? cost}) async {
     final account = _account;
-    await ref.read(discoveryApiProvider).buy(perk, requestId);
+    await ref.read(discoveryApiProvider).buy(perk, requestId, cost: cost);
     if (!ref.mounted || account != _account) return;
     if (perk == Perk.undo) {
       final back = _lastPassed;

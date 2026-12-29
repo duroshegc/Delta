@@ -46,6 +46,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { intent: 1 } },
       { key: { interests: 1 } },
       { key: { visibility: 1 } },
+      { key: { "plan.until": 1 }, sparse: true },
       { key: { updatedAt: 1 } },
       { key: { country: 1, visibility: 1 } },
     ]);
@@ -139,6 +140,19 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { status: 1 } },
       { key: { userId: 1, status: 1 } },
     ]);
+
+    // Delta Plus and Pro
+    await ensureCollection(db, COLLECTIONS.SUBSCRIPTIONS);
+    await createIndexes(db, COLLECTIONS.SUBSCRIPTIONS, [
+      { key: { userId: 1 } },
+      { key: { nextCheckAt: 1 }, sparse: true },
+    ]);
+    await ensureCollection(db, COLLECTIONS.SUBSCRIPTION_PAYMENTS);
+    await createIndexes(db, COLLECTIONS.SUBSCRIPTION_PAYMENTS, [
+      { key: { subscriptionId: 1 } },
+      { key: { paidAt: 1 } },
+    ]);
+    await ensureCollection(db, COLLECTIONS.STORE_REFUNDS);
 
     // Token Reservations Collection
     await ensureCollection(db, COLLECTIONS.TOKEN_RESERVATIONS);

@@ -65,7 +65,7 @@ class _FakeDiscovery implements DiscoveryApi {
   bool offline = false;
 
   @override
-  Future<void> buy(Perk perk, String requestId) async {
+  Future<void> buy(Perk perk, String requestId, {int? cost}) async {
     bought.add((perk, requestId));
     if (offline) throw Exception('No connection');
   }

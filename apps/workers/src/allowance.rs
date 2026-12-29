@@ -55,7 +55,8 @@ async fn top_up(store: &Store, wallet: &Document, now: DateTime) -> Result<bool>
         // Older wallets had no allocation history. Preserve all existing funds.
         owned - whole(wallet, "lifetimePurchased")?
     }
-    .clamp(0, owned);
+    // Below zero when a store refunded delts that were already spent.
+    .clamp(0, owned.max(0));
     let (amount, next, key, reason) = match wallet.get_datetime("nextAllowanceAt") {
         // Counting from the planned day, not from today, means a worker that was
         // down for two weeks still gives both.

@@ -29,7 +29,9 @@ function verifySigned(receipt: string, appleRoot?: string, transactionId = "2000
 }
 
 describe("signed Apple transactions", () => {
-  it("accepts a genuine one", () => verifySigned(signed.valid, signed.root));
+  it("accepts a genuine one", async () => {
+    assert.deepEqual(await verifySigned(signed.valid, signed.root), { sandbox: true });
+  });
 
   it("rejects every other kind", async () => {
     const [header, body, signature] = signed.valid.split(".");

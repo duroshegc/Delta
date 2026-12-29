@@ -92,6 +92,15 @@ export const mockAnalytics: Analytics = {
       { label: "Plus", value: 3210 },
       { label: "Pro", value: 1510 },
     ],
+    refunds: 6,
+    refunded: 41.94,
+    owingMembers: 3,
+    subscribers: 640,
+    subscribersLeaving: 52,
+    byPlan: [
+      { label: "Delta Plus", value: 430 },
+      { label: "Delta Pro", value: 210 },
+    ],
   },
   safety: {
     reports: 312,
@@ -147,7 +156,7 @@ export const mockUsers: AdminUser[] = [
     createdAt: "2026-04-12T16:04:00.000Z",
     updatedAt: "2026-05-02T12:14:00.000Z",
     lastLoginAt: "2026-05-02T13:44:00.000Z",
-    subscription: "premium",
+    subscription: "pro",
     profile: {
       bio: "Coffee walks, jazz shows, and slow Sunday cooking.",
       intent: "Long-term relationship",

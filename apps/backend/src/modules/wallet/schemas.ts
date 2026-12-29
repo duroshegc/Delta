@@ -30,6 +30,14 @@ export const androidPurchaseVerificationSchema =
     packageName: z.string().min(1).optional(),
   });
 
+export const planVerificationSchema = z.object({
+  platform: z.enum(["ios", "android"]),
+  productId: z.string().min(1),
+  transactionId: z.string().min(1),
+  receipt: z.string().min(1),
+  purchaseToken: z.string().min(1).optional(),
+});
+
 export const createReservationSchema = z.object({
   amount: z.number().int().positive().max(10000),
   action: z
