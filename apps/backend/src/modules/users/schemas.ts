@@ -19,6 +19,7 @@ export const notificationPreferencesSchema = z.object({
   messages: z.boolean().optional(),
   likes: z.boolean().optional(),
   liveMatch: z.boolean().optional(),
+  powerHour: z.boolean().optional(),
   email: z.boolean().optional(),
   push: z.boolean().optional(),
 });

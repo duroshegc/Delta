@@ -121,6 +121,16 @@ export function hasKnownLocation(location?: GeoLocation): boolean {
   return Boolean(location && location.coordinates.some((value) => value !== 0));
 }
 
+/** Older profiles without a location were assigned US at signup. */
+export function profileCountry(profile: Pick<Profile, "country" | "countryProvided" | "location" | "city">): string | undefined {
+  const code = profile.country?.trim().toUpperCase();
+  if (!code || !/^[A-Z]{2}$/.test(code)) return undefined;
+  if (code === "US" && !profile.countryProvided && !profile.city && !hasKnownLocation(profile.location)) {
+    return undefined;
+  }
+  return code;
+}
+
 /**
  * Calculate distance between two coordinates using Haversine formula
  * Returns distance in kilometers
@@ -130,6 +140,7 @@ export function calculateDistance(
   lon1: number,
   lat2: number,
   lon2: number,
+  round = true,
 ): number {
   const R = 6371; // Earth's radius in kilometers
   const dLat = toRadians(lat2 - lat1);
@@ -145,7 +156,7 @@ export function calculateDistance(
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   const distance = R * c;
 
-  return Math.round(distance * 10) / 10; // Round to 1 decimal place
+  return round ? Math.round(distance * 10) / 10 : distance; // Round to 1 decimal place
 }
 
 function toRadians(degrees: number): number {

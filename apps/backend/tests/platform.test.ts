@@ -13,6 +13,7 @@ import { InsightsService } from "../src/lib/insights-service.ts";
 import { liveMatchEvents } from "../src/lib/live-match-events.ts";
 import { MemberCareService } from "../src/lib/member-care-service.ts";
 import { PushService } from "../src/lib/push-service.ts";
+import { dueReminder, sendPowerHourReminders } from "../src/lib/power-hour-reminders.ts";
 import { VerificationService } from "../src/lib/verification-service.ts";
 import { COLLECTIONS } from "../src/types/database.ts";
 
@@ -145,6 +146,76 @@ describe("push notifications", () => {
     await push.registerDevice(ada, "removed-app-token", "ios");
     assert.equal(await push.send(ada, message), 0);
     assert.equal(await db.collection(COLLECTIONS.DEVICES).countDocuments(), 0);
+  });
+
+  describe("about Power Hour", () => {
+    // 21:00 to 22:00 in New York, in winter.
+    const hour = {
+      active: false,
+      startsAt: new Date("2026-12-30T02:00:00Z"),
+      endsAt: new Date("2026-12-30T03:00:00Z"),
+    };
+    const at = (minutes: number) => new Date(+hour.startsAt + minutes * 60_000);
+    const newYork = -300;
+
+    async function member(
+      { db, push }: ReturnType<typeof setup>,
+      token: string,
+      utcOffset: number | undefined,
+      notifications = {},
+      status = "active",
+    ) {
+      const _id = new ObjectId();
+      await db.collection(COLLECTIONS.USERS).insertOne({ _id, status, preferences: { notifications } });
+      await push.registerDevice(_id, token, "android", utcOffset);
+      await db.collection(COLLECTIONS.DEVICES).updateOne({ token }, { $set: { updatedAt: at(-600) } });
+    }
+
+    it("are due at three moments, and never long after", () => {
+      const due = (minutes: number) => dueReminder(hour, at(minutes));
+      assert.deepEqual([-181, -180, -178, -177, -11, -10, -7, -1, 0, 2, 3, 59].map(due),
+        [null, "early", "early", null, null, "soon", null, null, "start", "start", null, null]);
+      assert.equal(dueReminder(null, at(0)), null);
+    });
+
+    it("go out once each, replace each other, and only the last is heard", async () => {
+      const all = setup();
+      await member(all, "new-york-phone", newYork);
+      await member(all, "los-angeles-phone", -480);
+      for (const minutes of [-180, -10, 0]) {
+        // Two servers at the same moment, and again on the next check.
+        await Promise.all([1, 2].map(() =>
+          sendPowerHourReminders(all.db as any, all.push, hour, at(minutes))));
+        assert.equal(await sendPowerHourReminders(all.db as any, all.push, hour, at(minutes + 1)), 0);
+      }
+      const ny = all.sent.filter((item) => item.token === "new-york-phone");
+      assert.equal(all.sent.length, 6);
+      assert.deepEqual(ny.map((item) => item.notification.title),
+        ["Power Hour is at 9:00 PM", "Power Hour starts in 10 minutes", "Power Hour is on"]);
+      assert.match(all.sent.find((i) => i.token === "los-angeles-phone").notification.title, /6:00 PM/);
+      assert.deepEqual(ny.map((item) => item.android.notification.sound), [undefined, undefined, "default"]);
+      assert.deepEqual(ny.map((item) => item.apns.payload.aps.sound), [undefined, undefined, "default"]);
+      assert.equal(new Set(ny.map((item) => item.android.notification.tag)).size, 1);
+      assert.deepEqual(ny.map((item) => item.android.ttl), ["10200s", "600s", "3600s"]);
+      assert.ok(ny.every((item) => item.data.route === "/live"));
+    });
+
+    it("leave people alone at night, when switched off, closed or long gone", async () => {
+      const all = setup();
+      await member(all, "asleep-in-london", 0);
+      await member(all, "switched-it-off", newYork, { powerHour: false });
+      await member(all, "no-push-at-all", newYork, { push: false });
+      await member(all, "suspended-phone", newYork, {}, "suspended");
+      await member(all, "old-app-version", undefined);
+      await member(all, "left-weeks-ago", newYork);
+      await all.db.collection(COLLECTIONS.DEVICES)
+        .updateOne({ token: "left-weeks-ago" }, { $set: { updatedAt: at(-15 * 1440) } });
+      // Awake now, but it would be on at 22:00.
+      await member(all, "too-late-by-then", newYork + 60);
+      assert.equal(await sendPowerHourReminders(all.db as any, all.push, hour, at(-180)), 0);
+      await member(all, "wants-to-know", newYork, { liveMatch: false });
+      assert.equal(await sendPowerHourReminders(all.db as any, all.push, hour, at(0)), 1);
+    });
   });
 
   it("do nothing without Firebase keys", async () => {
@@ -342,7 +413,9 @@ describe("dashboard figures", () => {
     assert.equal(figures.revenue.today, 9.99);
     assert.equal(Math.round(figures.revenue.month * 100), 1498);
     assert.equal(figures.revenue.buyerRate, 0.5);
+    assert.equal(figures.revenue.repeatBuyerRate, 1);
     assert.equal(figures.revenue.deltsInWallets, 350);
+    assert.equal(figures.liveMatchFunnel.participantMinutes30d, 3);
     assert.equal(figures.liveMatchFunnel.averageWaitSeconds, 8);
     assert.equal(figures.liveMatchFunnel.averageDurationSeconds, 90);
     assert.equal(figures.trends.length, 14);

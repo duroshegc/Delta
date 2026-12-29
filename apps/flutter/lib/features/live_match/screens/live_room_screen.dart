@@ -17,6 +17,8 @@ import '../../discovery/discovery_provider.dart';
 import '../../discovery/screens/match_screen.dart';
 import '../../matches_chat/matches_provider.dart';
 import '../../safety/safety_api.dart';
+import '../../wallet/wallet_provider.dart';
+import '../call_allowance.dart';
 import '../live_match_api.dart';
 
 class LiveRoomScreen extends ConsumerStatefulWidget {
@@ -197,6 +199,8 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     if (widget.direct != null) return _backToChat(gaveUp: !_met);
     // Nobody came, so there is nothing to decide.
     if (!_met) return context.go('/live');
+    ref.read(walletProvider.notifier).load();
+    ref.invalidate(callAllowanceProvider);
     setState(() => _ended = true);
     if (_matched) _celebrate();
   }
@@ -299,23 +303,23 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     }
   }
 
-  /// Passes on this person. Random calls go straight to the next one; others
-  /// cost delts, so those ask first.
+  /// Passes on this person. Free calls go straight to the next one; others cost
+  /// delts, so those ask first.
   Future<void> _skip() async {
     final keep = _choice == _Choice.add || _knewEachOther || !_met;
     if (!keep && !await _decide(_Choice.skip)) return;
     if (!mounted) return;
-    if (widget.search.isRandom) {
-      await _searchAgain();
+    if (widget.search.agreedCost == 0) {
+      await _searchAgain(widget.search);
     } else {
       await _end();
     }
   }
 
-  Future<void> _searchAgain() async {
+  Future<void> _searchAgain(LiveSearch search) async {
     setState(() => _deciding = _leaving = true);
     await _hangUp();
-    if (mounted) context.pushReplacement('/live/searching', extra: widget.search);
+    if (mounted) context.pushReplacement('/live/searching', extra: search);
   }
 
   Future<void> _report() async {
@@ -574,6 +578,11 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
   }
 
   Widget _afterCall() {
+    final search = widget.search;
+    final cost = ref.watch(callAllowanceProvider).value?.cost(random: search.isRandom) ??
+        (search.isRandom ? search.agreedCost : interestCallCost);
+    final balance = ref.watch(walletProvider).balance?.balance;
+    final short = balance != null && balance < cost;
     final partner = _partner;
     final name = _name ?? 'them';
     final (title, message) = switch (_choice) {
@@ -627,12 +636,14 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                       _quietButton('Skip', () => _decide(_Choice.skip)),
                     ] else ...[
                       PrimaryButton(
-                        title: widget.search.isRandom
-                            ? 'Meet someone else'
-                            : 'Meet someone else, 10 delts',
+                        title: short
+                            ? 'Top up for another call'
+                            : cost == 0
+                                ? 'Meet someone else'
+                                : 'Meet someone else, $cost delts',
                         tone: ButtonTone.live,
                         loading: _deciding,
-                        onPressed: _searchAgain,
+                        onPressed: short ? () => context.push('/live/packages') : () => _searchAgain(search.at(cost)),
                       ),
                       const SizedBox(height: AppSpacing.md),
                       _quietButton('Done', () => context.go('/live')),

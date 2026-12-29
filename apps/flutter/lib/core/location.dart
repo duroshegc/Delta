@@ -14,7 +14,7 @@ class MemberPlace {
 }
 
 enum LocationProblem {
-  denied('Delta needs your location to show people near you.'),
+  denied('Allow location access to match with people within your distance limit.'),
   blocked('Location is turned off for Delta. You can allow it in Settings.'),
   unavailable("We couldn't find your location. Check that location is on and try again.");
 
@@ -25,16 +25,6 @@ enum LocationProblem {
 class LocationException implements Exception {
   const LocationException(this.problem);
   final LocationProblem problem;
-}
-
-Future<Position?> _lastPosition() async {
-  try {
-    final last = await Geolocator.getLastKnownPosition(forceAndroidLocationManager: true);
-    final fresh = last != null && DateTime.now().difference(last.timestamp).inHours < 24;
-    return fresh ? last : null;
-  } catch (_) {
-    return null;
-  }
 }
 
 Future<Position> _readPosition({required bool quietly}) async {
@@ -51,9 +41,7 @@ Future<Position> _readPosition({required bool quietly}) async {
         ),
       );
     } catch (_) {
-      // For example Wi-Fi and cell positioning are off.
-      final last = await _lastPosition();
-      if (last != null) return last;
+      // A cached fix can belong to a different city after travel.
       if (quietly) rethrow;
     }
   }
@@ -82,6 +70,9 @@ Future<MemberPlace> findMyPlace({bool quietly = false}) async {
   final Position position;
   try {
     position = await _readPosition(quietly: quietly);
+    if (DateTime.now().difference(position.timestamp).abs() > const Duration(minutes: 1)) {
+      throw const LocationException(LocationProblem.unavailable);
+    }
   } catch (_) {
     throw const LocationException(LocationProblem.unavailable);
   }

@@ -5,14 +5,152 @@ import { describe, it } from "node:test";
 import { ObjectId } from "mongodb";
 import { InMemoryDb } from "./helpers/in-memory-db.ts";
 import { COLLECTIONS } from "../src/types/database.ts";
+import { liveMatchSearchSchema } from "../src/modules/live-match/schemas.ts";
 import { LiveMatchService } from "../src/lib/live-match-service.ts";
 import { liveMatchEvents } from "../src/lib/live-match-events.ts";
 import { ChatService } from "../src/lib/chat-service.ts";
 import { MatchingService } from "../src/lib/matching-service.ts";
 import { SafetyService } from "../src/lib/safety-service.ts";
+import { powerHourAt } from "../src/lib/power-hour.ts";
 import { WalletService } from "../src/lib/wallet-service.ts";
 
 describe("live match integration", () => {
+  for (const mode of ["random", "interests"] as const) {
+    for (const [name, patch] of [
+      ["age", { ageRange: { min: 45, max: 70 } }],
+      ["gender", { lookingFor: ["non-binary"] }],
+      ["distance", { maxDistance: 1 }],
+    ] as const) {
+      for (const member of ["alice", "bob"] as const) {
+        it(`${mode === "random" ? "ignores" : "respects"} ${member}'s ${name} limit in ${mode} searches`, async () => {
+          const { db, users } = await seedLiveMatchDb();
+          const profiles = db.collection(COLLECTIONS.PROFILES);
+          await profiles.updateOne({ userId: users.bob }, {
+            $set: { location: { type: "Point", coordinates: [-97.74, 30.35] } },
+          });
+          await profiles.updateOne({ userId: users[member] }, { $set: patch });
+          const service = new LiveMatchService(db as any);
+          const search = (userId: ObjectId) => service.search({
+            userId, mode, scope: "worldwide", interests: ["music"], idempotencyKey: String(userId),
+          });
+          await search(users.alice);
+          const result = await search(users.bob);
+          assert.equal(Boolean(result.session), mode === "random");
+          assert.equal(await db.collection(COLLECTIONS.LIVE_SESSIONS).countDocuments(), mode === "random" ? 1 : 0);
+        });
+      }
+    }
+  }
+
+  it("rejects stale coordinates before charging, even after a recent profile edit", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    await db.collection(COLLECTIONS.PROFILES).updateOne({ userId: users.alice }, {
+      $set: { locationUpdatedAt: new Date(Date.now() - 360_000), updatedAt: new Date() },
+    });
+    await assert.rejects(new LiveMatchService(db as any).search({
+      userId: users.alice, interests: ["music"], idempotencyKey: "old-fix",
+    }), /device location/);
+    assert.equal((await new WalletService(db as any).getWallet(users.alice)).wallet.reservedBalance, 0);
+    assert.equal(await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).countDocuments(), 0);
+  });
+
+  it("rechecks a waiting member's location after travel before claiming either ticket", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    const search = (userId: ObjectId) => service.search({
+      userId, mode: "interests", interests: ["music"], idempotencyKey: String(userId),
+    });
+    const first = await search(users.alice);
+    const move = (longitude: number) => db.collection(COLLECTIONS.PROFILES).updateOne(
+      { userId: users.alice },
+      { $set: { location: { type: "Point", coordinates: [longitude, 30.27] }, locationUpdatedAt: new Date() } },
+    );
+    await move(-105);
+    assert.equal((await search(users.bob)).session, undefined);
+    await move(-97.74);
+    assert.ok((await service.getStatus(users.alice, first.ticket._id)).session);
+  });
+
+  it("uses saved country and intent even for older clients sending defaults", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    const profiles = db.collection(COLLECTIONS.PROFILES);
+    await profiles.updateOne({ userId: users.alice }, { $set: { country: "JP", intent: "friendship" } });
+    const legacy = liveMatchSearchSchema.parse({
+      region: "US", intent: "serious", interests: ["music"], idempotencyKey: "legacy-search",
+    });
+    const first = await service.search({ userId: users.alice, ...legacy });
+    assert.equal(first.ticket.region, "JP");
+    assert.equal(first.ticket.intent, "friendship");
+    const search = (idempotencyKey: string) => service.search({
+      userId: users.bob, scope: "country", interests: ["music"], idempotencyKey,
+    });
+    await profiles.updateOne({ userId: users.bob }, { $set: { country: "JP" } });
+    assert.equal((await search("different-intent")).session, undefined);
+    await profiles.updateOne({ userId: users.bob }, { $set: { country: "BR", intent: "friendship" } });
+    assert.equal((await search("different-country")).session, undefined);
+    await profiles.updateOne({ userId: users.bob }, { $set: { country: "JP" } });
+    assert.ok((await search("same-country")).session);
+  });
+
+  it("ignores country, intent and location in free calls while blocking minors", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    const profiles = db.collection(COLLECTIONS.PROFILES);
+    const search = (userId: ObjectId) => service.search({
+      userId, scope: "country", mode: "random", interests: [], idempotencyKey: String(new ObjectId()),
+    });
+    await profiles.updateOne({ userId: users.alice }, {
+      $set: { country: "KE", intent: "casual", locationUpdatedAt: new Date(0) },
+    });
+    await profiles.updateOne({ userId: users.bob }, { $set: { dateOfBirth: new Date() } });
+    await assert.rejects(search(users.bob), /adult/);
+    await profiles.updateOne({ userId: users.bob }, { $set: { dateOfBirth: new Date("1995-01-01") } });
+    await search(users.alice);
+    assert.equal((await search(users.bob)).session?.region, "worldwide");
+  });
+
+  it("does not send a legacy unlocated profile into the US pool or reserve delts on invalid input", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    const profiles = db.collection(COLLECTIONS.PROFILES);
+    await profiles.updateOne({ userId: users.alice }, {
+      $set: { location: { type: "Point", coordinates: [0, 0] }, country: "US" },
+    });
+    const request = { userId: users.alice, interests: ["music"], idempotencyKey: "unknown-country" };
+    await assert.rejects(service.search({ ...request, scope: "country" }), /location/);
+    assert.equal((await service.search({ ...request, mode: "random" })).ticket.region, "worldwide");
+    await profiles.updateOne({ userId: users.alice }, {
+      $set: { location: { type: "Point", coordinates: [2, 48] } },
+    });
+    await profiles.updateOne({ userId: users.alice }, { $unset: { intent: "" } });
+    await assert.rejects(service.search(request), /looking for/);
+    assert.equal((await new WalletService(db as any).getWallet(users.alice)).wallet.reservedBalance, 0);
+  });
+
+  for (const wait of [500, 6000]) {
+    it(`balances topic similarity against a ${wait}ms head start`, async () => {
+      const { db, users } = await seedLiveMatchDb();
+      const service = new LiveMatchService(db as any);
+      const third = new ObjectId();
+      await db.collection(COLLECTIONS.PROFILES).insertOne(
+        createProfile(third, "Cam", "serious", ["music", "art", "travel"]),
+      );
+      await new WalletService(db as any).ensureWallet(third);
+      const search = (userId: ObjectId, interests: string[]) => service.search({
+        userId, interests, idempotencyKey: String(userId),
+      });
+      const first = await search(users.alice, ["music", "food"]);
+      await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).updateOne(
+        { _id: first.ticket._id }, { $set: { createdAt: new Date(Date.now() - wait) } },
+      );
+      await search(users.bob, ["art", "travel"]);
+      const result = await search(third, ["music", "art", "travel"]);
+      const expected = wait === 500 ? users.bob : users.alice;
+      assert.ok(result.session?.participants.some((id) => id.equals(expected)));
+    });
+  }
+
   it("reserves tokens, pairs compatible users, creates a session, and settles on joins", async () => {
     const { db, users } = await seedLiveMatchDb();
     const service = new LiveMatchService(db as any);
@@ -30,8 +168,6 @@ describe("live match integration", () => {
 
     const first = await service.search({
       userId: users.alice,
-      region: "us-central",
-      intent: "serious",
       interests: ["music", "travel"],
       idempotencyKey: "alice-live-search",
     });
@@ -40,8 +176,6 @@ describe("live match integration", () => {
 
     const second = await service.search({
       userId: users.bob,
-      region: "us-central",
-      intent: "serious",
       interests: ["music", "food"],
       idempotencyKey: "bob-live-search",
     });
@@ -86,10 +220,10 @@ describe("live match integration", () => {
     const walletService = new WalletService(db as any);
     const aliceWallet = await walletService.getWallet(users.alice);
     const bobWallet = await walletService.getWallet(users.bob);
-    assert.equal(aliceWallet.wallet.balance, 90);
+    assert.equal(aliceWallet.wallet.balance, 20);
     assert.equal(aliceWallet.wallet.reservedBalance, 0);
     assert.equal(aliceWallet.wallet.lifetimeSpent, 10);
-    assert.equal(bobWallet.wallet.balance, 90);
+    assert.equal(bobWallet.wallet.balance, 20);
     assert.equal(bobWallet.wallet.lifetimeSpent, 10);
 
     unsubscribeAlice();
@@ -101,8 +235,6 @@ describe("live match integration", () => {
     const service = new LiveMatchService(db as any);
     const ticket = await service.search({
       userId: users.alice,
-      region: "us-central",
-      intent: "friendship",
       interests: ["gaming"],
       idempotencyKey: "alice-cancel-search",
     });
@@ -115,7 +247,7 @@ describe("live match integration", () => {
     const wallet = await new WalletService(db as any).getWallet(users.alice);
 
     assert.equal(cancelled.status, "cancelled");
-    assert.equal(wallet.wallet.balance, 100);
+    assert.equal(wallet.wallet.balance, 30);
     assert.equal(wallet.wallet.reservedBalance, 0);
   });
 
@@ -174,7 +306,7 @@ describe("live match integration", () => {
     assert.equal(ended?.billingStatus, "refunded");
     for (const id of [users.alice, users.bob]) {
       const wallet = await new WalletService(db as any).getWallet(id);
-      assert.equal(wallet.wallet.balance, 100);
+      assert.equal(wallet.wallet.balance, 30);
       assert.equal(wallet.wallet.reservedBalance, 0);
     }
   });
@@ -190,7 +322,7 @@ describe("turning down a live call", () => {
     assert.equal((await findSession(db, session.sessionId))?.billingStatus, "refunded");
     for (const id of [users.alice, users.bob]) {
       const { wallet } = await new WalletService(db as any).getWallet(id);
-      assert.equal(wallet.balance, 100);
+      assert.equal(wallet.balance, 30);
     }
     await assert.rejects(
       service.createParticipantToken(users.bob, session.sessionId),
@@ -204,8 +336,6 @@ describe("random calls", () => {
     service.search({
       userId,
       mode: "random",
-      region: "us-central",
-      intent: "serious",
       interests: ["music"],
       idempotencyKey: key,
     });
@@ -215,8 +345,6 @@ describe("random calls", () => {
     const service = new LiveMatchService(db as any);
     const paid = await service.search({
       userId: users.alice,
-      region: "us-central",
-      intent: "serious",
       interests: ["music"],
       idempotencyKey: "alice-paid-search",
     });
@@ -237,7 +365,7 @@ describe("random calls", () => {
     assert.equal((await findSession(db, session!.sessionId))?.status, "active");
     for (const id of [users.alice, users.bob]) {
       const { wallet } = await new WalletService(db as any).getWallet(id);
-      assert.equal(wallet.balance, 100);
+      assert.equal(wallet.balance, 30);
       assert.equal(wallet.reservedBalance, 0);
     }
   });
@@ -290,6 +418,130 @@ describe("random calls", () => {
     const sessions = db.collection(COLLECTIONS.LIVE_SESSIONS).docs;
     assert.equal(sessions.length, 2);
     assert.equal(new Set(sessions.flatMap((s) => s.participants.map(String))).size, 4);
+  });
+});
+
+describe("free calls a day", () => {
+  const random = (service: LiveMatchService, userId: ObjectId, agreedCost?: number) =>
+    service.search({
+      userId, mode: "random", interests: [], agreedCost, idempotencyKey: String(new ObjectId()),
+    });
+  const meet = async (db: InMemoryDb, userId: ObjectId, count: number, extra = {}) => {
+    await db.collection(COLLECTIONS.LIVE_SESSIONS).insertMany(Array.from({ length: count }, () => ({
+      _id: new ObjectId(), sessionId: String(new ObjectId()), mode: "random", status: "completed",
+      participants: [userId, new ObjectId()], createdAt: new Date(0), startedAt: new Date(), ...extra,
+    })));
+  };
+
+  it("gives five, ten on the first day, and counts only calls that started", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    assert.equal((await service.allowance(users.alice)).limit, 5);
+    await db.collection(COLLECTIONS.USERS).insertOne({ _id: users.bob, createdAt: new Date() });
+    assert.equal((await service.allowance(users.bob)).limit, 10);
+
+    await meet(db, users.alice, 2);
+    await meet(db, users.alice, 3, { startedAt: undefined });
+    await meet(db, users.alice, 3, { startedAt: new Date(Date.now() - 2 * 86_400_000) });
+    await meet(db, users.alice, 3, { powerHour: true });
+    assert.equal((await service.allowance(users.alice)).left, 3);
+  });
+
+  it("then asks 3 delts, only from the one who used theirs up, and only with consent", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    await meet(db, users.alice, 5);
+    await assert.rejects(random(service, users.alice), /costs 3 delts/);
+    await random(service, users.alice, 3);
+    const { session } = await random(service, users.bob);
+    assert.equal(session?.billingStatus, "reserved");
+    for (const userId of [users.alice, users.bob]) {
+      await service.handleParticipantJoined({ sessionId: session!.sessionId, userId });
+    }
+    assert.equal((await findSession(db, session!.sessionId))?.billingStatus, "settled");
+    const wallets = new WalletService(db as any);
+    assert.equal((await wallets.getWallet(users.alice)).wallet.balance, 27);
+    assert.equal((await wallets.getWallet(users.bob)).wallet.balance, 30);
+  });
+});
+
+describe("Power Hour", () => {
+  const window = (now: string, hours = "20:00-21:00", zone = "America/New_York") => {
+    const found = powerHourAt(new Date(now), hours, zone);
+    return found && [found.active, found.startsAt.toISOString(), found.endsAt.toISOString()];
+  };
+  const on = { active: true, startsAt: new Date(), endsAt: new Date() };
+  const off = { ...on, active: false };
+
+  it("opens and closes on time, and then points to the next day", () => {
+    const today = ["2026-12-29T01:00:00.000Z", "2026-12-29T02:00:00.000Z"];
+    assert.deepEqual(window("2026-12-29T00:59:59Z"), [false, ...today]);
+    assert.deepEqual(window("2026-12-29T01:00:00Z"), [true, ...today]);
+    assert.deepEqual(window("2026-12-29T01:59:59Z"), [true, ...today]);
+    assert.deepEqual(window("2026-12-29T02:00:00Z"),
+      [false, "2026-12-30T01:00:00.000Z", "2026-12-30T02:00:00.000Z"]);
+  });
+
+  it("follows daylight saving, may pass midnight, and can be off", () => {
+    // The clocks go forward on 14 March 2027: 20:00 moves from 01:00 to 00:00 UTC.
+    assert.equal(window("2027-03-14T02:30:00Z")?.[1], "2027-03-15T00:00:00.000Z");
+    assert.deepEqual(window("2026-12-29T00:10:00Z", "23:30-00:30", "UTC"),
+      [true, "2026-12-28T23:30:00.000Z", "2026-12-29T00:30:00.000Z"]);
+    assert.equal(window("2026-12-29T00:10:00Z", "off"), null);
+  });
+
+  async function play(mode: "random" | "interests", steps: Array<typeof on>) {
+    const { db, users } = await seedLiveMatchDb();
+    let hour = steps[0]!;
+    const service = new LiveMatchService(db as any, () => hour);
+    const search = (userId: ObjectId, agreedCost?: number) => service.search({
+      userId, mode, interests: ["music"], agreedCost, idempotencyKey: String(new ObjectId()),
+    });
+    await search(users.alice);
+    hour = steps[1]!;
+    const { session } = await search(users.bob);
+    hour = steps[2]!;
+    // Both notifications can arrive at once.
+    await Promise.all([users.alice, users.bob].map((userId) =>
+      service.handleParticipantJoined({ sessionId: session!.sessionId, userId })));
+    const wallets = await Promise.all([users.alice, users.bob].map(async (id) => {
+      const { wallet, ledgerBalance } = await new WalletService(db as any).getWallet(id);
+      assert.equal(wallet.balance, ledgerBalance);
+      assert.equal(wallet.reservedBalance, 0);
+      return wallet.balance;
+    }));
+    return { service, users, search, wallets, call: await findSession(db, session!.sessionId) };
+  }
+
+  for (const [name, steps, free] of [
+    ["the whole time", [on, on, on], true],
+    ["when it began while both were waiting", [off, off, on], true],
+    ["when only one started during it", [on, off, off], true],
+    ["when only the other started during it", [off, on, off], true],
+    ["not outside it", [off, off, off], false],
+  ] as const) {
+    it(`makes shared-interest calls free: ${name}`, async () => {
+      const { wallets, call } = await play("interests", [...steps]);
+      assert.equal(call?.status, "active");
+      assert.equal(call?.billingStatus, free ? "free" : "settled");
+      assert.deepEqual(wallets, free ? [30, 30] : [20, 20]);
+    });
+  }
+
+  it("does not use up the free calls of the day", async () => {
+    const { service, users } = await play("random", [on, on, on]);
+    assert.equal((await service.allowance(users.alice)).left, 5);
+    const usual = await play("random", [off, off, off]);
+    assert.equal((await usual.service.allowance(usual.users.alice)).left, 4);
+  });
+
+  it("never charges someone who was shown a free call just before it ended", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any, () => off);
+    const request = { userId: users.alice, interests: ["music"], idempotencyKey: "too-late" };
+    await assert.rejects(service.search({ ...request, agreedCost: 0 }), /Power Hour has ended/);
+    assert.equal((await new WalletService(db as any).getWallet(users.alice)).wallet.balance, 30);
+    assert.ok((await service.search({ ...request, agreedCost: 10 })).ticket.reservationId);
   });
 });
 
@@ -360,8 +612,6 @@ async function seedMatchedSession() {
   const search = (userId: ObjectId, idempotencyKey: string) =>
     service.search({
       userId,
-      region: "us-central",
-      intent: "serious",
       interests: ["music"],
       idempotencyKey,
     });
@@ -402,7 +652,7 @@ describe("calling a match from the chat", () => {
     await service.leave(users.bob, session.sessionId);
     assert.equal((await call())?.outcome, "ended");
     const { wallet } = await new WalletService(db as any).getWallet(users.alice);
-    assert.equal(wallet.balance, 100);
+    assert.equal(wallet.balance, 30);
   });
 
   it("joins the call that is already ringing when both call at once", async () => {
@@ -489,7 +739,7 @@ async function seedLiveMatchDb() {
     createProfile(users.bob, "Bob", "serious", ["music", "food"]),
   ]);
 
-  // Everyone starts with 100 delts.
+  // Everyone starts with 30 delts.
   for (const userId of Object.values(users)) await walletService.ensureWallet(userId);
 
   return { db, users };
@@ -513,7 +763,8 @@ function createProfile(
     location: { type: "Point", coordinates: [-97.7431, 30.2672] },
     country: "US",
     intent,
-    lookingFor: ["male"],
+    lookingFor: ["female"],
+    locationUpdatedAt: now,
     ageRange: { min: 18, max: 40 },
     maxDistance: 50,
     interests,

@@ -24,6 +24,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _matches = true;
   bool _messages = true;
   bool _calls = true;
+  bool _powerHour = true;
 
   /// Null until known, so that nobody is asked for nothing.
   bool? _emailConfirmed;
@@ -46,6 +47,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _matches = prefs.matches;
           _messages = prefs.messages;
           _calls = prefs.calls;
+          _powerHour = prefs.powerHour;
         });
       } catch (_) {}
     });
@@ -181,6 +183,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     (v) => _setNotification('messages', v, (value) => _messages = value)),
                 _toggle('Calls', _calls,
                     (v) => _setNotification('liveMatch', v, (value) => _calls = value)),
+                _toggle('Power Hour', _powerHour,
+                    (v) => _setNotification('powerHour', v, (value) => _powerHour = value),
+                    hint: 'Up to three a day. Only the start makes a sound.'),
               ]),
             _section('Privacy', [
               _toggle('Show distance on profile', _showDistance, (v) {

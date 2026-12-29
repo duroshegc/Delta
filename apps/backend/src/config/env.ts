@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { POWER_HOUR_PATTERN } from "../lib/power-hour";
 
 const envSchema = z.object({
   // Application
@@ -71,6 +72,27 @@ const envSchema = z.object({
   // Push Notifications
   /** JSON of a Firebase service account. Without it nothing is pushed. */
   FCM_SERVICE_ACCOUNT_JSON: z.string().optional().or(z.literal("")),
+
+  // Power Hour
+  /** When live calls cost no delts, every day, such as "21:00-22:00". "off" turns it off. */
+  POWER_HOUR: z
+    .string()
+    .default("21:00-22:00")
+    .refine((value) => {
+      const [start, end] = value.split("-");
+      return value === "off" || (POWER_HOUR_PATTERN.test(value) && start !== end);
+    }, 'Use "HH:MM-HH:MM" or "off"'),
+  /** The clock POWER_HOUR is read from. It follows daylight saving. */
+  POWER_HOUR_TIMEZONE: z
+    .string()
+    .default("America/New_York")
+    .refine((timeZone) => {
+      try {
+        return Boolean(new Intl.DateTimeFormat("en-US", { timeZone }));
+      } catch {
+        return false;
+      }
+    }, "Unknown time zone"),
 
   /** "true" when more than one API server runs: passes events through Redis. */
   EVENT_RELAY: z

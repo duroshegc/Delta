@@ -10,6 +10,7 @@ class UserPreferences {
     this.matches = true,
     this.messages = true,
     this.calls = true,
+    this.powerHour = true,
   });
 
   final bool showDistance;
@@ -18,6 +19,7 @@ class UserPreferences {
   final bool matches;
   final bool messages;
   final bool calls;
+  final bool powerHour;
 
   factory UserPreferences.fromJson(Map<String, dynamic> json) {
     final privacy = json['privacy'] as Map<String, dynamic>?;
@@ -27,6 +29,7 @@ class UserPreferences {
       matches: notifications?['matches'] != false,
       messages: notifications?['messages'] != false,
       calls: notifications?['liveMatch'] != false,
+      powerHour: notifications?['powerHour'] != false,
     );
   }
 }
@@ -57,7 +60,12 @@ class SettingsApi {
   Future<void> registerDevice(String token, {required bool ios}) async {
     await _client.dio.put<dynamic>(
       '/users/me/devices',
-      data: {'token': token, 'platform': ios ? 'ios' : 'android'},
+      data: {
+        'token': token,
+        'platform': ios ? 'ios' : 'android',
+        // For reminders, which stay away at night.
+        'utcOffset': DateTime.now().timeZoneOffset.inMinutes,
+      },
     );
   }
 

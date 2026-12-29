@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../shared/widgets/interest_picker.dart';
 import 'profile_provider.dart';
 
 /// The interests someone has in common with the signed-in member.
 List<String> sharedInterests(WidgetRef ref, List<String> theirs) {
   final mine = ref.watch(profileProvider.select((s) => s.profile?.interests)) ?? const [];
-  return theirs.where(mine.contains).toList();
+  final keys = mine.map(interestKey).toSet();
+  return theirs.where((topic) => keys.contains(interestKey(topic))).toList();
 }
 
 /// "Coffee", "Coffee and Books" or "Coffee, Books and Hiking".

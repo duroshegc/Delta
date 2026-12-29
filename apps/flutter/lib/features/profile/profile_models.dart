@@ -105,6 +105,12 @@ class Profile {
     this.visible = false,
     this.verification = Verification.none,
     this.city,
+    this.country,
+    this.destination,
+    this.travelUntil,
+    this.boostUntil,
+    this.revealUntil,
+    this.filtersUntil,
     this.ageMin = 18,
     this.ageMax = 100,
     this.distanceKm = 50,
@@ -125,6 +131,16 @@ class Profile {
   final bool visible;
   final Verification verification;
   final String? city;
+  final String? country;
+  final String? destination;
+  final DateTime? travelUntil;
+
+  /// Bought in Discover, and running until then.
+  final DateTime? boostUntil;
+  final DateTime? revealUntil;
+  final DateTime? filtersUntil;
+  bool get hasTravelPass => travelUntil?.isAfter(DateTime.now()) ?? false;
+  String? get visiting => hasTravelPass ? destination : null;
   final int ageMin;
   final int ageMax;
   final int distanceKm;
@@ -164,6 +180,8 @@ class ProfileDraft {
     this.bio,
     this.interests,
     this.prompts,
+    this.ageRange,
+    this.distanceKm,
   });
 
   final String? displayName;
@@ -174,6 +192,8 @@ class ProfileDraft {
   final String? bio;
   final List<String>? interests;
   final List<ProfilePrompt>? prompts;
+  final ({int min, int max})? ageRange;
+  final int? distanceKm;
 
   ProfileDraft copyWith({
     String? displayName,
@@ -184,6 +204,8 @@ class ProfileDraft {
     String? bio,
     List<String>? interests,
     List<ProfilePrompt>? prompts,
+    ({int min, int max})? ageRange,
+    int? distanceKm,
   }) {
     return ProfileDraft(
       displayName: displayName ?? this.displayName,
@@ -194,6 +216,8 @@ class ProfileDraft {
       bio: bio ?? this.bio,
       interests: interests ?? this.interests,
       prompts: prompts ?? this.prompts,
+      ageRange: ageRange ?? this.ageRange,
+      distanceKm: distanceKm ?? this.distanceKm,
     );
   }
 }

@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../core/utils/formatters.dart';
 import '../store.dart';
 import '../wallet_provider.dart';
 
 class TokenPackagesScreen extends ConsumerStatefulWidget {
-  const TokenPackagesScreen({super.key});
+  const TokenPackagesScreen({super.key, this.fromLive = false});
+
+  final bool fromLive;
 
   @override
   ConsumerState<TokenPackagesScreen> createState() => _TokenPackagesScreenState();
@@ -19,12 +21,15 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() async {
-      if (ref.read(walletProvider).packages.isEmpty) {
-        await ref.read(walletProvider.notifier).load();
-      }
-      if (mounted) await ref.read(storeProvider.notifier).open(ref.read(walletProvider).packages);
-    });
+    Future.microtask(_loadPrices);
+  }
+
+  Future<void> _loadPrices() async {
+    if (!mounted) return;
+    if (ref.read(walletProvider).packages.isEmpty) {
+      await ref.read(walletProvider.notifier).load();
+    }
+    if (mounted) await ref.read(storeProvider.notifier).open(ref.read(walletProvider).packages);
   }
 
   @override
@@ -33,6 +38,7 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
     final packages = wallet.packages;
     final store = ref.watch(storeProvider);
     final loading = wallet.loading || store.loading;
+    final lowest = store.lowestPricePerDelt(packages);
     ref.listen(storeProvider.select((state) => state.message), (_, message) {
       if (message == null) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
@@ -48,13 +54,23 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
             Text('Buy delts', style: AppTypography.h1),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              'A call about your interests costs 10 delts. Surprise calls, likes and messages are free.',
+              'A call about your interests costs $interestCallCost delts. Your first surprise calls each day, every call in Power Hour, and messages are free.',
               style: AppTypography.body.copyWith(color: AppColors.textSecondary),
             ),
+            if (wallet.balance case final balance?) ...[
+              const SizedBox(height: AppSpacing.md),
+              Text('Balance: ${balance.balance} delts', style: AppTypography.h3),
+              if (widget.fromLive && balance.callsLeft > 0)
+                FilledButton(
+                  onPressed: () => context.pop(),
+                  child: const Text('Back to my call options'),
+                ),
+            ],
             const SizedBox(height: AppSpacing.xl),
             ...packages.map(
               (pkg) {
                 final product = store.products[pkg.storeId];
+                final bestValue = lowest == pkg.storeId;
                 return Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.md),
                 child: InkWell(
@@ -68,8 +84,8 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
                       color: AppColors.surface,
                       borderRadius: BorderRadius.circular(AppRadius.lg),
                       border: Border.all(
-                        color: pkg.popular ? AppColors.primary : AppColors.surface3,
-                        width: pkg.popular ? 2 : 1,
+                        color: bestValue ? AppColors.primary : AppColors.surface3,
+                        width: bestValue ? 2 : 1,
                       ),
                     ),
                     child: Row(
@@ -82,7 +98,7 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
                                 text: TextSpan(
                                   style: AppTypography.h2,
                                   children: [
-                                    TextSpan(text: '${pkg.delts} '),
+                                    TextSpan(text: '${pkg.delts + pkg.bonusDelts} '),
                                     TextSpan(
                                       text: 'delts',
                                       style: AppTypography.h3.copyWith(
@@ -92,9 +108,13 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
                                   ],
                                 ),
                               ),
+                              Text(
+                                '${pkg.callsIncluded} shared-interest calls',
+                                style: AppTypography.caption,
+                              ),
                               if (pkg.bonusDelts > 0)
                                 Text(
-                                  '+ ${pkg.bonusDelts} bonus',
+                                  'Includes ${pkg.bonusDelts} bonus',
                                   style: AppTypography.label.copyWith(color: AppColors.success),
                                 ),
                             ],
@@ -103,7 +123,7 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            if (pkg.popular)
+                            if (bestValue)
                               Container(
                                 margin: const EdgeInsets.only(bottom: 4),
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -112,7 +132,7 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
                                   borderRadius: BorderRadius.circular(AppRadius.full),
                                 ),
                                 child: Text(
-                                  'Popular',
+                                  'Lowest per delt',
                                   style: AppTypography.caption.copyWith(
                                     color: AppColors.white,
                                   ),
@@ -129,7 +149,7 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
                             else
                               Text(
                                 // The store knows the price in the local currency.
-                                product?.price ?? formatUsdCents(pkg.priceUsdCents),
+                                product?.price ?? (loading ? '…' : 'Unavailable'),
                                 style: AppTypography.h3.copyWith(
                                   color: product == null ? AppColors.textSecondary : null,
                                 ),
@@ -143,6 +163,9 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
               );
               },
             ),
+            if (!loading && store.buying == null &&
+                (packages.isEmpty || packages.any((p) => !store.products.containsKey(p.storeId))))
+              Center(child: TextButton(onPressed: _loadPrices, child: const Text('Retry prices'))),
             const SizedBox(height: AppSpacing.lg),
             Center(
               child: Text(

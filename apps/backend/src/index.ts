@@ -21,6 +21,8 @@ import { moderationRoutes } from "./modules/moderation/routes";
 import { adminRoutes } from "./modules/admin/routes";
 import { waitlistRoutes } from "./modules/waitlist/routes";
 import { startEventRelay, type RelayRedis } from "./lib/event-relay";
+import { startPowerHourReminders } from "./lib/power-hour-reminders";
+import { startRankingTraining } from "./lib/ranking-model";
 import { recordRequest } from "./lib/request-metrics";
 import { ServiceUnavailableError } from "./utils/errors";
 
@@ -233,6 +235,8 @@ async function startServer() {
     await mongoReady;
     const redis = getRedis();
     if (env.EVENT_RELAY) startEventRelay(redis as unknown as RelayRedis);
+    startPowerHourReminders(getDatabase());
+    startRankingTraining(getDatabase());
 
     // Start server
     app.listen(env.PORT, () => {

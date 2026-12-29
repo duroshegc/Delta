@@ -26,7 +26,7 @@ export const likeRoutes = new Elysia({ prefix: "/likes" })
       const result = await matchingService.sendLike(
         new ObjectId(user.userId),
         validatedData.targetUserId,
-        validatedData.type,
+        validatedData.type, new Date(), validatedData.agreedCost,
       );
 
       logger.info(
@@ -49,13 +49,14 @@ export const likeRoutes = new Elysia({ prefix: "/likes" })
       beforeHandle: userRateLimit(RATE_LIMITS.DISCOVERY),
       body: t.Object({
         targetUserId: t.String(),
+        agreedCost: t.Optional(t.Literal(3)),
         type: t.Optional(t.Union([t.Literal("like"), t.Literal("super_like")])),
       }),
       detail: {
         tags: ["Matches"],
         summary: "Send like",
         description:
-          "Send a like or super like to a profile. Creates a match when the like is mutual. 20 a day, 200 on Saturdays and Sundays; after that 429 with code LIKE_LIMIT_REACHED.",
+          "Send a like or super like to a profile. Creates a match when the like is mutual. 20 a day, 30 on Saturdays and Sundays, plus any bought. A super like also costs 3 delts; after that 429 with code LIKE_LIMIT_REACHED.",
       },
     },
   );

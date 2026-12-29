@@ -23,6 +23,7 @@ export interface UserPreferences {
     messages: boolean;
     likes: boolean;
     liveMatch: boolean;
+    powerHour: boolean;
     email: boolean;
     push: boolean;
   };
@@ -61,6 +62,7 @@ export const DEFAULT_PREFERENCES: Omit<
     messages: true,
     likes: true,
     liveMatch: true,
+    powerHour: true,
     email: true,
     push: true,
   },

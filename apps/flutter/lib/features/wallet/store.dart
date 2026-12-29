@@ -23,6 +23,26 @@ class StoreState {
   /// How the last purchase went.
   final String? message;
 
+  /// Compare only offers that can actually be bought on this device.
+  String? lowestPricePerDelt(List<TokenPackage> packages) {
+    final offers = <({String id, double unitPrice})>[];
+    String? currency;
+    for (final pkg in packages) {
+      final product = products[pkg.storeId];
+      final total = pkg.delts + pkg.bonusDelts;
+      if (product == null || total <= 0 || product.rawPrice <= 0 || !product.rawPrice.isFinite) {
+        continue;
+      }
+      currency ??= product.currencyCode;
+      if (currency != product.currencyCode || currency.isEmpty) return null;
+      offers.add((id: pkg.storeId, unitPrice: product.rawPrice / total));
+    }
+    if (offers.length < 2) return null;
+    offers.sort((a, b) => a.unitPrice.compareTo(b.unitPrice));
+    if ((offers[1].unitPrice - offers.first.unitPrice).abs() < 1e-10) return null;
+    return offers.first.id;
+  }
+
   StoreState copyWith({
     Map<String, ProductDetails>? products,
     bool? loading,

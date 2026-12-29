@@ -1,3 +1,4 @@
+import { CARD_TTL_SECONDS } from "./ranking-model";
 import { Db } from "mongodb";
 import type { IndexSpecification } from "mongodb";
 import { logger } from "../config";
@@ -41,6 +42,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
     await createIndexes(db, COLLECTIONS.PROFILES, [
       { key: { userId: 1 }, unique: true },
       { key: { location: "2dsphere" } }, // Geospatial index
+      { key: { "destination.location": "2dsphere" } },
       { key: { intent: 1 } },
       { key: { interests: 1 } },
       { key: { visibility: 1 } },
@@ -62,6 +64,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
     // Likes Collection
     await ensureCollection(db, COLLECTIONS.LIKES);
     await createIndexes(db, COLLECTIONS.LIKES, [
+      { key: { toUserId: 1, status: 1, createdAt: -1 } },
       { key: { fromUserId: 1, toUserId: 1 }, unique: true },
       { key: { toUserId: 1 } },
       { key: { fromUserId: 1, status: 1 } },
@@ -72,6 +75,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
     // Passes Collection: people come round again after a while
     await ensureCollection(db, COLLECTIONS.PASSES);
     await createIndexes(db, COLLECTIONS.PASSES, [
+      { key: { fromUserId: 1, passedAt: -1 } },
       { key: { fromUserId: 1, toUserId: 1 }, unique: true },
       { key: { passedAt: 1 }, expireAfterSeconds: PASS_TTL_SECONDS },
     ]);
@@ -84,6 +88,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { status: 1 } },
       { key: { participants: 1, status: 1, matchedAt: -1 } },
       { key: { lastMessageAt: 1 } },
+      { key: { status: 1, lastMessageAt: -1 } },
       { key: { matchedAt: 1 } },
     ]);
 
@@ -122,6 +127,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
     // Wallet Transactions Collection
     await ensureCollection(db, COLLECTIONS.WALLET_TRANSACTIONS);
     await createIndexes(db, COLLECTIONS.WALLET_TRANSACTIONS, [
+      { key: { type: 1, status: 1, createdAt: -1 } },
       { key: { userId: 1, createdAt: 1 } },
       { key: { idempotencyKey: 1 }, unique: true },
       { key: { providerReference: 1 }, unique: true, sparse: true },
@@ -158,12 +164,14 @@ export async function initializeDatabase(db: Db): Promise<void> {
     // Live Sessions Collection
     await ensureCollection(db, COLLECTIONS.LIVE_SESSIONS);
     await createIndexes(db, COLLECTIONS.LIVE_SESSIONS, [
+      { key: { createdAt: -1, status: 1 } },
       { key: { participants: 1 } },
       { key: { status: 1 } },
       { key: { billingStatus: 1 } },
       { key: { region: 1 } },
       { key: { interest: 1 } },
       { key: { startedAt: 1 } },
+      { key: { status: 1, endedAt: -1 } },
       { key: { sessionId: 1 }, unique: true },
     ]);
 
@@ -251,6 +259,22 @@ export async function initializeDatabase(db: Db): Promise<void> {
     await createIndexes(db, COLLECTIONS.DEVICES, [
       { key: { token: 1 }, unique: true },
       { key: { userId: 1, updatedAt: -1 } },
+    ]);
+
+    // Cards shown in discovery and what became of them, to learn the ranking from
+    await ensureCollection(db, COLLECTIONS.SHOWN_CARDS);
+    await createIndexes(db, COLLECTIONS.SHOWN_CARDS, [
+      { key: { viewer: 1, candidate: 1 }, unique: true },
+      { key: { candidate: 1 } },
+      { key: { decidedAt: -1 } },
+      { key: { shownAt: 1 }, expireAfterSeconds: CARD_TTL_SECONDS },
+    ]);
+    await ensureCollection(db, COLLECTIONS.RANKING_MODELS);
+
+    // Which Power Hour reminders went out
+    await ensureCollection(db, COLLECTIONS.POWER_HOUR_REMINDERS);
+    await createIndexes(db, COLLECTIONS.POWER_HOUR_REMINDERS, [
+      { key: { createdAt: 1 }, expireAfterSeconds: 7 * 24 * 60 * 60 },
     ]);
 
     // One entry per member per day, for active users and retention

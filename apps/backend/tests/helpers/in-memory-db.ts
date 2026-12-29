@@ -3,6 +3,25 @@ import { ObjectId } from "mongodb";
 type Document = Record<string, any>;
 
 export class InMemoryDb {
+  private pending = Promise.resolve();
+  // Serialize transactions in unit tests and restore writes on failure.
+  readonly client = {
+    withSession: <T>(work: (session: any) => Promise<T>) => {
+      const run = this.pending.then(async () => {
+        const snapshot = new Map([...this.collections].map(([name, collection]) =>
+          [name, clone(collection.docs)] as const));
+        try {
+          return await work({ withTransaction: (fn: () => Promise<T>) => fn() });
+        } catch (error) {
+          for (const [name, collection] of this.collections) collection.docs = snapshot.get(name) ?? [];
+          throw error;
+        }
+      });
+      this.pending = run.then(() => undefined, () => undefined);
+      return run;
+    },
+  };
+
   private collections = new Map<string, InMemoryCollection>();
 
   collection<T extends Document = Document>(name: string): InMemoryCollection<T> {
@@ -63,7 +82,7 @@ export class InMemoryCollection<T extends Document = Document> {
       };
       applyUpdate(inserted, update, true);
       this.docs.push(inserted as unknown as T);
-      return clone(inserted) as unknown as T;
+      return options.returnDocument === "before" ? null : (clone(inserted) as unknown as T);
     }
 
     applyUpdate(this.docs[index]!, update, false);
@@ -85,6 +104,16 @@ export class InMemoryCollection<T extends Document = Document> {
     }
     applyUpdate(doc, update, false);
     return { matchedCount: 1 };
+  }
+
+  async bulkWrite(operations: { updateOne: { filter: Document; update: Document; upsert?: boolean } }[]) {
+    const upsertedIds: Record<number, ObjectId> = {};
+    for (const [index, { updateOne: { filter, update, upsert } }] of operations.entries()) {
+      const known = this.docs.some((doc) => matches(doc, filter));
+      await this.updateOne(filter, update, { upsert });
+      if (!known && upsert) upsertedIds[index] = this.docs.at(-1)!._id;
+    }
+    return { upsertedIds };
   }
 
   async updateMany(query: Document, update: Document): Promise<{ matchedCount: number }> {
@@ -184,6 +213,8 @@ function matches(doc: Document, query: Document): boolean {
     if (isOperatorObject(expected)) {
       return Object.entries(expected).every(([operator, value]) => {
         switch (operator) {
+          case "$exists":
+            return (actual !== undefined) === value;
           case "$in":
             return Array.isArray(value) && value.some((item) => equals(actual, item));
           case "$nin":

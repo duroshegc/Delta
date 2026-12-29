@@ -10,6 +10,8 @@ import { ObjectId } from "mongodb";
  * Discovery feed query parameters schema
  */
 export const discoveryFeedQuerySchema = z.object({
+  likedYou: z.literal("true").optional(),
+  mode: z.enum(["page", "deck"]).optional(),
   // Pagination
   limit: z
     .string()

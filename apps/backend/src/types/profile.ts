@@ -13,6 +13,15 @@ import type {
  */
 
 export interface Profile {
+  swipeCount?: number;
+  /** How many members saw this card */
+  timesShown?: number;
+  lastRandomRoom?: string;
+  extraLikes?: number;
+  extraLikesUntil?: Date;
+  revealUntil?: Date;
+  filtersUntil?: Date;
+  boostUntil?: Date;
   _id: ObjectId;
   userId: ObjectId;
 
@@ -24,9 +33,13 @@ export interface Profile {
   bio: string; // 10-500 characters
 
   // Location
-  location: GeoLocation; // GeoJSON Point [longitude, latitude]
+  location: GeoLocation;
+  locationUpdatedAt?: Date;
+  travelUntil?: Date;
+  destination?: { city: string; country: string; location: GeoLocation }; // GeoJSON Point [longitude, latitude]
   city?: string;
-  country: string; // ISO 3166-1 alpha-2 code
+  country: string; // ISO 3166-1 alpha-2 code, empty if unknown
+  countryProvided?: boolean; // Distinguishes an explicit country from legacy defaults.
 
   // Dating Preferences
   intent: DatingIntent;

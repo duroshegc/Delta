@@ -3,6 +3,7 @@ import 'package:delta_flutter/features/discovery/discovery_provider.dart';
 import 'package:delta_flutter/features/discovery/screens/discovery_screen.dart';
 import 'package:delta_flutter/features/discovery/widgets/swipe_card.dart';
 import 'package:delta_flutter/features/matches_chat/matches_provider.dart';
+import 'package:delta_flutter/features/wallet/wallet_provider.dart';
 import 'package:delta_flutter/features/profile/profile_models.dart';
 import 'package:delta_flutter/features/profile/profile_provider.dart';
 import 'package:flutter/material.dart';
@@ -29,6 +30,14 @@ class _FakeMatches extends MatchesNotifier {
   Future<void> load() async {}
 }
 
+class _Wallet extends WalletNotifier {
+  @override
+  WalletState build() => const WalletState(balance: WalletBalance(balance: 30));
+
+  @override
+  Future<void> load() async {}
+}
+
 LikeAllowance _likes(int left) => LikeAllowance(
       left: left,
       resetsAt: DateTime.now().add(const Duration(hours: 5)),
@@ -42,9 +51,20 @@ class _FakeDiscovery implements DiscoveryApi {
   /// When the server knows better, for example after likes from another phone.
   final int? serverLeft;
   final swipes = <(String, SwipeDirection)>[];
+  final bought = <(Perk, String)>[];
+  bool offline = false;
 
   @override
-  Future<DiscoveryFeed> fetchFeed({int limit = 10}) async => (
+  Future<void> buy(Perk perk, String requestId) async {
+    bought.add((perk, requestId));
+    if (offline) throw Exception('No connection');
+  }
+
+  @override
+  Future<DiscoveryFeed> fetchFeed({
+    int limit = 10,
+    DeckFilter filter = const DeckFilter(),
+  }) async => (
         cards: [
           for (final name in ['Ben', 'Cleo', 'Dev', 'Eli', 'Fay'])
             DiscoveryCard(userId: name, displayName: name, age: 30),
@@ -64,7 +84,44 @@ class _FakeDiscovery implements DiscoveryApi {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _ChangingDeck extends _FakeDiscovery {
+  _ChangingDeck() : super(20);
+  int requests = 0;
+
+  @override
+  Future<DiscoveryFeed> fetchFeed({
+    int limit = 10,
+    DeckFilter filter = const DeckFilter(),
+  }) async {
+    final order = ++requests == 1 ? 'abcdefghij' : 'dajecbfghi';
+    return (
+      cards: [
+        for (final id in order.split('')) DiscoveryCard(userId: id, displayName: id, age: 30),
+      ],
+      likes: _likes(left),
+    );
+  }
+}
+
 void main() {
+  test('refreshes after four swipes without replacing the current card or replaying likes', () async {
+    final api = _ChangingDeck();
+    final container = ProviderContainer(overrides: [
+      authProvider.overrideWith(_SignedOut.new),
+      discoveryApiProvider.overrideWithValue(api),
+    ]);
+    addTearDown(container.dispose);
+    final notifier = container.read(discoveryProvider.notifier);
+    await notifier.load();
+    for (var i = 0; i < 3; i++) {
+      await notifier.swipe(SwipeDirection.pass);
+    }
+    expect(api.requests, 1);
+    await notifier.swipe(SwipeDirection.like);
+    expect(api.requests, 2);
+    expect(container.read(discoveryProvider).cards.map((c) => c.userId).join(), 'ejfghi');
+  });
+
   Future<void> open(WidgetTester tester, _FakeDiscovery api) async {
     tester.view.physicalSize = const Size(1200, 2400);
     addTearDown(tester.view.reset);
@@ -74,6 +131,7 @@ void main() {
           authProvider.overrideWith(_SignedOut.new),
           profileProvider.overrideWith(_FakeProfile.new),
           matchesProvider.overrideWith(_FakeMatches.new),
+          walletProvider.overrideWith(_Wallet.new),
           discoveryApiProvider.overrideWithValue(api),
         ],
         child: const MaterialApp(home: DiscoveryScreen()),
@@ -117,6 +175,60 @@ void main() {
     await tester.tap(find.byTooltip('Like'));
     await tester.pumpAndSettle();
     expectNobodyShown();
+  });
+
+  testWidgets('a Super Like is sent only after agreeing to its price', (tester) async {
+    final api = _FakeDiscovery(5);
+    await open(tester, api);
+    await tester.tap(find.byTooltip('Super like'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('You have 30 delts'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(api.swipes, isEmpty);
+    expect(find.text('Ben, 30'), findsOneWidget);
+
+    // The same for a swipe up.
+    await tester.drag(find.byType(SwipeCard).last, const Offset(0, -700));
+    await tester.pumpAndSettle();
+    expect(api.swipes, isEmpty);
+    await tester.tap(find.text('Send for 3 delts'));
+    await tester.pumpAndSettle();
+    expect(api.swipes, [('Ben', SwipeDirection.superLike)]);
+    expect(find.text('Cleo, 30'), findsOneWidget);
+  });
+
+  testWidgets('undo brings the last person back, and a retry repeats the same request', (tester) async {
+    final api = _FakeDiscovery(5)..offline = true;
+    await open(tester, api);
+    await tester.tap(find.byTooltip('Pass'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cleo, 30'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Extras'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2 delts'));
+    await tester.pumpAndSettle();
+    expect(find.text('No connection'), findsOneWidget);
+    api.offline = false;
+    await tester.tap(find.text('2 delts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Extras'), findsNothing);
+    expect(find.text('Ben, 30'), findsOneWidget);
+    expect(api.bought, hasLength(2));
+    expect(api.bought.first, api.bought.last);
+  });
+
+  testWidgets('more likes bring people back the same day', (tester) async {
+    final api = _FakeDiscovery(0);
+    await open(tester, api);
+    await tester.tap(find.text('Get 10 more likes for 5 delts'));
+    await tester.pumpAndSettle();
+    api.left = 10;
+    await tester.tap(find.text('5 delts'));
+    await tester.pumpAndSettle();
+    expect(api.bought.single.$1, Perk.likes);
+    expect(find.text('Ben, 30'), findsOneWidget);
   });
 
   testWidgets('people come back by themselves when the new day starts', (tester) async {

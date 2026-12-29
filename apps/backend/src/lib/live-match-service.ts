@@ -3,7 +3,7 @@
  * Creates live match tickets, pairs compatible users, and manages session state.
  */
 
-import { ObjectId, type Collection, type Db } from "mongodb";
+import { ObjectId, type Collection, type ClientSession, type Db } from "mongodb";
 import { COLLECTIONS } from "../types/database";
 import type { Match } from "../types/matching";
 import type { Profile } from "../types/profile";
@@ -15,11 +15,17 @@ import type {
   LiveSessionEvent,
 } from "../types/live-match";
 import { WalletService } from "./wallet-service";
+import { env } from "../config/env";
+import { powerHourAt, type PowerHour } from "./power-hour";
 import { LiveKitService } from "./livekit-service";
 import { liveMatchEvents } from "./live-match-events";
 import { PushService } from "./push-service";
 import { SafetyService } from "./safety-service";
 import { ChatService, RING_MS } from "./chat-service";
+import { calculateAge, calculateDistance, hasKnownLocation, profileCountry } from "./profile-service";
+import { datingIntentSchema } from "../schemas/common";
+import { connectionScores } from "./recommendations";
+import { interestKey, interestSimilarities } from "./interest-model";
 import { buildParticipantKey, MatchingService } from "./matching-service";
 import {
   AuthorizationError,
@@ -29,6 +35,14 @@ import {
 } from "../utils/errors";
 
 export const LIVE_MATCH_COST = 10;
+/** A random call once the free ones of the day are used up */
+export const EXTRA_RANDOM_COST = 3;
+export const FREE_RANDOM_CALLS = 5;
+export const FREE_RANDOM_CALLS_FIRST_DAY = 10;
+
+export const currentPowerHour = (now = new Date()) =>
+  powerHourAt(now, env.POWER_HOUR, env.POWER_HOUR_TIMEZONE);
+
 const TICKET_TTL_SECONDS = 120;
 /** The app asks every 4 seconds. Silence means it was closed or lost its connection. */
 const SEARCH_SILENCE_MS = 12 * 1000;
@@ -41,11 +55,37 @@ const LONGEST_CALL_MS = 4 * 60 * 60 * 1000;
 const ROOM_PREFIX = "delta-live-";
 const OPEN_SESSION_STATUSES: LiveSession["status"][] = ["created", "waiting", "active"];
 
+// A live search lasts two minutes. Never use an old discovery location
+// or count an unrelated profile edit as a new device fix.
+const MAX_LOCATION_AGE_MS = 5 * 60_000;
+type LiveProfile = Pick<Profile, "userId" | "gender" | "lookingFor" | "ageRange" |
+  "dateOfBirth" | "location" | "locationUpdatedAt" | "maxDistance" | "country" |
+  "countryProvided" | "city" | "intent">;
+
+function freshLocation(profile: LiveProfile, now: Date): boolean {
+  const age = now.getTime() - (profile.locationUpdatedAt?.getTime() ?? 0);
+  return age >= 0 && age <= MAX_LOCATION_AGE_MS && hasKnownLocation(profile.location);
+}
+
+function accepts(viewer: LiveProfile, other: LiveProfile): boolean {
+  const age = calculateAge(other.dateOfBirth);
+  return age >= 18 && age >= viewer.ageRange?.min && age <= viewer.ageRange?.max
+    && viewer.lookingFor?.includes(other.gender);
+}
+
+function compatible(a: LiveProfile, b: LiveProfile): boolean {
+  if (!accepts(a, b) || !accepts(b, a)) return false;
+  const [lonA, latA] = a.location.coordinates;
+  const [lonB, latB] = b.location.coordinates;
+  const limit = Math.min(a.maxDistance, b.maxDistance);
+  return limit > 0 && calculateDistance(latA, lonA, latB, lonB, false) <= limit;
+}
+
 interface SearchInput {
   userId: ObjectId;
+  agreedCost?: number;
   mode?: LiveMatchMode;
-  region: string;
-  intent: Profile["intent"];
+  scope?: "country" | "worldwide";
   interests: string[];
   idempotencyKey: string;
 }
@@ -72,7 +112,10 @@ export class LiveMatchService {
   private walletService: WalletService;
   private liveKitService: LiveKitService;
 
-  constructor(private db: Db) {
+  constructor(
+    private db: Db,
+    private powerHour: () => PowerHour | null = currentPowerHour,
+  ) {
     this.ticketsCollection = db.collection<LiveMatchTicket>(
       COLLECTIONS.LIVE_MATCH_TICKETS,
     );
@@ -85,17 +128,61 @@ export class LiveMatchService {
     this.liveKitService = new LiveKitService();
   }
 
+  async allowance(userId: ObjectId, now = new Date(), session?: ClientSession) {
+    // UTC keeps the reset stable when travelling or changing device settings.
+    const start = new Date(now);
+    start.setUTCHours(0, 0, 0, 0);
+    const account = await this.db.collection(COLLECTIONS.USERS).findOne({ _id: userId },
+      { projection: { createdAt: 1 }, session });
+    const limit = account?.createdAt >= start ? FREE_RANDOM_CALLS_FIRST_DAY : FREE_RANDOM_CALLS;
+    const used = await this.sessionsCollection.countDocuments({
+      mode: "random", participants: userId, startedAt: { $gte: start }, powerHour: { $ne: true },
+    }, { session });
+    return {
+      limit,
+      left: Math.max(0, limit - used),
+      resetsAt: new Date(+start + 86400000),
+      powerHour: this.powerHour(),
+    };
+  }
+
   async search(input: SearchInput): Promise<{
     ticket: LiveMatchTicket;
     session?: LiveSession;
   }> {
     const mode = input.mode ?? "interests";
-    // Random calls are free because nobody chooses: not even by interest.
+    // Worldwide random matching never applies paid filters.
     const interests = mode === "random" ? [] : input.interests;
     if (mode === "interests" && interests.length === 0) {
       throw new ValidationError("Pick at least one interest");
     }
-    const poolKeys = buildPoolKeys(mode, input.region, input.intent, interests);
+    const profile = await this.profilesCollection.findOne({
+      userId: input.userId,
+      visibility: "active",
+    });
+
+    if (!profile) {
+      throw new ValidationError("Please complete your profile before live matching");
+    }
+    await new SafetyService(this.db).assertCanLiveMatch(input.userId);
+
+    if (!(calculateAge(profile.dateOfBirth) >= 18)) {
+      throw new ValidationError("Live calls require an adult profile");
+    }
+    if (mode !== "random" && !freshLocation(profile, new Date())) {
+      throw new ValidationError("Update your device location before starting a live search.");
+    }
+    const country = profileCountry(profile);
+    if (mode !== "random" && input.scope === "country" && !country) {
+      throw new ValidationError("Update your location or choose Across borders.");
+    }
+    const region = mode === "random" || input.scope === "worldwide" ? "worldwide" : country ?? "worldwide";
+    const preference = datingIntentSchema.safeParse(profile.intent);
+    if (!preference.success) {
+      throw new ValidationError("Choose what you are looking for in your profile before calling.");
+    }
+    const intent = preference.data;
+    const poolKeys = buildPoolKeys(mode, region, intent, interests);
 
     const existingTicket = await this.ticketsCollection.findOne({
       userId: input.userId,
@@ -112,25 +199,32 @@ export class LiveMatchService {
       await this.closeTicket(existingTicket, "cancelled", "live-match-replaced");
     }
 
-    const profile = await this.profilesCollection.findOne({
-      userId: input.userId,
-      visibility: "active",
-    });
-
-    if (!profile) {
-      throw new ValidationError("Please complete your profile before live matching");
+    const powerHour = this.powerHour()?.active ?? false;
+    const cost = powerHour
+      ? 0
+      : mode === "interests"
+        ? LIVE_MATCH_COST
+        : (await this.allowance(input.userId)).left
+          ? 0
+          : EXTRA_RANDOM_COST;
+    // Never charge more than the app showed: Power Hour or the free calls may
+    // have ended since. Older apps always show 10 delts for shared interests.
+    if (cost > (input.agreedCost ?? (mode === "random" ? 0 : LIVE_MATCH_COST))) {
+      throw new ConflictError(
+        mode === "random"
+          ? `Your free calls for today are used up. Another call costs ${cost} delts.`
+          : `Power Hour has ended. This call costs ${cost} delts.`,
+      );
     }
-    await new SafetyService(this.db).assertCanLiveMatch(input.userId);
-
     const reservationId =
-      mode === "random"
+      cost === 0
         ? undefined
         : (
             await this.walletService.createReservation({
               userId: input.userId,
-              amount: LIVE_MATCH_COST,
+              amount: cost,
               action: "live_match",
-              idempotencyKey: `live-match:${input.idempotencyKey}`,
+              idempotencyKey: `live-match:${input.userId}:${input.idempotencyKey}`,
               ttlSeconds: TICKET_TTL_SECONDS + 60,
             })
           ).reservation._id;
@@ -139,10 +233,11 @@ export class LiveMatchService {
       userId: input.userId,
       status: "searching",
       mode,
-      region: input.region,
-      intent: input.intent,
+      region,
+      intent,
       interests,
       poolKeys,
+      ...(powerHour ? { powerHour } : {}),
       ...(reservationId ? { reservationId } : {}),
       lastSeenAt: now,
       expiresAt: new Date(now.getTime() + TICKET_TTL_SECONDS * 1000),
@@ -425,7 +520,12 @@ export class LiveMatchService {
       },
       {
         $set: everyoneJoined
-          ? { status: "active", startedAt: current.startedAt || now }
+          ? {
+              status: "active",
+              startedAt: current.startedAt || now,
+              // Free for people who were already waiting when it began, too.
+              ...(this.powerHour()?.active ? { powerHour: true } : {}),
+            }
           : { status: "waiting" },
       },
     );
@@ -433,7 +533,8 @@ export class LiveMatchService {
 
     const updated = (await this.sessionsCollection.findOne({ _id: session._id }))!;
     if (updated.status === "active" && updated.billingStatus === "reserved") {
-      await this.settleSessionReservations(updated);
+      if (updated.powerHour) await this.waiveReservations(updated);
+      else await this.settleSessionReservations(updated);
       const settled = (await this.sessionsCollection.findOne({ _id: session._id }))!;
       liveMatchEvents.publishSession(settled);
       return settled;
@@ -560,7 +661,7 @@ export class LiveMatchService {
     return updated;
   }
 
-  /** Pairs a searching ticket with the person who has waited longest, if any. */
+  /** Favor the longest wait, breaking close ties by selected topics. */
   private async tryToPair(ticket: LiveMatchTicket): Promise<LiveSession | null> {
     const now = new Date();
     const [candidates, blocked, recent] = await Promise.all([
@@ -586,8 +687,49 @@ export class LiveMatchService {
       [ticket.userId, ...blocked, ...recent.flatMap((s) => s.participants)].map(String),
     );
 
-    for (const candidate of candidates) {
-      if (avoid.has(candidate.userId.toString())) continue;
+    const available = candidates.filter((c) => !avoid.has(String(c.userId)));
+    if (!available.length) return null;
+
+    // Read both sides again on each pairing attempt so changes during the
+    // wait take effect. Never copy coordinates into a ticket or call event.
+    const profiles = await this.profilesCollection.find({
+      userId: { $in: [ticket.userId, ...available.map((c) => c.userId)] },
+      visibility: "active",
+      ...(ticket.mode === "random" ? {} : { intent: ticket.intent }),
+    }).project<LiveProfile>({
+      userId: 1, gender: 1, lookingFor: 1, dateOfBirth: 1, ageRange: 1,
+      maxDistance: 1, location: 1, locationUpdatedAt: 1, country: 1,
+      countryProvided: 1, city: 1, intent: 1,
+    }).toArray();
+    const current = new Map(profiles
+      .filter((p) => calculateAge(p.dateOfBirth) >= 18 && (ticket.mode === "random" ||
+        (freshLocation(p, now) && (ticket.region === "worldwide" || profileCountry(p) === ticket.region))))
+      .map((p) => [String(p.userId), p]));
+    const viewer = current.get(String(ticket.userId));
+    if (!viewer) return null;
+    const eligible = available.filter((c) => {
+      const other = current.get(String(c.userId));
+      return other && (ticket.mode === "random" || compatible(viewer, other));
+    });
+    if (ticket.mode === "interests" && eligible.length > 1) {
+      // Only reorder arrivals within one polling interval of the oldest.
+      const cutoff = eligible[0]!.createdAt.getTime() + 4_000;
+      const cohort = eligible.slice(0, 32).filter((c) => c.createdAt.getTime() <= cutoff);
+      if (cohort.length > 1) {
+        const scores = interestSimilarities(ticket.interests, cohort.map((c) => c.interests));
+        const affinity = await connectionScores(
+          this.db, ticket.userId, cohort.map((c) => c.userId), blocked, ticket.interests,
+        );
+        const ranked = cohort.map((candidate, i) => ({
+          candidate,
+          score: 0.8 * (scores?.[i] ?? 0) + 0.2 * (affinity.get(String(candidate.userId)) ?? 0),
+        }));
+        ranked.sort((a, b) => b.score - a.score);
+        ranked.forEach(({ candidate }, i) => { eligible[i] = candidate; });
+      }
+    }
+
+    for (const candidate of eligible) {
       const sessionId = new ObjectId().toString();
       const claimed = await this.claimPair(ticket, candidate, sessionId);
       if (claimed === "self-taken") {
@@ -648,8 +790,10 @@ export class LiveMatchService {
   ): Promise<LiveSession> {
     const now = new Date();
     const mode = ticketA.mode ?? "interests";
+    // One of them was promised a free call, so neither pays.
+    const powerHour = Boolean(ticketA.powerHour || ticketB.powerHour);
     const commonInterest = ticketA.interests.find((interest) =>
-      ticketB.interests.includes(interest),
+      ticketB.interests.some((other) => interestKey(other) === interestKey(interest)),
     );
     const roomName = `${ROOM_PREFIX}${sessionId}`;
     try {
@@ -664,10 +808,11 @@ export class LiveMatchService {
       roomName,
       participants: [ticketA.userId, ticketB.userId],
       ticketIds: [ticketA._id, ticketB._id],
-      // Same order as the participants. Empty when the call is free.
+      reservationOwners: [ticketA, ticketB].filter(t => t.reservationId).map(t => t.userId),
       reservationIds: [ticketA, ticketB].flatMap((t) => t.reservationId ?? []),
       status: "created",
-      billingStatus: mode === "random" ? "free" : "reserved",
+      billingStatus: ticketA.reservationId || ticketB.reservationId ? "reserved" : "free",
+      ...(powerHour ? { powerHour } : {}),
       mode,
       region: ticketA.region,
       intent: ticketA.intent,
@@ -677,7 +822,27 @@ export class LiveMatchService {
       updatedAt: now,
     };
 
-    const result = await this.sessionsCollection.insertOne(session as LiveSession);
+    // Serialize free admissions per member. A pending room blocks a second
+    // admission but never consumes a call if the other member fails to join.
+    const result = await this.db.client.withSession(tx => tx.withTransaction(async () => {
+      if (mode === "random" && !powerHour) {
+        for (const ticket of [ticketA, ticketB]) {
+          if (ticket.reservationId) continue;
+          await this.profilesCollection.updateOne({ userId: ticket.userId },
+            { $set: { lastRandomRoom: sessionId } }, { session: tx });
+          const pending = await this.sessionsCollection.findOne({
+            participants: ticket.userId, mode, status: { $in: ["created", "waiting"] },
+          }, { session: tx });
+          if (pending || !(await this.allowance(ticket.userId, now, tx)).left) {
+            throw new ConflictError("Finish your pending call or refresh your free calls.");
+          }
+        }
+      }
+      return this.sessionsCollection.insertOne(session as LiveSession, { session: tx });
+    })).catch(async error => {
+      await this.reopenTickets(sessionId);
+      throw error;
+    });
     await this.recordEvent(sessionId, "session_created", undefined, {
       ticketIds: [ticketA._id.toString(), ticketB._id.toString()],
     });
@@ -698,7 +863,7 @@ export class LiveMatchService {
     for (const [index, reservationId] of session.reservationIds.entries()) {
       try {
         await this.walletService.releaseReservation(
-          session.participants[index]!,
+          (session.reservationOwners ?? session.participants)[index]!,
           reservationId,
           `${reason}:${session.sessionId}:${reservationId.toString()}`,
         );
@@ -708,30 +873,34 @@ export class LiveMatchService {
     }
   }
 
-  private async settleSessionReservations(session: LiveSession): Promise<void> {
-    for (const reservationId of session.reservationIds) {
-      const userId = session.participants[session.reservationIds.indexOf(reservationId)]!;
-      try {
-        await this.walletService.settleReservation(
-          userId,
-          reservationId,
-          `live-session-settle:${session.sessionId}:${reservationId.toString()}`,
-        );
-      } catch (error) {
-        // The other participant's join event already settled it.
-        if (!(error instanceof ConflictError)) throw error;
-      }
-    }
-
-    await this.sessionsCollection.updateOne(
-      { _id: session._id },
-      {
-        $set: {
-          billingStatus: "settled",
-          updatedAt: new Date(),
-        },
-      },
+  /** A call during Power Hour: gives the delts back that were held before it began. */
+  private async waiveReservations(session: LiveSession): Promise<void> {
+    const claimed = await this.sessionsCollection.findOneAndUpdate(
+      { _id: session._id, billingStatus: "reserved" },
+      { $set: { billingStatus: "free", updatedAt: new Date() } },
     );
+    if (claimed) await this.releaseSessionReservations(session, "live-power-hour");
+  }
+
+  private async settleSessionReservations(session: LiveSession): Promise<void> {
+    if ((session.mode !== "random" && session.reservationIds.length !== 2) ||
+        new Set(session.reservationIds.map(String)).size !== session.reservationIds.length) {
+      throw new ConflictError("Missing live call reservations");
+    }
+    // The call and both ledgers transition together, even if both join
+    // notifications arrive concurrently. Retries see an already settled call.
+    await this.db.client.withSession((tx) => tx.withTransaction(async () => {
+      const claimed = await this.sessionsCollection.findOneAndUpdate(
+        { _id: session._id, billingStatus: "reserved" },
+        { $set: { billingStatus: "settled", updatedAt: new Date() } },
+        { session: tx },
+      );
+      if (!claimed) return;
+      for (const [index, id] of session.reservationIds.entries()) {
+        await this.walletService.settleLiveHold(tx, (session.reservationOwners ?? session.participants)[index]!, id,
+          session.sessionId, session.mode === "random" ? EXTRA_RANDOM_COST : LIVE_MATCH_COST);
+      }
+    }));
   }
 
   private async recordEvent(
@@ -757,8 +926,8 @@ export function buildPoolKeys(
   interests: string[],
 ): string[] {
   const pool = `pool:${region.toLowerCase()}`;
-  if (mode === "random") return [`${pool}:random`];
-  return interests.map((interest) => `${pool}:${intent}:${interest.trim().toLowerCase()}`);
+  if (mode === "random") return ["pool:worldwide:random"];
+  return interests.map((interest) => `${pool}:${intent}:${interestKey(interest)}`);
 }
 
 function dedupeObjectIds(ids: ObjectId[]): ObjectId[] {

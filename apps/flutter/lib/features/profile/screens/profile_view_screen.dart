@@ -14,6 +14,8 @@ import '../profile_models.dart';
 import '../profile_provider.dart';
 import '../widgets/verification_card.dart';
 import '../widgets/profile_story.dart';
+import '../widgets/interest_editor.dart';
+import '../widgets/travel_mode.dart';
 
 /// Your profile as other people see it. Changes are made in the editor.
 class ProfileViewScreen extends ConsumerStatefulWidget {
@@ -214,11 +216,20 @@ class _ProfileViewScreenState extends ConsumerState<ProfileViewScreen> {
                       ),
                       const SizedBox(height: AppSpacing.lg),
                     ],
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.flight_takeoff_rounded),
+                      title: const Text('Travel Mode'),
+                      subtitle: Text(profile.visiting ?? 'Explore another city before you arrive'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => openTravelMode(context),
+                    ),
                     ProfileStory(
                       bio: profile.bio,
                       prompts: profile.prompts,
                       photoUrls: [for (final photo in profile.photos.skip(1)) photo.url],
                       interests: profile.interests,
+                      onEditInterests: () => editProfileInterests(context, profile.interests),
                     ),
                   ],
                 ),

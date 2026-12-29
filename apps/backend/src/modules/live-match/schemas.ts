@@ -1,10 +1,10 @@
 import { z } from "zod";
 
 export const liveMatchSearchSchema = z.object({
+  agreedCost: z.number().int().min(0).max(10).optional(),
   mode: z.enum(["interests", "random"]).default("interests"),
-  region: z.string().min(2).max(64),
-  intent: z.enum(["serious", "casual", "friendship", "networking"]),
-  interests: z.array(z.string().min(1).max(50)).max(10).default([]),
+  scope: z.enum(["country", "worldwide"]).optional(),
+  interests: z.array(z.string().trim().min(1).max(50)).max(10).default([]),
   idempotencyKey: z.string().min(8).max(128),
 });
 

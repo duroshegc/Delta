@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../../core/api/api_errors.dart';
+import '../../../core/location.dart';
+import '../../profile/profile_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
@@ -120,6 +122,11 @@ class _LiveSearchingScreenState extends ConsumerState<LiveSearchingScreen>
 
   Future<void> _startSearch() async {
     try {
+      // All paths, including skips and repeat calls, come through here.
+      if (!widget.search.isRandom) {
+        await ref.read(profileProvider.notifier).shareLocation(requireCountry: !widget.search.worldwide);
+      }
+      if (!mounted) return;
       final result = await _api.search(widget.search);
       if (!mounted) {
         if (result.session == null) _release(result.ticket.id);
@@ -140,7 +147,9 @@ class _LiveSearchingScreenState extends ConsumerState<LiveSearchingScreen>
     } catch (err) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(getApiErrorMessage(err, 'Could not start live match'))),
+        SnackBar(content: Text(err is LocationException
+            ? err.problem.message
+            : getApiErrorMessage(err, 'Could not start live match'))),
       );
       context.pop();
     }
@@ -207,14 +216,14 @@ class _LiveSearchingScreenState extends ConsumerState<LiveSearchingScreen>
                 ),
                 const SizedBox(height: AppSpacing.xl),
                 Text(
-                  'Finding someone for you',
+                  _ticketId == null && !widget.search.isRandom ? 'Updating your location' : 'Finding someone for you',
                   style: AppTypography.h1,
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
                   widget.search.isRandom
-                      ? 'It could be anyone. That is the fun of it.'
+                      ? 'Looking worldwide for someone to meet.'
                       : 'Looking for someone into ${widget.search.interests.take(3).join(', ')}.',
                   textAlign: TextAlign.center,
                   style: AppTypography.body.copyWith(color: AppColors.textSecondary),

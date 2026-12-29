@@ -3,14 +3,15 @@
 ## Before launch
 
 - [ ] **Buying delts.** Built, but never tried against a real store. Create the products
-      `com.delta.tokens.100|250|600` (App Store) and `delta_tokens_100|250|600` (Google Play), set the
+      `com.delta.tokens.40|100|250|600|2000` (App Store) and `delta_tokens_40|100|250|600|2000`
+      (Google Play), set the
       Google Play keys on the API, then test with sandbox accounts on real phones.
 - [ ] **Someone to review photos, selfies and appeals.** New photos are hidden from others until a
       moderator approves them under "Media review" in the dashboard. Selfies for the verified badge
       wait there too, and people whose account was closed wait under "Appeals".
 - [ ] **Push notifications.** Built, but never sent to a real phone. Create a Firebase project and
       follow "Push notifications" in `apps/flutter/README.md`. Until then a call only rings while the
-      app is open.
+      app is open, and Power Hour is only announced inside the app.
 - [ ] **Privacy policy and terms.** Drafts are in `apps/marketing/src/app/privacy` and `terms`, and
       need a lawyer. Once the site is live, build the app with `--dart-define=WEBSITE_URL=...` so that
       Settings opens them. Check that we own `delta.app`, which the support address uses.
@@ -21,7 +22,10 @@
 - [ ] **Store listings:** screenshots, descriptions, age rating. Do not use the demo photos, which are
       stock pictures.
 
+- [ ] **Power Hour.** 21:00 to 22:00 in New York for now. Look at the numbers after a few weeks, and
+      change it with `POWER_HOUR` and `POWER_HOUR_TIMEZONE` on the API.
+
 ## Ideas
 
-Photos and voice notes in chat, typing indicators, undoing a swipe, daily picks, profile videos,
+Photos and voice notes in chat, typing indicators, daily picks, profile videos,
 a blog and help centre on the website, waitlist emails.

@@ -94,7 +94,7 @@ void main() {
 
   test('mutual likes create a match and a chat', () async {
     final feed = await DiscoveryApi(ada.client).fetchFeed(limit: 50);
-    expect(feed.likes!.left, anyOf(20, 200));
+    expect(feed.likes!.left, anyOf(20, 30));
     expect(feed.cards.map((c) => c.userId), contains(ben.id));
     final liked = await DiscoveryApi(ada.client).swipe(ben.id, SwipeDirection.like);
     expect(liked.matched, isFalse);
@@ -131,20 +131,26 @@ void main() {
     await WalletApi(ada.client).fetchWallet();
   }, skip: skip);
 
-  test('new members start with 100 delts', () async {
+  test('new members start with 30 delts', () async {
     final (wallet, history) = await WalletApi(ada.client).fetchWallet();
-    expect(wallet.balance, 100);
+    expect(wallet.balance, 30);
     expect(history.single.title, 'Welcome gift');
   }, skip: skip);
 
   test('a random call is free and says nothing about the other choice', () async {
     final adaLive = LiveMatchApi(ada.client, ada.storage);
     final benLive = LiveMatchApi(ben.client, ben.storage);
-    final waiting = await adaLive.search(const LiveSearch.random());
-    final found = await benLive.search(const LiveSearch.random());
+    for (final member in [ada, ben]) {
+      await member.client.dio.put<dynamic>('/profiles/', data: {
+        'location': {'latitude': 48.86, 'longitude': 2.35},
+        'country': 'FR',
+      });
+    }
+    final waiting = await adaLive.search(const LiveSearch.random(worldwide: true));
+    final found = await benLive.search(const LiveSearch.random(worldwide: true));
     final session = (found.session ?? (await adaLive.status(waiting.ticket.id)).session)!;
     expect(session.participants, unorderedEquals([ada.id, ben.id]));
-    expect((await WalletApi(ada.client).fetchWallet()).$1.balance, 100);
+    expect((await WalletApi(ada.client).fetchWallet()).$1.balance, 30);
 
     // They have not met yet, so there is no one to add.
     await expectLater(

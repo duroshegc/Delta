@@ -9,6 +9,7 @@ import { objectIdSchema } from "../../schemas/common";
 
 export const createLikeSchema = z.object({
   targetUserId: objectIdSchema,
+  agreedCost: z.literal(3).optional(),
   type: z.enum(["like", "super_like"]).optional().default("like"),
 });
 

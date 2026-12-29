@@ -17,7 +17,7 @@ const SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const TOKEN_MS = 50 * 60 * 1000;
 const MAX_DEVICES = 10;
 
-export type PushKind = "matches" | "messages" | "liveMatch" | "account";
+export type PushKind = "matches" | "messages" | "liveMatch" | "powerHour" | "account";
 
 export interface PushNotification {
   kind: PushKind;
@@ -27,6 +27,10 @@ export interface PushNotification {
   route: string;
   /** For a call: worthless once it stops ringing */
   ttlSeconds?: number;
+  /** Replaces the last notification with the same tag */
+  tag?: string;
+  /** Shows up without a sound */
+  silent?: boolean;
 }
 
 let accessToken: { value: Promise<string>; until: number } | undefined;
@@ -39,12 +43,12 @@ export class PushService {
   ) {}
 
   /** A phone belongs to whoever signed in on it last. */
-  async registerDevice(userId: ObjectId, token: string, platform: "ios" | "android") {
+  async registerDevice(userId: ObjectId, token: string, platform: "ios" | "android", utcOffset?: number) {
     const devices = this.db.collection(COLLECTIONS.DEVICES);
     const now = new Date();
     await devices.updateOne(
       { token },
-      { $set: { userId, platform, updatedAt: now }, $setOnInsert: { createdAt: now } },
+      { $set: { userId, platform, updatedAt: now, ...(utcOffset === undefined ? {} : { utcOffset }) }, $setOnInsert: { createdAt: now } },
       { upsert: true },
     );
     const old = (await devices.find({ userId }).sort({ updatedAt: -1 }).toArray()).slice(MAX_DEVICES);
@@ -62,6 +66,19 @@ export class PushService {
     });
   }
 
+  get enabled(): boolean {
+    return Boolean(this.serviceAccountJson);
+  }
+
+  /** Whether they left this kind switched on. */
+  wants(user: Record<string, any> | null, kind: PushKind): boolean {
+    if (kind === "account") return true;
+    const wanted = user?.preferences?.notifications as
+      | Partial<UserPreferences["notifications"]>
+      | undefined;
+    return wanted?.push !== false && wanted?.[kind] !== false;
+  }
+
   /** Returns how many phones it went to. */
   async send(userId: ObjectId, notification: PushNotification): Promise<number> {
     if (!this.serviceAccountJson) return 0;
@@ -69,13 +86,15 @@ export class PushService {
     if (!devices.length) return 0;
 
     const user = await this.db.collection(COLLECTIONS.USERS).findOne({ _id: userId });
-    const wanted = user?.preferences?.notifications as
-      | Partial<UserPreferences["notifications"]>
-      | undefined;
-    if (notification.kind !== "account") {
-      if (wanted?.push === false || wanted?.[notification.kind] === false) return 0;
-    }
+    if (!this.wants(user, notification.kind)) return 0;
 
+    const sent = await Promise.all(devices.map((device) => this.deliver(device, notification)));
+    return sent.filter(Boolean).length;
+  }
+
+  /** Sends to one phone without looking at what its owner wants. */
+  async deliver(device: Record<string, any>, notification: PushNotification): Promise<boolean> {
+    if (!this.serviceAccountJson) return false;
     const account = parseServiceAccount(this.serviceAccountJson, SERVICE);
     if (!accessToken || accessToken.until < Date.now()) {
       const value = googleAccessToken(account, SCOPE, SERVICE, this.fetchImpl);
@@ -83,46 +102,49 @@ export class PushService {
       value.catch(() => (accessToken = undefined));
     }
     const authorization = `Bearer ${await accessToken.value}`;
-    const { title, body, route, kind, ttlSeconds } = notification;
+    const { title, body, route, kind, ttlSeconds, tag, silent } = notification;
 
-    const sent = await Promise.all(
-      devices.map(async (device) => {
-        const response = await this.fetchImpl(
-          `https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`,
-          {
-            method: "POST",
-            headers: { Authorization: authorization, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              message: {
-                token: device.token,
-                notification: { title, body },
-                data: { route, kind },
-                android: {
-                  priority: "HIGH",
-                  ...(ttlSeconds ? { ttl: `${ttlSeconds}s` } : {}),
-                  notification: { sound: "default" },
-                },
-                apns: {
-                  headers: ttlSeconds
-                    ? { "apns-expiration": String(Math.floor(Date.now() / 1000) + ttlSeconds) }
-                    : {},
-                  payload: { aps: { sound: "default" } },
-                },
+    const response = await this.fetchImpl(
+      `https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`,
+      {
+        method: "POST",
+        headers: { Authorization: authorization, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: {
+            token: device.token,
+            notification: { title, body },
+            data: { route, kind },
+            android: {
+              priority: silent ? "NORMAL" : "HIGH",
+              ...(ttlSeconds ? { ttl: `${ttlSeconds}s` } : {}),
+              ...(tag ? { collapse_key: tag } : {}),
+              notification: {
+                // The app creates this channel in MainActivity.kt.
+                ...(silent ? { channel_id: "reminders" } : { sound: "default" }),
+                ...(tag ? { tag } : {}),
               },
-            }),
+            },
+            apns: {
+              headers: {
+                ...(ttlSeconds
+                  ? { "apns-expiration": String(Math.floor(Date.now() / 1000) + ttlSeconds) }
+                  : {}),
+                ...(tag ? { "apns-collapse-id": tag } : {}),
+              },
+              payload: { aps: silent ? { "interruption-level": "passive" } : { sound: "default" } },
+            },
           },
-        );
-        if (response.ok) return true;
-        // The app was removed from that phone.
-        if (response.status === 404) {
-          await this.db.collection(COLLECTIONS.DEVICES).deleteOne({ _id: device._id });
-        } else {
-          if (response.status === 401) accessToken = undefined;
-          logger.warn({ status: response.status }, "Firebase did not take a notification");
-        }
-        return false;
-      }),
+        }),
+      },
     );
-    return sent.filter(Boolean).length;
+    if (response.ok) return true;
+    // The app was removed from that phone.
+    if (response.status === 404) {
+      await this.db.collection(COLLECTIONS.DEVICES).deleteOne({ _id: device._id });
+    } else {
+      if (response.status === 401) accessToken = undefined;
+      logger.warn({ status: response.status }, "Firebase did not take a notification");
+    }
+    return false;
   }
 }

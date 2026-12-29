@@ -1129,6 +1129,43 @@ function TrustView({
   );
 }
 
+function ProfitEstimate({ analytics }: { analytics: AdminDataset["analytics"] }) {
+  const [deductions, setDeductions] = useState("");
+  const [minuteCost, setMinuteCost] = useState("");
+  const [otherCosts, setOtherCosts] = useState("");
+  const minutes = analytics.liveMatchFunnel.participantMinutes30d;
+  const sales = analytics.revenue.month;
+  const ready = [deductions, minuteCost, otherCosts].every(
+    (value) => value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0,
+  ) && Number(deductions) <= 100 && Number.isFinite(minutes);
+  const video = minutes * Number(minuteCost);
+  const proceeds = sales * (1 - Number(deductions) / 100);
+  const profit = proceeds - video - Number(otherCosts);
+
+  return (
+    <section className="panel view-stack">
+      <PanelHeader title="30-day profit estimate" icon={CircleDollarSign}
+        subtitle="Uses USD list prices and completed call durations. Enter your own estimates for the same 30 days. Inputs stay on this screen." />
+      <div className="metric-grid compact">
+        <label className="field"><span>Store fees, taxes and refunds (% of sales)</span>
+          <input type="number" min="0" max="100" step="any" value={deductions} onChange={(e) => setDeductions(e.target.value)} />
+        </label>
+        <label className="field"><span>Video cost per participant minute ($)</span>
+          <input type="number" min="0" step="any" value={minuteCost} onChange={(e) => setMinuteCost(e.target.value)} />
+        </label>
+        <label className="field"><span>All other operating costs ($)</span>
+          <input type="number" min="0" step="any" value={otherCosts} onChange={(e) => setOtherCosts(e.target.value)} />
+        </label>
+      </div>
+      <output aria-live="polite">
+        {ready
+          ? `Estimated profit ${currency(profit)} · Proceeds ${currency(proceeds)} · Video ${currency(video)} for ${formatNumber(Math.round(minutes))} participant minutes`
+          : "Enter all three nonnegative costs, with deductions from 0 to 100%."}
+      </output>
+    </section>
+  );
+}
+
 function WalletView({
   analytics,
   wallets,
@@ -1158,8 +1195,9 @@ function WalletView({
       <section className="metric-grid compact">
         <Metric icon={Coins} label="Delts in wallets" value={formatNumber(analytics.revenue.deltsInWallets)} detail={`${formatNumber(analytics.revenue.deltsReserved)} reserved for calls`} tone="delt" />
         <Metric icon={CircleDollarSign} label="Sales in 30 days" value={currency(analytics.revenue.month)} detail="Before store fees and refunds" tone="success" />
-        <Metric icon={Users} label="Members who bought" value={percent(analytics.revenue.buyerRate)} detail={`${formatNumber(analytics.revenue.purchases)} purchases this year`} tone="accent" />
+        <Metric icon={Users} label="Members who bought" value={percent(analytics.revenue.buyerRate)} detail={`${formatNumber(analytics.revenue.purchases)} purchases in 365 days · ${percent(analytics.revenue.repeatBuyerRate)} of buyers bought again`} tone="accent" />
       </section>
+      <ProfitEstimate analytics={analytics} />
       <FilterBar>
         <SearchField value={query} onChange={onQueryChange} placeholder="Search wallet by user" />
         <Select value={transactionFilter} onChange={onTransactionFilterChange} options={["all", "completed", "pending", "failed", "disputed", "refunded", "purchase", "live_video_charge"]} />
@@ -1206,7 +1244,7 @@ function WalletView({
 }
 
 function AnalyticsView({ data }: { data: AdminDataset }) {
-  const { growth, datingFunnel, liveMatchFunnel, operational, trends, safety } = data.analytics;
+  const { growth, datingFunnel, liveMatchFunnel, operational, trends, safety, ranking } = data.analytics;
   return (
     <div className="view-stack">
       <section className="metric-grid overview-grid">
@@ -1240,6 +1278,17 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
             ["Half answered within", unit(operational.p50, " ms")],
             ["95% within", unit(operational.p95, " ms")],
             ["99% within", unit(operational.p99, " ms")],
+          ]} />
+        </div>
+        <div className="panel">
+          <PanelHeader title="Discovery ranking" subtitle={ranking.learned ? "Uses what it learned from swipes" : "Standard weights, until learned ones do better"} icon={Heart} />
+          <InfoList rows={[
+            ["Swipes learned from", formatNumber(ranking.decisions)],
+            ["Predicts a like: standard", percent(ranking.standardAccuracy)],
+            ["Predicts a like: learned", percent(ranking.learnedAccuracy)],
+            ["Swipes that match: learned", percent(ranking.learnedMatchRate)],
+            ["Swipes that match: control group", percent(ranking.holdoutMatchRate)],
+            ["Last trained", ranking.trainedAt ? formatDate(ranking.trainedAt) : "–"],
           ]} />
         </div>
       </section>
@@ -1320,10 +1369,10 @@ function AdminsView({ accounts, role, onAction, onCreate }: { accounts: AdminAcc
 }
 
 function SettingsView({ settings }: { settings: SystemSettings }) {
-  const { likes, delts } = settings;
+  const { likes, delts, calls, perks } = settings;
   return (
     <div className="view-stack">
-      <p className="muted">These rules are part of the API, so changing one takes a new version of it.</p>
+      <p className="muted">These rules are part of the API, so changing one takes a new version of it. Power Hour is set with POWER_HOUR and POWER_HOUR_TIMEZONE.</p>
       <section className="three-column-grid">
         <div className="panel">
           <PanelHeader title="Likes a day" subtitle="Super likes count too" icon={Heart} />
@@ -1340,6 +1389,21 @@ function SettingsView({ settings }: { settings: SystemSettings }) {
         <div className="panel">
           <PanelHeader title="Packages" subtitle="List prices in the stores" icon={CircleDollarSign} />
           <InfoList rows={settings.packages.map((item) => [`${item.name} (${item.delts} delts)`, currency(item.priceUsd)])} />
+        </div>
+      </section>
+      <section className="content-grid">
+        <div className="panel">
+          <PanelHeader title="Live calls" subtitle="Random calls a day, and what is free" icon={Coins} />
+          <InfoList rows={[
+            ["Power Hour, every call free", calls?.powerHour ?? "Off"],
+            ["Free random calls, first day", String(calls?.freeFirstDay ?? "–")],
+            ["Free random calls, after that", String(calls?.freeDaily ?? "–")],
+            ["Another random call", `${calls?.extraRandom ?? "–"} delts`],
+          ]} />
+        </div>
+        <div className="panel">
+          <PanelHeader title="Extras" subtitle="Price in delts" icon={Coins} />
+          <InfoList rows={Object.entries(perks ?? {}).map(([name, price]) => [humanize(name), String(price)])} />
         </div>
       </section>
       <section className="content-grid">

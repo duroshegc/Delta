@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 import { getDatabase } from "../../config/database";
 import { logger } from "../../config/logger";
 import { requireAuth } from "../../middleware/auth";
+import { setTravel, travelRequest, trip } from "../../lib/travel";
 import { SafetyService } from "../../lib/safety-service";
 import {
   NotFoundError,
@@ -17,6 +18,7 @@ import {
   isProfileComplete,
   sanitizeProfileForPublic,
   hasKnownLocation,
+  profileCountry,
 } from "../../lib/profile-service";
 import type { Media } from "../../types/media";
 import type { Profile } from "../../types/profile";
@@ -35,6 +37,11 @@ import type { Profile } from "../../types/profile";
 
 export const profileRoutes = new Elysia({ prefix: "/profiles" })
   .use(requireAuth)
+  .put("/me/travel", async (context) => {
+    const { user, body } = context as any;
+    await setTravel(getDatabase(), new ObjectId(user.userId), travelRequest.parse(body));
+    return { success: true, data: { saved: true } };
+  })
   // Get profile by user ID (as another member sees it)
   .get(
     "/:userId",
@@ -72,9 +79,10 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
           .collection(COLLECTIONS.USERS)
           .findOne({ _id: userId }, { projection: { preferences: 1 } }),
       ]);
+      const destination = trip(profile);
       const viewerLocation =
+        !destination && viewerProfile && !trip(viewerProfile) &&
         owner?.preferences?.privacy?.showDistance !== false &&
-        viewerProfile &&
         hasKnownLocation(viewerProfile.location) &&
         hasKnownLocation(profile.location)
           ? {
@@ -96,7 +104,9 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
           ...publicProfile,
           userId: profile.userId.toString(),
           isVerified: profile.verificationStatus === "verified",
-          location: { city: profile.city, country: profile.country },
+          traveling: Boolean(destination),
+          city: (destination ?? profile).city,
+          location: { city: (destination ?? profile).city, country: (destination ?? profile).country },
           media: media.map((m, order) => ({
             id: m._id.toString(),
             url: m.url,
@@ -147,8 +157,13 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
           gender: profile.gender,
           bio: profile.bio,
           location: profile.location,
+          travelUntil: profile.travelUntil,
+          boostUntil: profile.boostUntil,
+          revealUntil: profile.revealUntil,
+          filtersUntil: profile.filtersUntil,
+          destination: trip(profile),
           city: profile.city,
-          country: profile.country,
+          country: profileCountry(profile),
           intent: profile.intent,
           lookingFor: profile.lookingFor,
           ageRange: profile.ageRange,
@@ -214,6 +229,7 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
           updateData.bio = validatedData.bio;
         }
         if (validatedData.location) {
+          updateData.locationUpdatedAt = now;
           updateData.location = {
             type: "Point",
             coordinates: [
@@ -227,6 +243,12 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
         }
         if (validatedData.country) {
           updateData.country = validatedData.country;
+          updateData.countryProvided = true;
+        } else if (validatedData.location) {
+          // Reverse geocoding can fail after travel. Never keep the previous
+          // country attached to a new fix when the country is unknown.
+          updateData.country = "";
+          updateData.countryProvided = false;
         }
         if (validatedData.intent) {
           updateData.intent = validatedData.intent;
@@ -264,7 +286,10 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
           .collection<Profile>(COLLECTIONS.PROFILES)
           .findOneAndUpdate(
             { userId: new ObjectId(user.userId) },
-            { $set: updateData },
+            {
+              $set: updateData,
+              ...(validatedData.location && !validatedData.city ? { $unset: { city: "" } } : {}),
+            },
             { returnDocument: "after" },
           );
 
@@ -304,6 +329,7 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
           age: calculateAge(dob),
           gender: validatedData.gender,
           bio: validatedData.bio || "",
+          locationUpdatedAt: validatedData.location ? now : undefined,
           location: validatedData.location
             ? {
                 type: "Point",
@@ -314,7 +340,8 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
               }
             : { type: "Point", coordinates: [0, 0] },
           city: validatedData.city,
-          country: validatedData.country || "US",
+          country: validatedData.country ?? "",
+          countryProvided: Boolean(validatedData.country),
           intent: validatedData.intent,
           lookingFor: validatedData.lookingFor || ["male", "female"],
           ageRange: validatedData.ageRange || { min: 18, max: 100 },

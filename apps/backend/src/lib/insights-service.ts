@@ -11,7 +11,16 @@ import { getRequestMetrics } from "./request-metrics";
 import { WEEKDAY_LIKES, WEEKEND_LIKES } from "./like-allowance";
 import { RATE_LIMITS } from "../config/rate-limits";
 import { WELCOME_DELTS } from "../types/wallet";
-import { LIVE_MATCH_COST } from "./live-match-service";
+import { env } from "../config/env";
+import { STANDARD_WEIGHTS, currentModel } from "./ranking-model";
+import { TRAVEL_COST } from "./travel";
+import { PERK_PRICES } from "./discovery-perks";
+import {
+  EXTRA_RANDOM_COST,
+  FREE_RANDOM_CALLS,
+  FREE_RANDOM_CALLS_FIRST_DAY,
+  LIVE_MATCH_COST,
+} from "./live-match-service";
 
 /** Rates are taken from this many of the latest records, which keeps them quick. */
 const SAMPLE = 2000;
@@ -47,7 +56,7 @@ export class InsightsService {
   }
 
   async getAnalytics() {
-    const [growth, datingFunnel, liveMatchFunnel, revenue, safety, trends, right] = await Promise.all([
+    const [growth, datingFunnel, liveMatchFunnel, revenue, safety, trends, right, ranking] = await Promise.all([
       this.growth(),
       this.dating(),
       this.live(),
@@ -55,6 +64,7 @@ export class InsightsService {
       this.safety(),
       this.trends(),
       this.rightNow(),
+      this.ranking(),
     ]);
     const { topInterests, ...rest } = growth;
     return {
@@ -65,8 +75,26 @@ export class InsightsService {
       safety,
       trends,
       rightNow: right,
+      ranking,
       topInterests,
       operational: getRequestMetrics(),
+    };
+  }
+
+  /** What discovery learned, and whether it helps the members who get it. */
+  private async ranking() {
+    const model = await currentModel(this.db);
+    const { learned, holdout } = model?.arms ?? {};
+    return {
+      learned: Boolean(model?.weights),
+      trainedAt: model?.trainedAt ?? null,
+      decisions: model?.decisions ?? 0,
+      standardAccuracy: model?.standardAccuracy ?? null,
+      learnedAccuracy: model?.learnedAccuracy ?? null,
+      learnedMatchRate: share(learned?.matches ?? 0, learned?.decisions ?? 0),
+      holdoutMatchRate: share(holdout?.matches ?? 0, holdout?.decisions ?? 0),
+      weights: Object.entries(model?.weights ?? STANDARD_WEIGHTS)
+        .map(([label, value]) => ({ label, value })),
     };
   }
 
@@ -204,11 +232,15 @@ export class InsightsService {
   private async live() {
     const sessions = this.db.collection(COLLECTIONS.LIVE_SESSIONS);
     const month = { createdAt: { $gte: this.daysAgo(30) } };
-    const [total, searches, matched, recent] = await Promise.all([
+    const [total, searches, matched, recent, durations] = await Promise.all([
       this.count(COLLECTIONS.LIVE_SESSIONS),
       this.count(COLLECTIONS.LIVE_MATCH_TICKETS, { ...month, status: { $ne: "searching" } }),
       this.count(COLLECTIONS.LIVE_MATCH_TICKETS, { ...month, status: "matched" }),
       sessions.find(month).sort({ createdAt: -1 }).limit(500).toArray(),
+      sessions.aggregate<{ seconds: number }>([
+        { $match: { ...month, status: "completed", durationSeconds: { $gt: 0 } } },
+        { $group: { _id: null, seconds: { $sum: "$durationSeconds" } } },
+      ]).toArray(),
     ]);
     const tickets = await this.db
       .collection(COLLECTIONS.LIVE_MATCH_TICKETS)
@@ -225,6 +257,8 @@ export class InsightsService {
       .toArray();
     return {
       sessions: total,
+      // Two people per connected call, across free, paid and direct modes.
+      participantMinutes30d: ((durations[0]?.seconds ?? 0) * 2) / 60,
       searches,
       matchSuccessRate: share(matched, searches),
       averageWaitSeconds: average(waits),
@@ -277,6 +311,13 @@ export class InsightsService {
       purchases
         .filter((purchase) => purchase.createdAt >= date)
         .reduce((sum, purchase) => sum + purchase.usd, 0);
+    const buyers = new Set<string>();
+    const repeatBuyers = new Set<string>();
+    for (const purchase of purchases) {
+      const id = String(purchase.userId);
+      if (buyers.has(id)) repeatBuyers.add(id);
+      buyers.add(id);
+    }
     const packages = top(purchases.map((purchase) => purchase.name));
     return {
       today: since(this.startOfToday()),
@@ -287,7 +328,8 @@ export class InsightsService {
       purchasedTokens: purchases.reduce((sum, purchase) => sum + purchase.amount, 0),
       deltsInWallets: inWallets,
       deltsReserved: reserved,
-      buyerRate: share(new Set(purchases.map((purchase) => purchase.userId.toString())).size, users),
+      buyerRate: share(buyers.size, users),
+      repeatBuyerRate: share(repeatBuyers.size, buyers.size),
       byPackage: packages,
     };
   }
@@ -363,7 +405,14 @@ export class InsightsService {
 export function getSettings() {
   return {
     likes: { weekday: WEEKDAY_LIKES, weekend: WEEKEND_LIKES },
-    delts: { welcome: WELCOME_DELTS, weekly: 50, weeklyUpTo: 200, interestCall: LIVE_MATCH_COST },
+    delts: { welcome: WELCOME_DELTS, weekly: 10, weeklyUpTo: 30, interestCall: LIVE_MATCH_COST },
+    calls: {
+      freeFirstDay: FREE_RANDOM_CALLS_FIRST_DAY,
+      freeDaily: FREE_RANDOM_CALLS,
+      extraRandom: EXTRA_RANDOM_COST,
+      powerHour: env.POWER_HOUR === "off" ? null : `${env.POWER_HOUR} ${env.POWER_HOUR_TIMEZONE}`,
+    },
+    perks: { ...PERK_PRICES, travel: TRAVEL_COST },
     packages: TOKEN_PACKAGES.map((item) => ({
       name: item.name,
       delts: item.tokens + item.bonusTokens,

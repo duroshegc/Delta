@@ -69,6 +69,7 @@ impl Test {
         let row = doc! {
             "userId": user, "balance": balance.into(), "bonusBalance": 0,
             "reservedBalance": held, "nextAllowanceAt": next,
+            "lifetimePurchased": 0, "lifetimeSpent": 0,
         };
         self.add("wallets", row).await?;
         Ok(user)
@@ -184,11 +185,20 @@ async fn a_broken_row_does_not_hold_up_the_rest() -> Result<()> {
 async fn adds_the_weekly_delts() -> Result<()> {
     let Some(test) = Test::new().await? else { return Ok(()) };
     let due = Bson::from(test.at(-60));
-    let regular = test.wallet(100, 0, due.clone()).await?;
-    let nearly_full = test.wallet(Bson::Double(180.0), 0, due.clone()).await?;
-    let bought_more = test.wallet(700, 0, due.clone()).await?;
-    let not_yet = test.wallet(100, 0, test.at(60).into()).await?;
+    let regular = test.wallet(5, 0, due.clone()).await?;
+    let nearly_full = test.wallet(Bson::Double(25.0), 0, due.clone()).await?;
+    let had_more = test.wallet(100, 0, due.clone()).await?;
+    let not_yet = test.wallet(5, 0, test.at(60).into()).await?;
     let older_account = test.wallet(20, 0, Bson::Null).await?;
+    // Spent the 30 welcome delts and 10 more, out of 700 bought.
+    let bought = test.wallet(690, 0, due.clone()).await?;
+    test.store
+        .collection("wallets")
+        .update_one(
+            doc! { "userId": bought },
+            doc! { "$set": { "lifetimePurchased": 700, "lifetimeSpent": 40, "freeSpendThreshold": 30 } },
+        )
+        .await?;
     let missed_three_weeks = test.wallet(0, 0, test.at(-WEEK_MS * 2 / 1000 - 60).into()).await?;
 
     // Two workers at the same time, then enough rounds to catch up.
@@ -201,12 +211,13 @@ async fn adds_the_weekly_delts() -> Result<()> {
     }
 
     for (user, balance, entries) in [
-        (regular, 150, 1),
-        (nearly_full, 200, 1),
-        (bought_more, 700, 0),
-        (not_yet, 100, 0),
-        (older_account, 100, 1),
-        (missed_three_weeks, 150, 3),
+        (regular, 15, 1),
+        (nearly_full, 30, 1),
+        (had_more, 100, 0),
+        (not_yet, 5, 0),
+        (older_account, 30, 1),
+        (bought, 700, 1),
+        (missed_three_weeks, 30, 3),
     ] {
         assert_eq!(test.balance(user).await?, (balance, 0));
         assert_eq!(test.entries(user).await?, entries);

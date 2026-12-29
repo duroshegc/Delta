@@ -46,10 +46,10 @@ class InfoChip extends StatelessWidget {
             Icon(icon, size: 15, color: color),
             const SizedBox(width: 5),
           ],
-          Text(
+          Flexible(child: Text(
             label,
             style: AppTypography.label.copyWith(color: color, fontWeight: FontWeight.w600),
-          ),
+          )),
         ],
       ),
     );

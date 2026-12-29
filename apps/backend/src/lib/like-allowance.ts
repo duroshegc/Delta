@@ -1,15 +1,15 @@
 /**
- * How many likes someone may send a day. Few on weekdays, so that a like means
- * something; plenty at the weekend, when people have time to meet.
+ * How many likes someone may send a day. Few, so that a like means something,
+ * and some more at the weekend, when people have time to meet.
  */
 
-import type { ObjectId, Collection } from "mongodb";
+import type { ObjectId, Collection, ClientSession } from "mongodb";
 import type { Like } from "../types/matching";
 import type { Profile } from "../types/profile";
 import { hasKnownLocation } from "./profile-service";
 
 export const WEEKDAY_LIKES = 20;
-export const WEEKEND_LIKES = 200;
+export const WEEKEND_LIKES = 30;
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -37,10 +37,12 @@ export function likeDay(profile: Pick<Profile, "location">, now: Date) {
 export async function getLikeAllowance(
   likes: Collection<Like>,
   userId: ObjectId,
-  profile: Pick<Profile, "location">,
+  profile: Pick<Profile, "location" | "extraLikesUntil" | "extraLikes">,
   now = new Date(),
+  session?: ClientSession,
 ): Promise<LikeAllowance & { used: number }> {
-  const { start, end, limit } = likeDay(profile, now);
-  const used = await likes.countDocuments({ fromUserId: userId, createdAt: { $gte: start } });
+  const { start, end, limit: base } = likeDay(profile, now);
+  const limit = base + (profile.extraLikesUntil && profile.extraLikesUntil > now ? profile.extraLikes ?? 0 : 0);
+  const used = await likes.countDocuments({ fromUserId: userId, createdAt: { $gte: start } }, { session });
   return { used, limit, left: Math.max(0, limit - used), resetsAt: end };
 }

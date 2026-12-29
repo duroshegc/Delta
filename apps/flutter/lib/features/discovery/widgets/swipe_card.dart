@@ -20,6 +20,7 @@ class SwipeCard extends ConsumerStatefulWidget {
     required this.card,
     required this.isTop,
     required this.onSwipe,
+    this.confirmSuperLike,
     this.externalAction,
     this.onExternalActionConsumed,
   });
@@ -27,6 +28,9 @@ class SwipeCard extends ConsumerStatefulWidget {
   final DiscoveryCard card;
   final bool isTop;
   final ValueChanged<SwipeDirection> onSwipe;
+
+  /// Asked before a Super Like, which costs delts. The card returns on false.
+  final Future<bool> Function()? confirmSuperLike;
   final SwipeDirection? externalAction;
   final VoidCallback? onExternalActionConsumed;
 
@@ -41,6 +45,7 @@ class _SwipeCardState extends ConsumerState<SwipeCard> with SingleTickerProvider
   Offset _targetOffset = Offset.zero;
   SwipeDirection? _pendingDirection;
   int _photo = 0;
+  bool _asking = false;
 
   @override
   void initState() {
@@ -88,8 +93,15 @@ class _SwipeCardState extends ConsumerState<SwipeCard> with SingleTickerProvider
     super.dispose();
   }
 
-  void _flyOff(SwipeDirection direction) {
-    if (_pendingDirection != null) return;
+  Future<void> _flyOff(SwipeDirection direction) async {
+    if (_pendingDirection != null || _asking) return;
+    if (direction == SwipeDirection.superLike && widget.confirmSuperLike != null) {
+      _asking = true;
+      final sure = await widget.confirmSuperLike!();
+      _asking = false;
+      if (!mounted) return;
+      if (!sure) return _snapBack();
+    }
     HapticFeedback.mediumImpact();
     final width = MediaQuery.of(context).size.width;
     _startOffset = _offset;

@@ -182,6 +182,34 @@ void main() {
     });
   });
 
+  test('compares local prices including bonuses and suppresses ambiguous badges', () {
+    const packs = [
+      TokenPackage(id: 'a', delts: 100, bonusDelts: 0, priceUsdCents: 499, storeId: 'a'),
+      TokenPackage(id: 'b', delts: 100, bonusDelts: 50, priceUsdCents: 999, storeId: 'b'),
+    ];
+    ProductDetails price(String id, double amount, [String currency = 'EUR']) => ProductDetails(
+          id: id, title: id, description: '', price: '$amount', rawPrice: amount, currencyCode: currency,
+        );
+    String? best(ProductDetails? second) => StoreState(products: {
+          'a': price('a', 4),
+          'b': ?second,
+        }).lowestPricePerDelt(packs);
+    expect(best(price('b', 5)), 'b');
+    expect(best(price('b', 7)), 'a');
+    expect(best(price('b', 6)), isNull);
+    expect(best(price('b', 5, 'USD')), isNull);
+    expect(best(null), isNull);
+  });
+
+  test('counts whole shared-interest calls including package bonuses', () {
+    expect(const WalletBalance(balance: 9).callsLeft, 0);
+    expect(const WalletBalance(balance: 10).callsLeft, 1);
+    const pack = TokenPackage(
+      id: 'bonus', delts: 250, bonusDelts: 25, priceUsdCents: 999, storeId: 'delts.250',
+    );
+    expect(pack.callsIncluded, 27);
+  });
+
   group('buying delts', () {
     late _FakeStore store;
     late _FakeWallet wallet;

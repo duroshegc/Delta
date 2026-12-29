@@ -6,13 +6,28 @@ import '../../core/api/api_client.dart';
 import '../../core/config/env.dart';
 import '../../core/providers.dart';
 import '../../core/storage/token_storage.dart';
+import '../wallet/wallet_provider.dart';
+import 'call_allowance.dart';
 
 /// What someone asked for: anyone at all, or a person who shares an interest.
 class LiveSearch {
-  const LiveSearch.random() : interests = const [];
-  const LiveSearch.interests(this.interests);
+  const LiveSearch.random({this.worldwide = false, this.agreedCost = 0}) : interests = const [];
+  const LiveSearch.interests(
+    this.interests, {
+    this.worldwide = false,
+    this.agreedCost = interestCallCost,
+  });
 
-  /// Empty for a random call, which is free and leaves nothing to choose.
+  /// The delts the member was shown. The server refuses to charge more.
+  final int agreedCost;
+
+  LiveSearch at(int cost) => isRandom
+      ? LiveSearch.random(worldwide: worldwide, agreedCost: cost)
+      : LiveSearch.interests(interests, worldwide: worldwide, agreedCost: cost);
+
+  final bool worldwide;
+
+  /// Empty for a random call, which leaves nothing to choose.
   final List<String> interests;
 
   bool get isRandom => interests.isEmpty;
@@ -168,14 +183,19 @@ class LiveMatchApi {
     final res = await _client.dio.post<Map<String, dynamic>>(
       '/live-match/search',
       data: {
-        'region': 'US',
-        'intent': 'serious',
+        if (!search.isRandom) 'scope': search.worldwide ? 'worldwide' : 'country',
         'mode': search.isRandom ? 'random' : 'interests',
         'interests': search.interests,
+        'agreedCost': search.agreedCost,
         'idempotencyKey': _idempotencyKey('live-search'),
       },
     );
     return LiveMatchResult.fromJson(res.data!);
+  }
+
+  Future<CallAllowance> allowance() async {
+    final res = await _client.dio.get<Map<String, dynamic>>('/live-match/allowance');
+    return CallAllowance.fromJson(res.data!);
   }
 
   Future<LiveMatchResult> status(String ticketId) async {

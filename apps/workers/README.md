@@ -8,10 +8,10 @@ directly and shares no code with the API.
 | `expireTickets` | 5 s | Ends live-call searches after two minutes and gives the delts back |
 | `timeOutCalls` | 5 s | Ends calls someone never joined, refunds both people, closes the room |
 | `releaseReservations` | 5 s | Safety net: returns delts whose search or call vanished halfway |
-| `weeklyAllowance` | 1 min | Adds 50 free delts a week to each wallet, never past 200 |
+| `weeklyAllowance` | 1 min | Adds 10 free delts a week to each wallet, never past 30 free ones. Bought delts do not count |
 
-New members get their first 100 delts from the API when they sign up. Wallets from before the
-allowance are topped up to 100 once.
+New members get their first 30 delts from the API when they sign up. Wallets from before the
+allowance are topped up to 30 once.
 
 Every change claims its row first, so running several copies is safe. With a replica set (Atlas
 always is one) each change is a transaction: all of it is saved, or none.

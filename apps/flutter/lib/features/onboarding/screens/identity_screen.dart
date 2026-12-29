@@ -6,6 +6,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/onboarding_shell.dart';
 import '../../../shared/widgets/select_chip.dart';
+import '../../../shared/widgets/interest_picker.dart';
 import '../../profile/profile_models.dart';
 import '../../profile/profile_provider.dart';
 
@@ -20,6 +21,7 @@ class _OnboardingIdentityScreenState extends ConsumerState<OnboardingIdentityScr
   String? _gender;
   late List<String> _interestedIn;
   String? _intent;
+  late List<String> _interests;
 
   static const _genders = [
     ('female', 'Woman', Icons.female),
@@ -43,6 +45,7 @@ class _OnboardingIdentityScreenState extends ConsumerState<OnboardingIdentityScr
     _interestedIn = List<String>.from(
       state.draft.interestedIn ?? state.profile?.interestedIn ?? const [],
     );
+    _interests = state.draft.interests ?? state.profile?.interests ?? const [];
     _intent = state.draft.intent ?? state.profile?.intent;
   }
 
@@ -63,6 +66,7 @@ class _OnboardingIdentityScreenState extends ConsumerState<OnboardingIdentityScr
             gender: _gender,
             interestedIn: _interestedIn,
             intent: _intent,
+            interests: _interests,
           ),
         );
     try {
@@ -78,7 +82,8 @@ class _OnboardingIdentityScreenState extends ConsumerState<OnboardingIdentityScr
   @override
   Widget build(BuildContext context) {
     final saving = ref.watch(profileProvider).saving;
-    final canSubmit = _gender != null && _interestedIn.isNotEmpty && _intent != null;
+    final canSubmit = _gender != null && _interestedIn.isNotEmpty && _intent != null &&
+        (_interests.isEmpty || _interests.length >= minInterests);
 
     return Scaffold(
       appBar: AppBar(),
@@ -145,6 +150,12 @@ class _OnboardingIdentityScreenState extends ConsumerState<OnboardingIdentityScr
                     )
                     .toList(),
               ),
+              const SizedBox(height: AppSpacing.lg),
+              _sectionTitle('My interests'),
+              const Text('Pick 3 to 10 for your profile, or skip for now.'),
+              const SizedBox(height: AppSpacing.md),
+              InterestPicker(selected: _interests, max: maxInterests,
+                onChanged: (values) => setState(() => _interests = values)),
             ],
           ),
         ),

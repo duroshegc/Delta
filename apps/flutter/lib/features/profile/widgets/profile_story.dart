@@ -5,10 +5,10 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/info_chip.dart';
 import '../../../shared/widgets/network_photo.dart';
+import '../../../shared/widgets/interest_picker.dart';
 import '../profile_models.dart';
 
-/// A profile the way people read it: the bio, then answers and photos in turn,
-/// then interests. Used for your own profile and for everyone else's.
+/// A profile the way people read it: the bio and interests, then answers and photos. Used for your own profile and for everyone else's.
 class ProfileStory extends StatelessWidget {
   const ProfileStory({
     super.key,
@@ -17,8 +17,10 @@ class ProfileStory extends StatelessWidget {
     required this.photoUrls,
     required this.interests,
     this.sharedInterests = const [],
+    this.onEditInterests,
   });
 
+  final VoidCallback? onEditInterests;
   final String bio;
   final List<ProfilePrompt> prompts;
 
@@ -35,6 +37,31 @@ class ProfileStory extends StatelessWidget {
       spacing: AppSpacing.lg,
       children: [
         if (bio.isNotEmpty) Text(bio, style: AppTypography.body.copyWith(fontSize: 16)),
+        if (interests.isNotEmpty || onEditInterests != null)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: AppSpacing.md,
+              children: [
+                Row(children: [
+                  Expanded(child: Text('Interests', style: AppTypography.h2)),
+                  if (onEditInterests != null)
+                    TextButton.icon(onPressed: onEditInterests, icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: Text(interests.isEmpty ? 'Add interests' : 'Edit interests')),
+                ]),
+                if (interests.isEmpty) const Text('Pick a few favorites to find people with something in common.'),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    for (final interest in interests)
+                      InfoChip(interest, icon: interestIcon(interest), highlight: sharedInterests.contains(interest)),
+                  ],
+                ),
+              ],
+            ),
+          ),
         for (var i = 0; i < rows; i++) ...[
           if (i < prompts.length) _PromptCard(prompts[i]),
           if (i < photoUrls.length)
@@ -43,25 +70,6 @@ class ProfileStory extends StatelessWidget {
               child: AspectRatio(aspectRatio: 0.9, child: NetworkPhoto(photoUrls[i])),
             ),
         ],
-        if (interests.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.sm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: AppSpacing.md,
-              children: [
-                Text('Interests', style: AppTypography.h2),
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: [
-                    for (final interest in interests)
-                      InfoChip(interest, highlight: sharedInterests.contains(interest)),
-                  ],
-                ),
-              ],
-            ),
-          ),
       ],
     );
   }

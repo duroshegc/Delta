@@ -3,6 +3,7 @@
  * Business logic for conversations, messages, and media authorization.
  */
 
+import { connectionScores } from "./recommendations";
 import { liveMatchEvents } from "./live-match-events";
 import { ObjectId, type Collection, type Db } from "mongodb";
 import { COLLECTIONS, type ModerationStatus } from "../types/database";
@@ -116,6 +117,21 @@ export class ChatService {
     const items = await Promise.all(
       page.map((conversation) => this.conversationToListItem(conversation, userId)),
     );
+
+    // Only reorder the new-match carousel. Keep every existing chat in
+    // its chronological slot, including unread and call conversations.
+    const fresh = items.filter((item) => !item.lastMessageAt && item.otherUser);
+    if (fresh.length > 1) {
+      const scores = await connectionScores(
+        this.db, userId, fresh.map((item) => new ObjectId(item.otherUser!.userId)), blocked,
+      );
+      const score = (item: ConversationListItem) => scores.get(item.otherUser!.userId) ?? 0;
+      fresh.sort((a, b) => score(b) - score(a));
+      let next = 0;
+      items.forEach((item, index) => {
+        if (!item.lastMessageAt && item.otherUser) items[index] = fresh[next++]!;
+      });
+    }
 
     return {
       conversations: items,

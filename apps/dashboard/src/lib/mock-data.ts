@@ -46,10 +46,21 @@ export const mockAnalytics: Analytics = {
       { label: "Chats started", value: 4180 },
     ],
   },
+  ranking: {
+    learned: true,
+    trainedAt: "2026-05-12T06:00:00.000Z",
+    decisions: 18420,
+    standardAccuracy: 0.58,
+    learnedAccuracy: 0.64,
+    learnedMatchRate: 0.041,
+    holdoutMatchRate: 0.034,
+    weights: [],
+  },
   liveMatchFunnel: {
     sessions: 3890,
     searches: 5120,
     matchSuccessRate: 0.76,
+    participantMinutes30d: 42160,
     averageWaitSeconds: 14,
     averageDurationSeconds: 412,
     reportRate: 0.01,
@@ -64,6 +75,7 @@ export const mockAnalytics: Analytics = {
     deltsInWallets: 1240000,
     deltsReserved: 340,
     buyerRate: 0.07,
+    repeatBuyerRate: 0.32,
     byPackage: [
       { label: "Starter", value: 5120 },
       { label: "Plus", value: 3210 },
@@ -654,8 +666,10 @@ const mockAppeals: Appeal[] = [
 ];
 
 const mockSettings: SystemSettings = {
-  likes: { weekday: 20, weekend: 200 },
-  delts: { welcome: 100, weekly: 50, weeklyUpTo: 200, interestCall: 10 },
+  likes: { weekday: 20, weekend: 30 },
+  delts: { welcome: 30, weekly: 10, weeklyUpTo: 30, interestCall: 10 },
+  calls: { freeFirstDay: 10, freeDaily: 5, extraRandom: 3, powerHour: "21:00-22:00 America/New_York" },
+  perks: { likes: 5, undo: 2, reveal: 10, filters: 10, boost: 15, super_like: 3, travel: 20 },
   packages: [{ name: "Starter", delts: 100, priceUsd: 4.99 }],
   trust: [{ label: "No live calls", below: 50 }],
   rateLimits: [{ key: "MESSAGING", max: 200, windowSeconds: 3600 }],

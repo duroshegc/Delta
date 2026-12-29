@@ -50,10 +50,21 @@ export type Analytics = {
     replyRate: Known;
     steps: MetricBreakdown[];
   };
+  ranking: {
+    learned: boolean;
+    trainedAt: string | null;
+    decisions: number;
+    standardAccuracy: Known;
+    learnedAccuracy: Known;
+    learnedMatchRate: Known;
+    holdoutMatchRate: Known;
+    weights: MetricBreakdown[];
+  };
   liveMatchFunnel: {
     sessions: number;
     searches: number;
     matchSuccessRate: Known;
+    participantMinutes30d: number;
     averageWaitSeconds: Known;
     averageDurationSeconds: Known;
     reportRate: Known;
@@ -68,6 +79,7 @@ export type Analytics = {
     deltsInWallets: number;
     deltsReserved: number;
     buyerRate: Known;
+    repeatBuyerRate: Known;
     byPackage: MetricBreakdown[];
   };
   safety: {
@@ -326,6 +338,8 @@ export type Appeal = {
 export type SystemSettings = {
   likes: { weekday: number; weekend: number };
   delts: { welcome: number; weekly: number; weeklyUpTo: number; interestCall: number };
+  calls: { freeFirstDay: number; freeDaily: number; extraRandom: number; powerHour: string | null };
+  perks: Record<string, number>;
   packages: Array<{ name: string; delts: number; priceUsd: number }>;
   trust: Array<{ label: string; below: number }>;
   rateLimits: Array<{ key: string; max: number; windowSeconds: number }>;

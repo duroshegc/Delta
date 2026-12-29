@@ -14,7 +14,7 @@ export default function FeaturesPage() {
         </article>
         <article className="card">
           <h3>Delt tokens</h3>
-          <p>Pay for live minutes, super likes, and boosts. Ledger-backed wallet.</p>
+          <p>Pay for refined calls, super likes, and boosts. Ledger-backed wallet.</p>
         </article>
         <article className="card">
           <h3>Live video</h3>

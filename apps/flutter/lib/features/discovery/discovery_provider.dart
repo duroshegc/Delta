@@ -11,6 +11,32 @@ import '../profile/profile_models.dart';
 
 enum SwipeDirection { like, pass, superLike }
 
+// Keep these in sync with PERK_PRICES on the server.
+const superLikeCost = 3;
+
+enum Perk {
+  likes(5),
+  undo(2),
+  reveal(10),
+  filters(10),
+  boost(15);
+
+  const Perk(this.cost);
+
+  final int cost;
+}
+
+/// Who the deck shows. Anything but everyone needs a perk that is running.
+class DeckFilter {
+  const DeckFilter({this.likedYou = false, this.verifiedOnly = false, this.intent});
+
+  final bool likedYou;
+  final bool verifiedOnly;
+  final String? intent;
+
+  bool get everyone => !likedYou && !verifiedOnly && intent == null;
+}
+
 class DiscoveryPhoto {
   const DiscoveryPhoto({required this.id, required this.url});
 
@@ -107,7 +133,7 @@ class DiscoveryApi {
       age: (c['age'] as num?)?.toInt() ?? 0,
       bio: (c['bio'] ?? '').toString(),
       distanceKm: (c['distance'] as num?)?.toDouble(),
-      city: location?['city'] as String?,
+      city: c['traveling'] == true ? "Visiting ${location?['city']}, ${location?['country']}" : location?['city'] as String?,
       intent: c['intent'] as String?,
       prompts: [
         for (final p in ((c['prompts'] as List?) ?? const []).whereType<Map<String, dynamic>>())
@@ -124,10 +150,26 @@ class DiscoveryApi {
     );
   }
 
-  Future<DiscoveryFeed> fetchFeed({int limit = 10}) async {
+  Future<void> buy(Perk perk, String requestId) async {
+    await _client.dio.post<dynamic>(
+      '/discovery/perks',
+      data: {'perk': perk.name, 'agreedCost': perk.cost, 'requestId': requestId},
+    );
+  }
+
+  Future<DiscoveryFeed> fetchFeed({
+    int limit = 10,
+    DeckFilter filter = const DeckFilter(),
+  }) async {
     final res = await _client.dio.get<Map<String, dynamic>>(
       '/discovery/feed',
-      queryParameters: {'limit': limit},
+      queryParameters: {
+        'limit': limit,
+        'mode': 'deck',
+        if (filter.likedYou) 'likedYou': 'true',
+        if (filter.verifiedOnly) 'verifiedOnly': 'true',
+        'intent': ?filter.intent,
+      },
     );
     final candidates = ((res.data?['candidates'] as List?) ?? const [])
         .whereType<Map<String, dynamic>>()
@@ -152,6 +194,7 @@ class DiscoveryApi {
         data: {
           'targetUserId': targetUserId,
           'type': direction == SwipeDirection.superLike ? 'super_like' : 'like',
+          if (direction == SwipeDirection.superLike) 'agreedCost': superLikeCost,
         },
       );
       return (
@@ -174,8 +217,10 @@ class DiscoveryState {
     this.error,
     this.lastMatch,
     this.likes,
+    this.filter = const DeckFilter(),
   });
 
+  final DeckFilter filter;
   final List<DiscoveryCard> cards;
   final bool loading;
   final String? error;
@@ -195,8 +240,10 @@ class DiscoveryState {
     DiscoveryCard? lastMatch,
     bool clearLastMatch = false,
     LikeAllowance? likes,
+    DeckFilter? filter,
   }) {
     return DiscoveryState(
+      filter: filter ?? this.filter,
       cards: cards ?? this.cards,
       loading: loading ?? this.loading,
       error: clearError ? null : (error ?? this.error),
@@ -219,16 +266,24 @@ final discoveryProvider =
     NotifierProvider<DiscoveryNotifier, DiscoveryState>(DiscoveryNotifier.new);
 
 class DiscoveryNotifier extends Notifier<DiscoveryState> {
-  /// The feed can arrive before a pass is saved, so filter them here too.
-  final _passed = <String>{};
+  // A rank refresh may race the next swipe or a change of account.
+  final _seen = <String>{};
+  int _account = 0;
+  int _request = 0;
+  int _feedback = 0;
   Timer? _newDay;
+  DiscoveryCard? _lastPassed;
 
   @override
   DiscoveryState build() {
     // Rebuild with empty state whenever the signed-in account changes, so one
     // account never sees another account's data.
     ref.watch(authProvider.select((auth) => auth.user?.id));
-    _passed.clear();
+    _account++;
+    _request++;
+    _feedback = 0;
+    _seen.clear();
+    _lastPassed = null;
     ref.onDispose(() => _newDay?.cancel());
     return const DiscoveryState();
   }
@@ -243,22 +298,57 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     }
   }
 
+  Future<void> show(DeckFilter filter) {
+    state = state.copyWith(filter: filter, cards: const []);
+    return load();
+  }
+
+  /// Pays for [perk] and applies it to the deck. Asking again with the same
+  /// [requestId] is not charged twice.
+  Future<void> buy(Perk perk, String requestId) async {
+    final account = _account;
+    await ref.read(discoveryApiProvider).buy(perk, requestId);
+    if (!ref.mounted || account != _account) return;
+    if (perk == Perk.undo) {
+      final back = _lastPassed;
+      _lastPassed = null;
+      if (back != null) {
+        _seen.remove(back.userId);
+        state = state.copyWith(
+          cards: [back, ...state.cards.where((c) => c.userId != back.userId)],
+        );
+        return;
+      }
+      _seen.clear();
+    }
+    if (perk == Perk.undo || perk == Perk.likes) await load();
+  }
+
   Future<void> load() async {
+    final request = ++_request;
     state = state.copyWith(loading: true, clearError: true);
     try {
-      final feed = await ref.read(discoveryApiProvider).fetchFeed();
+      final feed = await ref.read(discoveryApiProvider).fetchFeed(filter: state.filter);
+      if (!ref.mounted || request != _request) return;
+      _feedback = 0;
       state = state.copyWith(
-        cards: feed.cards.where((c) => !_passed.contains(c.userId)).toList(),
+        cards: feed.cards.where((c) => !_seen.contains(c.userId)).toList(),
         loading: false,
       );
       _setLikes(feed.likes);
     } catch (err) {
+      if (!ref.mounted || request != _request) return;
+      // The perk behind the filter has run out.
+      if (!state.filter.everyone && err is DioException && err.response?.statusCode == 400) {
+        return show(const DeckFilter());
+      }
       state = state.copyWith(loading: false, error: getApiErrorMessage(err));
     }
   }
 
   Future<void> swipe(SwipeDirection direction) async {
     if (state.cards.isEmpty) return;
+    final account = _account;
     final top = state.cards.first;
     final rest = state.cards.sublist(1);
     final likes = state.likes;
@@ -267,36 +357,46 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
       cards: rest,
       likes: direction == SwipeDirection.pass ? null : likes?.afterOne,
     );
-    if (direction == SwipeDirection.pass) _passed.add(top.userId);
+    _seen.add(top.userId);
+    if (_seen.length > 100) _seen.remove(_seen.first);
 
     try {
       final result = await ref.read(discoveryApiProvider).swipe(top.userId, direction);
+      if (!ref.mounted || account != _account) return;
+      _lastPassed = direction == SwipeDirection.pass ? top : _lastPassed;
       if (result.matched) state = state.copyWith(lastMatch: top);
       _setLikes(result.likes);
     } on OutOfLikesException catch (err) {
+      if (!ref.mounted || account != _account) return;
+      _seen.remove(top.userId);
       state = state.copyWith(cards: [top, ...state.cards]);
       _setLikes(err.likes);
       return;
     } catch (_) {
+      if (!ref.mounted || account != _account) return;
       _setLikes(likes);
-      _passed.remove(top.userId);
+      _seen.remove(top.userId);
       state = state.copyWith(cards: [top, ...state.cards]);
       rethrow;
     }
 
+    _feedback++;
+    if (state.loading || state.doneForToday || (_feedback < 4 && state.cards.length >= 3)) return;
+    final request = ++_request;
+    _feedback = 0;
     try {
-      if (rest.length < 3 && !state.doneForToday) {
-        final more = (await ref.read(discoveryApiProvider).fetchFeed()).cards;
-        final existing = state.cards.map((c) => c.userId).toSet();
-        final unique = more
-            .where((c) => !existing.contains(c.userId) && !_passed.contains(c.userId))
-            .toList();
-        if (unique.isNotEmpty) {
-          state = state.copyWith(cards: [...state.cards, ...unique]);
-        }
-      }
-    } catch (_) {
-      // The swipe itself is saved; the next swipe tries to top up again.
+      final feed = await ref.read(discoveryApiProvider).fetchFeed(filter: state.filter);
+      if (!ref.mounted || request != _request || state.doneForToday) return;
+      // Preserve the card under the member's finger. Re-rank the rest
+      // from the latest server exclusions, without replaying a swipe.
+      final current = state.cards.firstOrNull;
+      final fresh = feed.cards.where((c) =>
+          c.userId != current?.userId && !_seen.contains(c.userId));
+      state = state.copyWith(cards: [?current, ...fresh], clearError: true);
+      if (feed.likes?.usedUp == true) _setLikes(feed.likes);
+    } catch (err) {
+      if (!ref.mounted || request != _request) return;
+      if (state.cards.isEmpty) state = state.copyWith(error: getApiErrorMessage(err));
     }
   }
 

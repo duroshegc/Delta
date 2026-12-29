@@ -11,6 +11,8 @@ import type { Profile } from "../../types/profile";
 import type { Media } from "../../types/media";
 import type { Like, Match, Pass } from "../../types/matching";
 import { requireAuth } from "../../middleware/auth";
+import { buyPerk, perkRequest } from "../../lib/discovery-perks";
+import { trip } from "../../lib/travel";
 import { DiscoveryService } from "../../lib/discovery-service";
 import { discoveryFeedQuerySchema } from "./schemas";
 import { ValidationError } from "../../utils/errors";
@@ -30,11 +32,16 @@ function createDiscoveryService(db: Db) {
     new SafetyService(db),
     db.collection<Pass>(COLLECTIONS.PASSES),
     db.collection(COLLECTIONS.USERS),
+    db,
   );
 }
 
 export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
   .use(requireAuth)
+  .post("/perks", async ({ user, body }) => {
+    await buyPerk(getDatabase(), new ObjectId(user.userId), perkRequest.parse(body));
+    return { success: true, data: { applied: true } };
+  }, { beforeHandle: userRateLimit(RATE_LIMITS.DISCOVERY) })
   /**
    * GET /discovery/feed
    * Get discovery feed with filtered and ranked candidates
@@ -77,22 +84,25 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
 
         // Build filters from query and user preferences
         const filters: any = {};
+        const now = new Date();
+        if (validatedQuery.likedYou) {
+          if (!userProfile.revealUntil || userProfile.revealUntil <= now)
+            throw new ValidationError("Unlock Likes You first.");
+          filters.likedYou = true;
+        }
+        if ((validatedQuery.verifiedOnly || validatedQuery.minCompletion || validatedQuery.intent ||
+            validatedQuery.interests || validatedQuery.maxDistance) &&
+            (!userProfile.filtersUntil || userProfile.filtersUntil <= now)) {
+          throw new ValidationError("Unlock advanced filters first.");
+        }
 
-        // Location filter
-        if (
-          validatedQuery.latitude !== undefined &&
-          validatedQuery.longitude !== undefined
-        ) {
-          filters.location = {
-            type: "Point" as const,
-            coordinates: [validatedQuery.longitude, validatedQuery.latitude],
-          };
-          filters.maxDistance =
-            validatedQuery.maxDistance || userProfile.maxDistance;
-        } else if (hasKnownLocation(userProfile.location)) {
-          filters.location = userProfile.location;
-          filters.maxDistance =
-            validatedQuery.maxDistance || userProfile.maxDistance;
+        // Only a server-confirmed trip can replace the saved search origin.
+        const destination = trip(userProfile);
+        filters.traveling = Boolean(destination);
+        const origin = destination?.location ?? userProfile.location;
+        if (hasKnownLocation(origin)) {
+          filters.location = origin;
+          filters.maxDistance = validatedQuery.maxDistance || userProfile.maxDistance;
         }
 
         // Age range filter (use query params or user preferences)
@@ -112,6 +122,7 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
         }
 
         filters.viewerGender = userProfile.gender;
+        filters.viewerAge = userProfile.age;
 
         // Interests filter
         if (validatedQuery.interests) {
@@ -136,7 +147,7 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
           userProfile,
         );
         // Nobody to show to someone who cannot like them: they return tomorrow.
-        if (likes.left === 0) {
+        if (likes.left === 0 && !filters.likedYou) {
           return { success: true, data: { candidates: [], hasMore: false, likes } };
         }
         const feed = await discoveryService.getDiscoveryFeed(
@@ -144,6 +155,7 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
           filters,
           validatedQuery.limit,
           validatedQuery.cursor,
+          validatedQuery.mode === "deck",
         );
 
         logger.info(

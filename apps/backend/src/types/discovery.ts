@@ -11,6 +11,7 @@ import type { GeoLocation, Gender, DatingIntent } from "./database";
 export interface DiscoveryFilters {
   /** User's current location */
   location?: GeoLocation;
+  traveling?: boolean;
   /** Maximum distance in kilometers */
   maxDistance?: number;
   /** Minimum age */
@@ -29,6 +30,8 @@ export interface DiscoveryFilters {
     | "all";
   /** Genders the viewer is interested in, when genderPreference is not set */
   genders?: Gender[];
+  /** Members who would never be shown the viewer rank lower */
+  viewerAge?: number;
   /** Only show people who are interested in this gender */
   viewerGender?: Gender;
   /** Interests to match */
@@ -36,6 +39,7 @@ export interface DiscoveryFilters {
   /** Minimum profile completion percentage */
   minCompletion?: number;
   /** Include verified profiles only */
+  likedYou?: boolean;
   verifiedOnly?: boolean;
 }
 
@@ -75,6 +79,7 @@ export interface DiscoveryCandidate {
   completionScore: number;
   /** Is profile verified */
   isVerified: boolean;
+  traveling?: boolean;
   /** Location (city, country) */
   location: {
     city?: string;

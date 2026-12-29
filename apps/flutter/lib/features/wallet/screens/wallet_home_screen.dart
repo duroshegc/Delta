@@ -19,7 +19,7 @@ class WalletHomeScreen extends ConsumerStatefulWidget {
 
 class _WalletHomeScreenState extends ConsumerState<WalletHomeScreen> {
   // Must match the weekly allowance in apps/workers/src/allowance.rs.
-  static const _allowanceCap = 200;
+  static const _allowanceCap = 30;
 
   @override
   void initState() {
@@ -152,7 +152,7 @@ class _WalletHomeScreenState extends ConsumerState<WalletHomeScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('50 free delts every week', style: AppTypography.h3),
+                                  Text('10 free delts every week', style: AppTypography.h3),
                                   Text(
                                     _allowanceHint(balance),
                                     style: AppTypography.body.copyWith(
@@ -180,8 +180,12 @@ class _WalletHomeScreenState extends ConsumerState<WalletHomeScreen> {
                         Column(
                           children: [
                             _useRow(BadgeTone.live, Icons.interests_rounded, 'Call about your interests', '10 delts'),
-                            _useRow(BadgeTone.live, Icons.shuffle_rounded, 'Surprise call', 'Free'),
-                            _useRow(BadgeTone.brand, Icons.favorite_rounded, 'Likes and messages', 'Free'),
+                            _useRow(BadgeTone.live, Icons.flight_takeoff, 'Travel Mode (7 days)', '20 delts'),
+                            _useRow(BadgeTone.live, Icons.shuffle_rounded, 'Surprise call after your free ones', '3 delts'),
+                            _useRow(BadgeTone.brand, Icons.star_rounded, 'Super Like', '3 delts'),
+                            _useRow(BadgeTone.brand, Icons.auto_awesome_rounded, 'Extras in Discover', 'From 2 delts'),
+                            _useRow(BadgeTone.live, Icons.bolt_rounded, 'Every call in Power Hour', 'Free'),
+                            _useRow(BadgeTone.brand, Icons.chat_bubble_rounded, 'Messages', 'Free'),
                           ],
                         ),
                       ),
@@ -194,10 +198,7 @@ class _WalletHomeScreenState extends ConsumerState<WalletHomeScreen> {
   }
 
   static String _allowanceHint(WalletBalance? wallet) {
-    const cap = 'Up to $_allowanceCap in your wallet.';
-    if ((wallet?.balance ?? 0) >= _allowanceCap) {
-      return 'Your wallet is full at $_allowanceCap. Spend some to get more.';
-    }
+    const cap = 'You can hold up to $_allowanceCap free ones. Delts you buy do not count.';
     final next = wallet?.nextAllowanceAt;
     return next == null ? cap : 'Next on ${DateFormat('EEEE, MMM d').format(next)}. $cap';
   }

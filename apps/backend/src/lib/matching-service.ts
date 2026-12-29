@@ -1,3 +1,5 @@
+import { spend } from "./discovery-perks";
+import { WalletService } from "./wallet-service";
 /**
  * Matching Service
  * Business logic for likes, mutual matches, and match lists
@@ -25,6 +27,7 @@ import {
 } from "../utils/errors";
 import { ChatService } from "./chat-service";
 import { getLikeAllowance, type LikeAllowance } from "./like-allowance";
+import { recordDecision } from "./ranking-model";
 import { PushService } from "./push-service";
 import { SafetyService } from "./safety-service";
 
@@ -59,6 +62,7 @@ export class MatchingService {
     toUserId: ObjectId,
     type: LikeType,
     now = new Date(),
+    agreedCost?: number,
   ): Promise<SendLikeResult> {
     if (fromUserId.equals(toUserId)) {
       throw new ValidationError("You cannot like your own profile");
@@ -100,27 +104,25 @@ export class MatchingService {
       throw new ConflictError("You have already liked this profile");
     }
 
-    const allowance = () => getLikeAllowance(this.likesCollection, fromUserId, fromProfile, now);
-    const before = await allowance();
-    if (before.left === 0) throw new LikeLimitError(before);
-
-    const like: Omit<Like, "_id"> = {
-      fromUserId,
-      toUserId,
-      type,
-      status: "active",
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    const likeResult = await this.likesCollection.insertOne(like as Like);
-
-    // Counted again: several likes can arrive at the same moment.
-    const { used, ...likes } = await allowance();
-    if (used > likes.limit) {
-      await this.likesCollection.deleteOne({ _id: likeResult.insertedId });
-      throw new LikeLimitError(likes);
+    if (type === "super_like") {
+      if (agreedCost !== 3) throw new ConflictError("Confirm 3 delts for a Super Like.");
+      await new WalletService(this.db).ensureWallet(fromUserId);
     }
+    // Serialize concurrent swipes, including the final like of the day.
+    const { likeResult, likes } = await this.db.client.withSession(session => session.withTransaction(async () => {
+      const profile = await this.profilesCollection.findOneAndUpdate({ userId: fromUserId },
+        { $inc: { swipeCount: 1 } }, { session, returnDocument: "after" });
+      if (!profile) throw new NotFoundError("Profile");
+      const { used, ...before } = await getLikeAllowance(this.likesCollection, fromUserId, profile, now, session);
+      if (!before.left) throw new LikeLimitError(before);
+      const like: Like = { _id: new ObjectId(), fromUserId, toUserId, type,
+        status: "active", createdAt: now, updatedAt: now };
+      const likeResult = await this.likesCollection.insertOne(like, { session });
+      if (type === "super_like") await spend(this.db, session, fromUserId, type, `super:${like._id}`, now);
+      return { likeResult, likes: { ...before, left: before.left - 1 } };
+    }));
+
+    await recordDecision(this.db, fromUserId, toUserId, true, now);
 
     const reverseLike = await this.likesCollection.findOne({
       fromUserId: toUserId,

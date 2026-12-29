@@ -34,6 +34,8 @@ class ProfileState {
   }
 }
 
+final devicePlaceProvider = Provider((ref) => findMyPlace);
+
 final profileApiProvider = Provider<ProfileApi>((ref) {
   return ProfileApi(ref.watch(apiClientProvider));
 });
@@ -60,6 +62,8 @@ class ProfileNotifier extends Notifier<ProfileState> {
         bio: patch.bio,
         interests: patch.interests,
         prompts: patch.prompts,
+        ageRange: patch.ageRange,
+        distanceKm: patch.distanceKm,
       ),
     );
   }
@@ -75,9 +79,19 @@ class ProfileNotifier extends Notifier<ProfileState> {
   }
 
   /// Shares the member's location. Throws a [LocationException] if it can't.
-  Future<void> shareLocation() async {
-    final place = await findMyPlace();
+  Future<void> shareLocation({bool requireCountry = false}) async {
+    final owner = state.profile?.userId;
+    final place = await ref.read(devicePlaceProvider)();
+    if (!ref.mounted || owner != state.profile?.userId) {
+      throw const LocationException(LocationProblem.unavailable);
+    }
+    if (requireCountry && place.country == null) {
+      throw const LocationException(LocationProblem.unavailable);
+    }
     final updated = await ref.read(profileApiProvider).updatePlace(place);
+    if (!ref.mounted || updated == null || owner != state.profile?.userId) {
+      throw const LocationException(LocationProblem.unavailable);
+    }
     state = state.copyWith(profile: updated);
   }
 
@@ -87,17 +101,38 @@ class ProfileNotifier extends Notifier<ProfileState> {
     final before = state.profile;
     if (before == null) return false;
     try {
-      final place = await findMyPlace(quietly: true);
-      const aboutTenKm = 0.1;
-      final moved = !before.hasLocation ||
-          (place.latitude - before.latitude!).abs() > aboutTenKm ||
-          (place.longitude - before.longitude!).abs() > aboutTenKm;
+      final place = await ref.read(devicePlaceProvider)(quietly: true);
+      if (!ref.mounted || state.profile != before) return false;
+      final moved = before.latitude != place.latitude || before.longitude != place.longitude ||
+          (place.country != null && before.country != place.country);
       if (!moved) return false;
       final updated = await ref.read(profileApiProvider).updatePlace(place);
+      if (!ref.mounted || state.profile != before || updated == null) return false;
       state = state.copyWith(profile: updated);
       return true;
     } catch (_) {
       return false;
+    }
+  }
+
+  Future<void> travel(MemberPlace? place, int cost, String requestId) async {
+    final owner = state.profile?.userId;
+    final updated = await ref.read(profileApiProvider).setTravel(place, cost, requestId);
+    if (!ref.mounted || state.profile?.userId != owner) return;
+    if (updated == null) throw Exception('Refresh your profile to check Travel Mode.');
+    state = state.copyWith(profile: updated);
+  }
+
+  Future<void> saveInterests(List<String> topics) async {
+    final userId = state.profile?.userId;
+    state = state.copyWith(saving: true);
+    try {
+      final updated = await ref.read(profileApiProvider).update(ProfileDraft(interests: topics));
+      if (!ref.mounted || state.profile?.userId != userId) return;
+      if (updated == null) throw Exception('Could not refresh your profile');
+      state = state.copyWith(profile: updated, draft: state.draft.copyWith(interests: updated.interests));
+    } finally {
+      if (ref.mounted && state.profile?.userId == userId) state = state.copyWith(saving: false);
     }
   }
 
@@ -113,6 +148,8 @@ class ProfileNotifier extends Notifier<ProfileState> {
         bio: state.draft.bio ?? state.profile?.bio,
         interests: state.draft.interests ?? state.profile?.interests,
         prompts: state.draft.prompts ?? state.profile?.prompts,
+        ageRange: state.draft.ageRange,
+        distanceKm: state.draft.distanceKm,
       );
       final updated = await ref.read(profileApiProvider).update(merged);
       state = state.copyWith(

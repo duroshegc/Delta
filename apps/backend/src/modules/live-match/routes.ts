@@ -26,6 +26,13 @@ import { ValidationError } from "../../utils/errors";
 
 export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
   .use(requireAuth)
+  .get("/allowance", async ({ user }) => ({
+    success: true,
+    data: await new LiveMatchService(getDatabase()).allowance(new ObjectId(user.userId)),
+  }), {
+    beforeHandle: userRateLimit(RATE_LIMITS.LIVE_STATUS),
+    detail: { tags: ["Live Match"], summary: "Free calls left today, and when Power Hour is" },
+  })
   .post(
     "/search",
     async (context) => {
@@ -35,8 +42,8 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
       const result = await service.search({
         userId: new ObjectId(user.userId),
         mode: validatedBody.mode,
-        region: validatedBody.region,
-        intent: validatedBody.intent,
+        agreedCost: validatedBody.agreedCost,
+        scope: validatedBody.scope,
         interests: validatedBody.interests,
         idempotencyKey: validatedBody.idempotencyKey,
       });
@@ -58,13 +65,12 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
     {
       beforeHandle: userRateLimit(RATE_LIMITS.LIVE_MATCH),
       body: t.Object({
-        region: t.String(),
-        intent: t.Union([
-          t.Literal("serious"),
-          t.Literal("casual"),
-          t.Literal("friendship"),
-          t.Literal("networking"),
-        ]),
+        // What the app showed. The search is refused if it would cost more.
+        agreedCost: t.Optional(t.Integer({ minimum: 0, maximum: 10 })),
+        scope: t.Optional(t.Union([t.Literal("country"), t.Literal("worldwide")])),
+        // Older clients send both. Validation strips them before matching.
+        region: t.Optional(t.String()),
+        intent: t.Optional(t.String()),
         interests: t.Optional(t.Array(t.String())),
         mode: t.Optional(t.Union([t.Literal("interests"), t.Literal("random")])),
         idempotencyKey: t.String(),
@@ -72,7 +78,8 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
       detail: {
         tags: ["Live Match"],
         summary: "Start live match search",
-        description: "Search by interest (reserves delts) or at random (free)",
+        description:
+          "Search by interest (reserves 10 delts) or at random (free calls first, then 3 delts). Free during Power Hour.",
       },
     },
   )

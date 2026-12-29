@@ -55,7 +55,15 @@ class ProfileApi {
     // The API stores 0,0 for members who have not shared a location.
     final located = coordinates?.length == 2 && coordinates!.any((c) => c != 0);
 
+    final country = (p['country'] as String?)?.trim().toUpperCase() ?? '';
+    final trip = p['destination'] as Map?;
     return Profile(
+      destination: trip == null ? null : "${trip['city']}, ${trip['country']}",
+      travelUntil: DateTime.tryParse('${p['travelUntil']}')?.toLocal(),
+      boostUntil: DateTime.tryParse('${p['boostUntil']}')?.toLocal(),
+      revealUntil: DateTime.tryParse('${p['revealUntil']}')?.toLocal(),
+      filtersUntil: DateTime.tryParse('${p['filtersUntil']}')?.toLocal(),
+      country: RegExp(r'^[A-Z]{2}$').hasMatch(country) ? country : null,
       userId: (p['userId'] ?? p['id'] ?? '').toString(),
       displayName: (p['displayName'] ?? '').toString(),
       birthDate: birthDate,
@@ -108,6 +116,8 @@ class ProfileApi {
       if (draft.gender != null) 'gender': _toBackendGender(draft.gender),
       if (draft.bio?.isNotEmpty ?? false) 'bio': draft.bio,
       if (draft.intent != null) 'intent': draft.intent,
+      if (draft.ageRange case final ages?) 'ageRange': {'min': ages.min, 'max': ages.max},
+      if (draft.distanceKm != null) 'maxDistance': draft.distanceKm,
       if (draft.interestedIn != null)
         'lookingFor': draft.interestedIn!.map(_toBackendGender).whereType<String>().toList(),
       if (draft.interests?.isNotEmpty ?? false) 'interests': draft.interests,
@@ -118,6 +128,18 @@ class ProfileApi {
         ],
     };
     await _client.dio.put<dynamic>('/profiles/', data: body);
+    return getMine();
+  }
+
+  Future<Profile?> setTravel(MemberPlace? place, int cost, String requestId) async {
+    await _client.dio.put<dynamic>('/profiles/me/travel', data: {
+      'destination': place == null ? null : {
+        'latitude': place.latitude, 'longitude': place.longitude,
+        'city': place.city, 'country': place.country,
+      },
+      'agreedCost': cost,
+      'requestId': requestId,
+    });
     return getMine();
   }
 

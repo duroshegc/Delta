@@ -225,6 +225,7 @@ export const userRoutes = new Elysia({ prefix: "/users" })
         new ObjectId(user.userId),
         body.token,
         body.platform,
+        body.utcOffset,
       );
       return { success: true };
     },
@@ -233,6 +234,8 @@ export const userRoutes = new Elysia({ prefix: "/users" })
       body: t.Object({
         token: t.String({ minLength: 10, maxLength: 4096 }),
         platform: t.Union([t.Literal("ios"), t.Literal("android")]),
+        // Minutes ahead of UTC, so that reminders come at a decent hour
+        utcOffset: t.Optional(t.Integer({ minimum: -840, maximum: 840 })),
       }),
       detail: { tags: ["Users"], summary: "Get push notifications on this phone" },
     },
@@ -477,6 +480,7 @@ export const userRoutes = new Elysia({ prefix: "/users" })
             messages: t.Optional(t.Boolean()),
             likes: t.Optional(t.Boolean()),
             liveMatch: t.Optional(t.Boolean()),
+            powerHour: t.Optional(t.Boolean()),
             email: t.Optional(t.Boolean()),
             push: t.Optional(t.Boolean()),
           }),

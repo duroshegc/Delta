@@ -6,10 +6,14 @@ import '../../core/api/api_client.dart';
 import '../../core/providers.dart';
 import '../auth/auth_provider.dart';
 
+// Keep in sync with LIVE_MATCH_COST on the server.
+const interestCallCost = 10;
+
 class WalletBalance {
   const WalletBalance({required this.balance, this.nextAllowanceAt});
 
   final int balance;
+  int get callsLeft => balance ~/ interestCallCost;
 
   /// When the next weekly delts arrive.
   final DateTime? nextAllowanceAt;
@@ -22,17 +26,17 @@ class TokenPackage {
     required this.bonusDelts,
     required this.priceUsdCents,
     required this.storeId,
-    this.popular = false,
   });
 
   final String id;
   final int delts;
   final int bonusDelts;
+  int get callsIncluded => (delts + bonusDelts) ~/ interestCallCost;
   final int priceUsdCents;
 
   /// What the App Store or Google Play calls it.
   final String storeId;
-  final bool popular;
+
 }
 
 class WalletTransaction {
@@ -67,7 +71,10 @@ class WalletApi {
         .map((tx) {
       return WalletTransaction(
         id: (tx['id'] ?? '').toString(),
-        title: _title(tx['type'], (tx['metadata'] as Map?)?['reason']),
+        title: _title(
+          tx['type'],
+          (tx['metadata'] as Map?)?[tx['type'] == 'perk' ? 'action' : 'reason'],
+        ),
         delts: (tx['amount'] as num?)?.toInt() ?? 0,
         occurredAt: (tx['createdAt'] ?? '').toString(),
       );
@@ -80,9 +87,16 @@ class WalletApi {
         ('bonus', 'weekly_allowance') => 'Weekly delts',
         ('bonus', _) => 'Bonus',
         ('purchase', _) => 'Top-up',
+        ('perk', 'super_like') => 'Super Like',
+        ('perk', 'likes') => '10 more likes',
+        ('perk', 'undo') => 'Undo',
+        ('perk', 'reveal') => 'See who liked you',
+        ('perk', 'filters') => 'Advanced filters (7 days)',
+        ('perk', 'boost') => 'Profile boost',
+        ('travel', _) => 'Travel Mode (7 days)',
         ('reservation', _) => 'Video call',
         ('settlement', _) => 'Video call completed',
-        ('refund', _) => 'Refund, the call never started',
+        ('refund', _) => 'Refund for a video call',
         _ => 'Adjustment by Delta',
       };
 
@@ -107,15 +121,13 @@ class WalletApi {
     final res = await _client.dio.get<dynamic>('/wallet/packages');
     final raw = (res.data as List?) ?? const [];
     final platform = defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
-    return raw.whereType<Map<String, dynamic>>().toList().asMap().entries.map((entry) {
-      final pkg = entry.value;
+    return raw.whereType<Map<String, dynamic>>().map((pkg) {
       return TokenPackage(
         id: (pkg['id'] ?? '').toString(),
         delts: (pkg['tokens'] as num?)?.toInt() ?? 0,
         bonusDelts: (pkg['bonusTokens'] as num?)?.toInt() ?? 0,
         priceUsdCents: (pkg['priceCents'] as num?)?.toInt() ?? 0,
         storeId: '${(pkg['platformProductIds'] as Map?)?[platform] ?? ''}',
-        popular: entry.key == 1,
       );
     }).toList();
   }

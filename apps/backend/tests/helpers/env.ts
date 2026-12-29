@@ -13,6 +13,8 @@ process.env.SMTP_USER ||= "test@example.com";
 process.env.SMTP_PASSWORD ||= "password";
 process.env.SMTP_FROM_EMAIL ||= "test@example.com";
 process.env.IAP_SKIP_PROVIDER_VERIFY ||= "true";
+// Off, or the results would depend on the time of day. Tests pass their own.
+process.env.POWER_HOUR ||= "off";
 process.env.JOIN_TIMEOUT_SECONDS ||= "20";
 process.env.APPLE_IAP_SHARED_SECRET ||= "test-apple-secret";
 

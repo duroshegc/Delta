@@ -3,7 +3,7 @@
  * Ledger-backed token wallet operations.
  */
 
-import { ObjectId, type Collection, type Db } from "mongodb";
+import { ObjectId, type ClientSession, type Collection, type Db } from "mongodb";
 import { COLLECTIONS } from "../types/database";
 import type {
   PurchasePlatform,
@@ -211,6 +211,10 @@ export class WalletService {
     });
 
     if (existingReservation) {
+      if (!existingReservation.userId.equals(input.userId) || existingReservation.action !== input.action ||
+          existingReservation.amount !== input.amount || input.action === "live_match") {
+        throw new ConflictError("Reservation key already used");
+      }
       const wallet = await this.ensureWallet(input.userId);
       const transaction = await this.transactionsCollection.findOne({
         reservationId: existingReservation._id,
@@ -223,60 +227,60 @@ export class WalletService {
     }
 
     await this.ensureWallet(input.userId);
+    return this.db.client.withSession((session) => session.withTransaction(async () => {
+      const now = new Date();
+      const reservation: TokenReservation = {
+        _id: new ObjectId(), userId: input.userId, amount: input.amount, status: "active",
+        sessionId: input.sessionId, action: input.action, idempotencyKey: input.idempotencyKey,
+        expiresAt: new Date(now.getTime() + input.ttlSeconds * 1000), createdAt: now, updatedAt: now,
+      };
+      await this.reservationsCollection.insertOne(reservation, { session });
+      const wallet = await this.walletsCollection.findOneAndUpdate(
+        { userId: input.userId, balance: { $gte: input.amount } },
+        { $inc: { balance: -input.amount, reservedBalance: input.amount }, $set: { updatedAt: now } },
+        { session, returnDocument: "after" },
+      );
+      if (!wallet) throw new ConflictError("Insufficient token balance");
+      const transaction: WalletTransaction = {
+        _id: new ObjectId(), userId: input.userId, type: "reservation", status: "completed",
+        amount: -input.amount, balanceAfter: wallet.balance,
+        idempotencyKey: `reservation:${input.idempotencyKey}`,
+        reservationId: reservation._id, referenceId: input.sessionId,
+        metadata: { action: input.action }, createdAt: now, updatedAt: now,
+      };
+      await this.transactionsCollection.insertOne(transaction, { session });
+      return { wallet, reservation, transaction };
+    }));
+  }
+
+  /** Only the live service may finish a call hold. */
+  async assertManualReservation(userId: ObjectId, reservationId: ObjectId): Promise<void> {
+    const hold = await this.reservationsCollection.findOne({ _id: reservationId, userId });
+    if (!hold) throw new NotFoundError("Reservation");
+    if (hold.action === "live_match") throw new ConflictError("Reservation managed by live matching");
+  }
+
+  async settleLiveHold(session: ClientSession, userId: ObjectId, reservationId: ObjectId,
+    callId: string, amount: number) {
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + input.ttlSeconds * 1000);
-    const wallet = await this.walletsCollection.findOneAndUpdate(
-      {
-        userId: input.userId,
-        balance: { $gte: input.amount },
-      },
-      {
-        $inc: {
-          balance: -input.amount,
-          reservedBalance: input.amount,
-        },
-        $set: { updatedAt: now },
-      },
-      { returnDocument: "after" },
+    const hold = await this.reservationsCollection.findOneAndUpdate(
+      { _id: reservationId, userId, action: "live_match", amount, status: "active" },
+      { $set: { status: "settled", settledAt: now, updatedAt: now, sessionId: callId } },
+      { session },
     );
-
-    if (!wallet) {
-      throw new ConflictError("Insufficient token balance");
-    }
-
-    const reservationResult = await this.reservationsCollection.insertOne({
-      userId: input.userId,
-      amount: input.amount,
-      status: "active",
-      sessionId: input.sessionId,
-      action: input.action,
-      idempotencyKey: input.idempotencyKey,
-      expiresAt,
-      createdAt: now,
-      updatedAt: now,
-    } as TokenReservation);
-
-    const transaction = await this.createTransaction({
-      userId: input.userId,
-      type: "reservation",
-      status: "completed",
-      amount: -input.amount,
-      balanceAfter: wallet.balance,
-      idempotencyKey: `reservation:${input.idempotencyKey}`,
-      reservationId: reservationResult.insertedId,
-      referenceId: input.sessionId,
-      metadata: { action: input.action },
-    });
-
-    const reservation = await this.reservationsCollection.findOne({
-      _id: reservationResult.insertedId,
-    });
-
-    if (!reservation) {
-      throw new ValidationError("Unable to create reservation");
-    }
-
-    return { wallet, reservation, transaction };
+    if (!hold) throw new ConflictError("Live call hold unavailable");
+    const wallet = await this.walletsCollection.findOneAndUpdate(
+      { userId, reservedBalance: { $gte: amount } },
+      { $inc: { reservedBalance: -amount, lifetimeSpent: amount }, $set: { updatedAt: now } },
+      { session, returnDocument: "after" },
+    );
+    if (!wallet) throw new ConflictError("Reserved token balance is unavailable");
+    await this.transactionsCollection.insertOne({
+      _id: new ObjectId(), userId, type: "settlement", status: "completed", amount: 0,
+      balanceAfter: wallet.balance, reservationId, referenceId: callId,
+      idempotencyKey: `live-session-settle:${callId}:${reservationId}`,
+      metadata: { action: "live_match" }, createdAt: now, updatedAt: now,
+    }, { session });
   }
 
   async settleReservation(
@@ -508,6 +512,7 @@ export class WalletService {
         reservedBalance: 0,
         lifetimePurchased: 0,
         lifetimeSpent: 0,
+        freeSpendThreshold: WELCOME_DELTS,
         nextAllowanceAt: new Date(now.getTime() + ALLOWANCE_INTERVAL_MS),
         createdAt: now,
         updatedAt: now,

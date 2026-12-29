@@ -37,8 +37,6 @@ describe("safety and admin", () => {
       () =>
         new LiveMatchService(db as any).search({
           userId: users.bob,
-          region: "us-central",
-          intent: "serious",
           interests: ["music"],
           idempotencyKey: "blocked-live-search",
         }),

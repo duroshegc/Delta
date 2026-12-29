@@ -30,6 +30,8 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
   String? _gender;
   late List<String> _interestedIn;
   String? _intent;
+  late RangeValues _ages;
+  late int _distanceKm;
 
   static const _genders = ['female', 'male', 'nonbinary', 'other'];
   static const _intents = ['serious', 'casual', 'friendship', 'networking'];
@@ -55,6 +57,8 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     _gender = p?.gender;
     _interestedIn = List<String>.from(p?.interestedIn ?? const []);
     _intent = p?.intent;
+    _ages = RangeValues((p?.ageMin ?? 18).toDouble(), (p?.ageMax ?? 100).toDouble());
+    _distanceKm = p?.distanceKm ?? 50;
   }
 
   @override
@@ -106,6 +110,8 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
             gender: _gender,
             interestedIn: _interestedIn,
             intent: _intent,
+            ageRange: (min: _ages.start.round(), max: _ages.end.round()),
+            distanceKm: _distanceKm,
           ),
         );
     try {
@@ -152,10 +158,10 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                     maxLength: 500,
                     hint: 'At least $minTextLength characters',
                   ),
-                  Text('What you love', style: AppTypography.h3),
+                  Text('Interests', style: AppTypography.h3),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    'Pick $minInterests to $maxInterests. ${_interests.length} picked.',
+                    'Pick $minInterests to $maxInterests for your profile and shared-interest calls.',
                     style: AppTypography.caption,
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -227,6 +233,21 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                           ),
                         )
                         .toList(),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Text('Discovery and live calls', style: AppTypography.h3),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text('Ages ${_ages.start.round()} to ${_ages.end.round()}'),
+                  RangeSlider(
+                    min: 18, max: 100, divisions: 82, values: _ages,
+                    labels: RangeLabels('${_ages.start.round()}', '${_ages.end.round()}'),
+                    onChanged: (ages) => setState(() => _ages = ages),
+                  ),
+                  Text('Within $_distanceKm km'),
+                  Slider(
+                    min: 1, max: 500, divisions: 499, value: _distanceKm.toDouble(),
+                    label: '$_distanceKm km',
+                    onChanged: (value) => setState(() => _distanceKm = value.round()),
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   Text('I am hoping for', style: AppTypography.h3),

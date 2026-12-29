@@ -1,17 +1,23 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
+import '../../../core/location.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../profile/profile_models.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/interest_picker.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/screen_backdrop.dart';
-import '../../profile/profile_models.dart';
+import '../../../shared/widgets/select_chip.dart';
+import '../../profile/widgets/interest_editor.dart';
 import '../../profile/profile_provider.dart';
 import '../../wallet/wallet_provider.dart';
+import '../call_allowance.dart';
 import '../call_permissions.dart';
 import '../live_match_api.dart';
 
@@ -23,13 +29,34 @@ class LiveEntryScreen extends ConsumerStatefulWidget {
 }
 
 class _LiveEntryScreenState extends ConsumerState<LiveEntryScreen> {
-  // Must match LIVE_MATCH_COST in apps/backend/src/lib/live-match-service.ts.
-  static const _costPerCall = 10;
-
   /// Null until the user changes it: start from the interests on their profile.
   List<String>? _picked;
   bool _random = true;
   bool _starting = false;
+  bool _worldwide = false;
+  bool _locating = false;
+  late final AppLifecycleListener _lifecycle;
+
+  Future<void> _updateLocation() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    try {
+      await ref.read(profileProvider.notifier).shareLocation(requireCountry: true);
+      if (!mounted) return;
+      if (ref.read(profileProvider).profile?.country == null) {
+        throw const LocationException(LocationProblem.unavailable);
+      }
+      setState(() => _worldwide = false);
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is LocationException && error.problem == LocationProblem.blocked
+          ? 'Allow location access in Settings to use live matching.'
+          : 'Could not identify your country. Across borders only needs your position.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
 
   @override
   void initState() {
@@ -38,6 +65,14 @@ class _LiveEntryScreenState extends ConsumerState<LiveEntryScreen> {
       if (ref.read(profileProvider).profile == null) ref.read(profileProvider.notifier).load();
       ref.read(walletProvider.notifier).load();
     });
+    // A phone that slept through the start of Power Hour catches up.
+    _lifecycle = AppLifecycleListener(onResume: () => ref.invalidate(callAllowanceProvider));
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   Future<void> _search(LiveSearch search) async {
@@ -46,23 +81,45 @@ class _LiveEntryScreenState extends ConsumerState<LiveEntryScreen> {
     await askForCallPermissions();
     if (!mounted) return;
     setState(() => _starting = false);
-    context.push('/live/searching', extra: search);
+    await context.push('/live/searching', extra: search);
+    if (mounted) ref.invalidate(callAllowanceProvider);
   }
 
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(profileProvider).profile;
-    final balance = ref.watch(walletProvider).balance?.balance;
-    final picked = _picked ?? profile?.interests ?? const <String>[];
-    final hidden = profile != null && !profile.visible;
-    final short = !_random && balance != null && balance < _costPerCall;
+    final country = profile?.country;
+    final worldwide = country == null || _worldwide;
+    final intent = intentLabels[profile?.intent];
+    final wallet = ref.watch(walletProvider).balance;
+    final balance = wallet?.balance;
+    ref.listen(profileProvider.select((s) => s.profile?.interests), (before, after) {
+      if (!listEquals(before, after) && _picked != null) setState(() => _picked = null);
+    });
+    final topics = profile?.interests ?? const <String>[];
+    final picked = topics.where((topic) => _picked?.contains(topic) ?? true).toList();
+    final hidden = profile == null || !profile.visible || intent == null;
+    final allowance = ref.watch(callAllowanceProvider).value;
+    final hour = allowance?.powerHour;
+    final randomCost = allowance?.cost(random: true) ?? 0;
+    final interestCost = allowance?.cost(random: false) ?? interestCallCost;
+    final cost = _random ? randomCost : interestCost;
+    final short = balance != null && balance < cost;
     final (label, onPressed) = hidden
         ? ('Finish my profile first', () => context.go('/profile'))
-        : _random
-            ? ('Meet someone', () => _search(const LiveSearch.random()))
-            : short
-                ? ('Surprise me instead', () => setState(() => _random = true))
-                : ('Find a match', () => _search(LiveSearch.interests(picked)));
+        : short
+            ? ('Top up delts', () => context.push('/live/packages'))
+            : _random
+                ? (
+                    cost == 0 ? 'Meet someone' : 'Meet someone, $cost delts',
+                    () => _search(LiveSearch.random(worldwide: worldwide, agreedCost: cost)),
+                  )
+                : (
+                    'Find a match',
+                    () => _search(
+                          LiveSearch.interests(picked, worldwide: worldwide, agreedCost: cost),
+                        ),
+                  );
 
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -86,11 +143,16 @@ class _LiveEntryScreenState extends ConsumerState<LiveEntryScreen> {
                       style: AppTypography.body.copyWith(color: AppColors.textSecondary),
                     ),
                     const SizedBox(height: AppSpacing.lg),
+                    if (hour != null) ...[
+                      _PowerHourBanner(hour),
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
                     _ModeCard(
                       icon: Icons.shuffle_rounded,
                       title: 'Surprise me',
-                      price: 'Free',
-                      message: 'Meet whoever is online. Neither of you gets to choose.',
+                      price: _price(randomCost),
+                      message: 'Meet an adult anywhere in the world. No filters or location needed.'
+                          '${_callsLeft(allowance)}',
                       selected: _random,
                       onTap: () => setState(() => _random = true),
                     ),
@@ -98,22 +160,78 @@ class _LiveEntryScreenState extends ConsumerState<LiveEntryScreen> {
                     _ModeCard(
                       icon: Icons.interests_rounded,
                       title: 'Shared interests',
-                      price: '$_costPerCall delts',
-                      message: short
-                          ? 'You have $balance delts. You get 50 more every week.'
-                          : 'Meet someone into the same things. Refunded if the call never starts.'
-                              '${balance == null ? '' : ' You have $balance delts.'}',
+                      price: _price(interestCost),
+                      message: interestCost == 0
+                          ? 'Filter by age, gender, distance and shared interests. No delts needed right now.'
+                          : balance != null && balance < interestCost
+                              ? 'You need ${interestCost - balance} more delts. You get up to 10 free each week.'
+                              : 'Filter by age, gender, distance and shared interests. Refunded if the call never starts.'
+                                  '${balance == null ? '' : ' You have $balance delts (${wallet!.callsLeft} ${wallet.callsLeft == 1 ? 'call' : 'calls'}).'}',
                       selected: !_random,
                       onTap: () => setState(() => _random = false),
                     ),
                     const SizedBox(height: AppSpacing.xl),
                     if (!_random) ...[
-                      Text('What do you want to talk about?', style: AppTypography.h2),
+                    Text('Where to meet', style: AppTypography.h2),
+                    const SizedBox(height: AppSpacing.sm),
+                    Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.sm, children: [
+                      if (country != null)
+                        SelectChip(
+                          label: 'My country ($country)',
+                          icon: Icons.place_outlined,
+                          selected: !worldwide,
+                          onTap: () => setState(() => _worldwide = false),
+                        ),
+                      SelectChip(
+                        label: 'Across borders',
+                        icon: Icons.public,
+                        selected: worldwide,
+                        onTap: () => setState(() => _worldwide = true),
+                      ),
+                    ]),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      'Each search updates your approximate profile location from this device. '
+                      "${worldwide ? 'Country borders are ignored.' : 'Matches stay in your current country.'} "
+                      'Both distance limits apply.',
+                      style: AppTypography.caption,
+                    ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.my_location, size: 18),
+                      onPressed: _locating || profile == null ? null : _updateLocation,
+                      label: Text(_locating ? 'Updating location...' : 'Update profile location'),
+                    ),
+                    if (intent != null && profile != null)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Looking for'),
+                        subtitle: Text([
+                          intent,
+                          for (final gender in profile.interestedIn) genderPluralLabels[gender] ?? gender,
+                          'Ages ${profile.ageMin} to ${profile.ageMax}',
+                          'Within ${profile.distanceKm} km',
+                        ].join(' · ')),
+                        trailing: const Icon(Icons.edit_outlined),
+                        onTap: () => context.push('/profile/edit'),
+                      ),
+                    const SizedBox(height: AppSpacing.md),
+                      Text('From your profile', style: AppTypography.h2),
+                      const SizedBox(height: AppSpacing.sm),
+                      const Text('Choose which interests to use for this call.'),
                       const SizedBox(height: AppSpacing.md),
-                      InterestPicker(
-                        selected: picked,
-                        max: maxInterests,
-                        onChanged: (interests) => setState(() => _picked = interests),
+                      Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.sm, children: [
+                        for (final topic in topics)
+                          SelectChip(label: topic, icon: interestIcon(topic),
+                            selected: picked.contains(topic),
+                            onTap: () => setState(() {
+                              _picked = picked.contains(topic)
+                                  ? picked.where((item) => item != topic).toList()
+                                  : [...picked, topic];
+                            })),
+                      ]),
+                      TextButton(
+                        onPressed: profile == null ? null : () => editProfileInterests(context, topics),
+                        child: const Text('Edit profile interests'),
                       ),
                       const SizedBox(height: AppSpacing.sm),
                     ],
@@ -126,6 +244,11 @@ class _LiveEntryScreenState extends ConsumerState<LiveEntryScreen> {
                 ),
               ),
             ),
+            if (short && !hidden && !_random && randomCost == 0)
+              TextButton(
+                onPressed: () => setState(() => _random = true),
+                child: const Text('Switch to free surprise calls'),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.xl,
@@ -137,7 +260,7 @@ class _LiveEntryScreenState extends ConsumerState<LiveEntryScreen> {
                 title: label,
                 tone: ButtonTone.live,
                 loading: _starting,
-                disabled: !hidden && !_random && !short && picked.isEmpty,
+                disabled: _locating || (!hidden && !_random && !short && picked.isEmpty),
                 onPressed: onPressed,
               ),
             ),
@@ -145,6 +268,16 @@ class _LiveEntryScreenState extends ConsumerState<LiveEntryScreen> {
         ),
       ),
     );
+  }
+
+  static String _price(int cost) => cost == 0 ? 'Free' : '$cost delts';
+
+  static String _callsLeft(CallAllowance? allowance) {
+    if (allowance == null || allowance.free) return '';
+    final CallAllowance(:left, :limit, :resetsAt) = allowance;
+    return left > 0
+        ? ' $left of $limit free calls left today.'
+        : ' You used your $limit free calls. More at ${DateFormat.jm().format(resetsAt)}.';
   }
 
   Widget _tip(IconData icon, String text) {
@@ -156,6 +289,50 @@ class _LiveEntryScreenState extends ConsumerState<LiveEntryScreen> {
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Text(text, style: AppTypography.body.copyWith(color: AppColors.textSecondary)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PowerHourBanner extends StatelessWidget {
+  const _PowerHourBanner(this.hour);
+
+  final PowerHour hour;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = hour.active;
+    final ink = active ? AppColors.ink : null;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        gradient: active ? const LinearGradient(colors: AppGradients.delt) : null,
+        color: active ? null : AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: active ? null : Border.all(color: AppColors.surface3),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.bolt_rounded, color: ink ?? AppColors.deltDim, size: 30),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  active ? 'Power Hour is on' : 'Power Hour is ${hour.day} at ${hour.from}',
+                  style: AppTypography.h3.copyWith(color: ink),
+                ),
+                Text(
+                  active
+                      ? 'Every call is free until ${hour.until}. No delts needed.'
+                      : 'Every call is free until ${hour.until}, filters included.',
+                  style: AppTypography.body.copyWith(color: ink ?? AppColors.textSecondary),
+                ),
+              ],
+            ),
           ),
         ],
       ),

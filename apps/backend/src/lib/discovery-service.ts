@@ -3,7 +3,7 @@
  * Business logic for profile discovery and matching algorithms
  */
 
-import { ObjectId, type Collection } from "mongodb";
+import { ObjectId, type Collection, type Db } from "mongodb";
 import type { Profile } from "../types/profile";
 import type { Media } from "../types/media";
 import type { Like, Match, Pass } from "../types/matching";
@@ -15,6 +15,11 @@ import type {
 import { DEFAULT_DISCOVERY_CONFIG } from "../types/discovery";
 import { calculateDistance, hasKnownLocation } from "./profile-service";
 import { logger } from "../config/logger";
+import { collaborativeScores, diverseTop, reciprocalScores } from "./recommendations";
+import { STANDARD_WEIGHTS, recordDecision, recordShown, scoreOf, weightsFor, type Signals } from "./ranking-model";
+import { topicAffinity } from "./topic-affinity";
+import { interestKey, interestSimilarities } from "./interest-model";
+import { trip } from "./travel";
 import { SafetyService } from "./safety-service";
 
 /**
@@ -29,6 +34,7 @@ export class DiscoveryService {
     private safetyService?: SafetyService,
     private passesCollection?: Collection<Pass>,
     private usersCollection?: Collection,
+    private db?: Db,
   ) {}
 
   /**
@@ -40,6 +46,7 @@ export class DiscoveryService {
       { $set: { passedAt: new Date() } },
       { upsert: true },
     );
+    if (this.db) await recordDecision(this.db, fromUserId, toUserId, false);
   }
 
   /**
@@ -50,67 +57,114 @@ export class DiscoveryService {
     filters: DiscoveryFilters,
     limit: number = DEFAULT_DISCOVERY_CONFIG.defaultPageSize,
     cursor?: string,
+    deck = false,
   ): Promise<DiscoveryFeed> {
     try {
-      const excludedUserIds = await this.getExcludedUserIds(currentUserId);
-      const blockedUserIds = this.safetyService
-        ? await this.safetyService.getBlockedUserIds(currentUserId)
-        : [];
+      const [{ excludedUserIds, history, passes }, blockedUserIds] = await Promise.all([
+        this.discoveryHistory(currentUserId),
+        this.safetyService?.getBlockedUserIds(currentUserId) ?? [],
+      ]);
       const query = this.buildDiscoveryQuery(
         currentUserId,
         filters,
         [...excludedUserIds, ...blockedUserIds],
       );
 
-      // Get profiles with geospatial query if location provided
+      if (filters.likedYou) {
+        const incoming = await this.likesCollection.find({ toUserId: currentUserId, status: "active" })
+          .project<Pick<Like, "fromUserId">>({ fromUserId: 1 }).toArray();
+        query.userId.$in = incoming.map(like => like.fromUserId);
+      }
+      // Mobile refreshes after swipes. A cursor client must still receive
+      // every item in its page, so only widen the pool for a fresh deck.
+      const refresh = deck && !cursor;
+      const poolSize = refresh ? Math.min(120, limit * 12) : limit;
       let profiles: Profile[];
       if (filters.location && filters.maxDistance) {
         profiles = await this.getProfilesNearLocation(
           query,
           filters.location,
           filters.maxDistance,
-          limit + 1, // Get one extra to check if there are more
+          poolSize + 1, // Get one extra to check if there are more
           cursor,
         );
       } else {
         profiles = await this.getProfilesWithoutLocation(
           query,
-          limit + 1,
+          poolSize + 1,
           cursor,
         );
       }
 
       // Check if there are more results
       const hasMore = profiles.length > limit;
-      if (hasMore) {
-        profiles = profiles.slice(0, limit);
+      if (profiles.length > poolSize) {
+        profiles = profiles.slice(0, poolSize);
       }
 
-      // Get media for all profiles
-      const profileIds = profiles.map((p) => p._id);
-      const [mediaMap, hidingDistance] = await Promise.all([
-        this.getMediaForProfiles(profileIds),
-        this.getUsersHidingDistance(profiles.map((p) => p.userId)),
+      if (!profiles.length) return { candidates: [], hasMore: false };
+
+      // Fetch media only for finalists.
+      const userIds = profiles.map((p) => p.userId);
+      const [hidingDistance, signals, affinity, { weights, arm }, incoming] = await Promise.all([
+        this.getUsersHidingDistance(userIds),
+        this.rankInterests(currentUserId, profiles, history, passes, blockedUserIds),
+        this.db ? topicAffinity(this.db) : undefined,
+        weightsFor(this.db, currentUserId),
+        this.likesCollection
+          .find({
+            fromUserId: { $in: userIds },
+            toUserId: currentUserId,
+            status: "active",
+          })
+          .project<Pick<Like, "fromUserId">>({ fromUserId: 1 })
+          .toArray(),
       ]);
 
-      // Convert to discovery candidates with ranking
-      const candidates = await Promise.all(
-        profiles.map((profile) =>
-          this.profileToCandidate(
-            profile,
-            mediaMap.get(profile._id.toString()) || [],
-            filters,
-            hidingDistance.has(profile.userId.toString()),
-          ),
-        ),
+      const likedViewer = new Set(incoming.map((like) => String(like.fromUserId)));
+      const ranked = profiles.map((profile, index) => {
+        const id = String(profile.userId);
+        const distance = this.visibleDistance(profile, filters, hidingDistance.has(id));
+        const values: Signals = {
+          ...this.matchSignals(profile, filters, distance, signals.similarity?.[index]),
+          affinity: affinity?.(signals.own, profile.interests) ?? 0,
+          collaborative: signals.collaborative.get(id) ?? 0,
+          avoid: signals.avoid?.[index] ?? 0,
+        };
+        // Everyone sees the same compatibility score. What is learned, and
+        // private feedback, affect the order only.
+        const matchScore = Math.round(
+          scoreOf({ ...values, affinity: 0, collaborative: 0, avoid: 0 }, STANDARD_WEIGHTS),
+        );
+        const { min, max } = profile.ageRange ?? {};
+        const outsideTheirRange = filters.viewerAge !== undefined &&
+          (filters.viewerAge < (min ?? 0) || filters.viewerAge > (max ?? Infinity));
+        const priority = scoreOf(values, weights)
+          + (profile.boostUntil && profile.boostUntil > new Date() ? 20 : 0)
+          + (likedViewer.has(id) ? 5 : 0)
+          + 10 * (signals.reciprocal.get(id) ?? 0)
+          - (outsideTheirRange ? 10 : 0)
+          // New faces get a chance, and nobody is shown to everyone.
+          + 6 / (1 + (profile.timesShown ?? 0) / 20);
+        return { profile, interests: profile.interests, priority, matchScore, distance, values };
+      });
+      const selected = diverseTop(ranked, (item) => item.priority, limit);
+      const [media] = await Promise.all([
+        this.getMediaForProfiles(selected.map((item) => item.profile.userId)),
+        // People who liked them already say little about taste.
+        refresh && this.db && !filters.likedYou
+          ? recordShown(this.db, currentUserId, arm, selected.map((item) => ({
+              candidate: item.profile.userId, signals: item.values,
+            })))
+          : undefined,
+      ]);
+      const candidates = selected.map(({ profile, distance, matchScore }) =>
+        this.profileToCandidate(profile, media.get(String(profile.userId)) ?? [], distance, matchScore),
       );
-
-      // Sort by match score
-      candidates.sort((a, b) => b.matchScore - a.matchScore);
 
       // Generate cursor for pagination
       const nextCursor =
-        hasMore && profiles.length > 0
+        !refresh && hasMore && profiles.length > 0
           ? profiles[profiles.length - 1]!._id.toString()
           : undefined;
 
@@ -186,18 +240,22 @@ export class DiscoveryService {
   /**
    * Exclude profiles the user has already liked, passed on or actively matched.
    */
-  private async getExcludedUserIds(currentUserId: ObjectId): Promise<ObjectId[]> {
+  private async discoveryHistory(currentUserId: ObjectId) {
     const [likes, matches, passes] = await Promise.all([
       this.likesCollection
         .find({ fromUserId: currentUserId, status: "active" })
-        .project<{ toUserId: ObjectId }>({ toUserId: 1 })
+        .sort({ createdAt: -1 })
+        .project<Pick<Like, "toUserId" | "createdAt">>({ toUserId: 1, createdAt: 1 })
         .toArray(),
       this.matchesCollection
-        .find({ participants: currentUserId, status: "active" })
-        .project<{ participants: ObjectId[] }>({ participants: 1 })
+        .find({ participants: currentUserId })
+        .project<Pick<Match, "participants" | "status" | "matchedAt" | "lastMessageAt">>({
+          participants: 1, status: 1, matchedAt: 1, lastMessageAt: 1,
+        })
         .toArray(),
       this.passesCollection
         ?.find({ fromUserId: currentUserId })
+        .sort({ passedAt: -1 })
         .project<{ toUserId: ObjectId }>({ toUserId: 1 })
         .toArray() ?? [],
     ]);
@@ -208,15 +266,96 @@ export class DiscoveryService {
       excluded.set(toUserId.toString(), toUserId);
     }
 
+    const now = Date.now();
+    // A month-old interaction contributes half as much. Conversations
+    // strengthen an existing match without inspecting anything people wrote.
+    const recency = (date: Date) => 2 ** (-Math.max(0, now - date.getTime()) / (30 * 86_400_000));
+    const partners = new Map<string, { id: ObjectId; weight: number }>();
+    const unmatched = new Set<string>();
     for (const match of matches) {
       for (const participant of match.participants) {
         if (!participant.equals(currentUserId)) {
-          excluded.set(participant.toString(), participant);
+          const id = participant.toString();
+          if (match.status === "active") {
+            excluded.set(id, participant);
+            partners.set(id, {
+              id: participant,
+              weight: (match.lastMessageAt ? 2 : 1.5) * recency(match.lastMessageAt ?? match.matchedAt),
+            });
+          } else {
+            unmatched.add(id);
+          }
         }
       }
     }
 
-    return Array.from(excluded.values());
+    // Include matches made on calls. Count each partner only once.
+    const history = [
+      ...Array.from(partners.values()).sort((a, b) => b.weight - a.weight).slice(0, 16),
+      ...likes.filter(({ toUserId }) => !partners.has(String(toUserId)) && !unmatched.has(String(toUserId)))
+        .slice(0, 32).map((like) => ({ id: like.toUserId, weight: recency(like.createdAt) })),
+    ];
+    return {
+      excludedUserIds: Array.from(excluded.values()), history,
+      passes: passes.slice(0, 24).map((pass) => pass.toUserId),
+    };
+  }
+
+  private async rankInterests(
+    viewer: ObjectId,
+    candidates: Profile[],
+    history: { id: ObjectId; weight: number }[],
+    passes: ObjectId[],
+    blocked: ObjectId[],
+  ) {
+    const omit = new Set(blocked.map(String));
+    const profiles = await this.profilesCollection
+      .find({
+        userId: { $in: [viewer, ...history.map((item) => item.id), ...passes].filter((id) => !omit.has(String(id))) },
+        visibility: "active",
+      })
+      .project<Pick<Profile, "userId" | "interests">>({ userId: 1, interests: 1 })
+      .toArray();
+    const active = new Map(profiles.map((p) => [String(p.userId), p]));
+    const resolve = (ids: ObjectId[]) => ids.flatMap((id) => {
+      const profile = active.get(String(id));
+      return profile ? [profile] : [];
+    });
+    const liked = history.flatMap(({ id, weight }) => {
+      const profile = active.get(String(id));
+      return profile ? [{ ...profile, weight }] : [];
+    });
+    const skipped = resolve(passes);
+    const topics = candidates.map((p) => p.interests);
+    const own = active.get(String(viewer))?.interests ?? [];
+    const protectedTags = new Set([...own, ...liked.flatMap((p) => p.interests)]
+      .map(interestKey));
+    // A single pass is ambiguous. Only repeated patterns contribute,
+    // and never infer a dislike for a stated or positively observed topic.
+    const counts = new Map<string, number>();
+    const skippedTopics = skipped.map((p) =>
+      [...new Set(p.interests.map(interestKey))]
+        .filter((tag) => tag && !protectedTags.has(tag)),
+    );
+    for (const tags of skippedTopics) {
+      for (const tag of tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    const negatives = skippedTopics.map((tags) => tags.filter((tag) => counts.get(tag)! >= 3))
+      .filter((tags) => tags.length);
+    const ids = candidates.map((p) => p.userId);
+    const [collaborative, reciprocal] = await Promise.all([
+      collaborativeScores(
+        this.likesCollection, this.profilesCollection, viewer, liked.map((p) => p.userId), ids, blocked,
+      ),
+      reciprocalScores(this.likesCollection, this.profilesCollection, viewer, own, ids),
+    ]);
+    return {
+      own,
+      similarity: interestSimilarities(own, topics, liked),
+      avoid: negatives.length >= 3 ? interestSimilarities([], topics, negatives) : undefined,
+      collaborative,
+      reciprocal,
+    };
   }
 
   /**
@@ -229,23 +368,25 @@ export class DiscoveryService {
     limit: number,
     cursor?: string,
   ): Promise<Profile[]> {
-    // Add geospatial query
-    const geoQuery = {
-      ...query,
-      location: {
-        $near: {
-          $geometry: location,
-          $maxDistance: maxDistance * 1000, // Convert km to meters
-        },
-      },
+    const now = new Date();
+    const base = cursor ? { ...query, _id: { $gt: new ObjectId(cursor) } } : query;
+    // MongoDB permits one $near field per query. Merge the two disjoint
+    // indexes by effective distance without ever changing the GPS record.
+    const near = { $near: { $geometry: location, $maxDistance: maxDistance * 1000 } };
+    const [local, visiting] = await Promise.all([
+      this.profilesCollection.find({
+        ...base, location: near,
+        $or: [{ destination: { $exists: false } }, { travelUntil: { $lte: now } }],
+      }).limit(limit).toArray(),
+      this.profilesCollection.find({
+        ...base, "destination.location": near, travelUntil: { $gt: now },
+      }).limit(limit).toArray(),
+    ]);
+    const km = (p: Profile) => {
+      const [lon, lat] = (trip(p, now)?.location ?? p.location).coordinates;
+      return calculateDistance(location.coordinates[1], location.coordinates[0], lat, lon);
     };
-
-    // Add cursor pagination
-    if (cursor) {
-      geoQuery._id = { $gt: new ObjectId(cursor) };
-    }
-
-    return await this.profilesCollection.find(geoQuery).limit(limit).toArray();
+    return [...local, ...visiting].sort((a, b) => km(a) - km(b)).slice(0, limit);
   }
 
   /**
@@ -271,38 +412,23 @@ export class DiscoveryService {
    * Get media for multiple profiles
    */
   private async getMediaForProfiles(
-    profileIds: ObjectId[],
+    userIds: ObjectId[],
   ): Promise<Map<string, Media[]>> {
-    const userIds = await this.profilesCollection
-      .find({ _id: { $in: profileIds } })
-      .project({ userId: 1 })
-      .toArray();
-
-    const userIdMap = new Map(userIds.map((p) => [p._id.toString(), p.userId]));
-
     const media = await this.mediaCollection
       .find({
-        userId: { $in: Array.from(userIdMap.values()) },
+        userId: { $in: userIds },
         mediaType: { $in: ["profile_image", "profile_video"] },
         moderationStatus: "approved",
       })
       .sort({ createdAt: 1, _id: 1 }) // The first photo is the cover everywhere
       .toArray();
 
-    // Group media by profile ID
     const mediaMap = new Map<string, Media[]>();
-    for (const m of media) {
-      const profileId = Array.from(userIdMap.entries()).find(([_, userId]) =>
-        userId.equals(m.userId),
-      )?.[0];
-      if (profileId) {
-        if (!mediaMap.has(profileId)) {
-          mediaMap.set(profileId, []);
-        }
-        mediaMap.get(profileId)!.push(m);
-      }
+    for (const item of media) {
+      const id = item.userId.toString();
+      if (!mediaMap.has(id)) mediaMap.set(id, []);
+      mediaMap.get(id)!.push(item);
     }
-
     return mediaMap;
   }
 
@@ -320,26 +446,21 @@ export class DiscoveryService {
   /**
    * Convert profile to discovery candidate with ranking
    */
-  private async profileToCandidate(
+  private visibleDistance(profile: Profile, filters: DiscoveryFilters, hidden: boolean) {
+    if (hidden || filters.traveling || trip(profile) || !filters.location || !hasKnownLocation(profile.location)) return undefined;
+    return calculateDistance(
+      filters.location.coordinates[1], filters.location.coordinates[0],
+      profile.location.coordinates[1], profile.location.coordinates[0],
+    );
+  }
+
+  private profileToCandidate(
     profile: Profile,
     media: Media[],
-    filters: DiscoveryFilters,
-    hidesDistance: boolean,
-  ): Promise<DiscoveryCandidate> {
-    // Calculate distance if location provided
-    let distance: number | undefined;
-    if (!hidesDistance && filters.location && hasKnownLocation(profile.location)) {
-      distance = calculateDistance(
-        filters.location.coordinates[1],
-        filters.location.coordinates[0],
-        profile.location.coordinates[1],
-        profile.location.coordinates[0],
-      );
-    }
-
-    // Calculate match score
-    const matchScore = this.calculateMatchScore(profile, filters, distance);
-
+    distance: number | undefined,
+    matchScore: number,
+  ): DiscoveryCandidate {
+    const destination = trip(profile);
     // Format prompts
     const prompts = profile.prompts.map((p) => ({
       question: p.question,
@@ -364,67 +485,42 @@ export class DiscoveryService {
       distance,
       completionScore: profile.completionScore,
       isVerified: profile.verificationStatus === "verified",
+      traveling: Boolean(destination),
       location: {
-        city: profile.city,
-        country: profile.country,
+        city: (destination ?? profile).city,
+        country: (destination ?? profile).country,
       },
       matchScore,
     };
   }
 
-  /**
-   * Calculate match score based on multiple factors
-   */
-  private calculateMatchScore(
+  /** What the compatibility score is made of, each between 0 and 1 */
+  private matchSignals(
     profile: Profile,
     filters: DiscoveryFilters,
     distance?: number,
-  ): number {
-    const weights = DEFAULT_DISCOVERY_CONFIG.rankingWeights;
-    let score = 0;
-
-    // Distance score (closer is better)
-    if (distance !== undefined && filters.maxDistance) {
-      const distanceScore = Math.max(
-        0,
-        100 - (distance / filters.maxDistance) * 100,
-      );
-      score += distanceScore * weights.distance;
-    } else {
-      // If no location filter, give neutral score
-      score += 50 * weights.distance;
+    similarity?: number,
+  ) {
+    let interests = similarity ?? 0.5;
+    if (filters.interests?.length) {
+      const common = profile.interests.filter((i) => filters.interests!.includes(i)).length;
+      const requested = Math.min(1, common / filters.interests.length);
+      // Explicit search terms retain priority over inferred preferences.
+      interests = similarity === undefined ? requested : 0.75 * requested + 0.25 * similarity;
     }
-
-    // Common interests score
-    if (filters.interests && filters.interests.length > 0) {
-      const commonInterests = profile.interests.filter((i) =>
-        filters.interests!.includes(i),
-      ).length;
-      const interestScore = Math.min(
-        100,
-        (commonInterests / filters.interests.length) * 100,
-      );
-      score += interestScore * weights.interests;
-    } else {
-      // If no interest filter, give neutral score
-      score += 50 * weights.interests;
-    }
-
-    // Profile completion score
-    score += profile.completionScore * weights.completion;
-
-    // Verification score
-    const verificationScore =
-      profile.verificationStatus === "verified" ? 100 : 0;
-    score += verificationScore * weights.verification;
-
-    // Activity score (based on last update)
-    const daysSinceUpdate =
-      (Date.now() - profile.updatedAt.getTime()) / (1000 * 60 * 60 * 24);
-    const activityScore = Math.max(0, 100 - daysSinceUpdate * 5); // Decay 5 points per day
-    score += activityScore * weights.activity;
-
-    return Math.round(score);
+    // Use actual app visits, falling back to edits for legacy profiles.
+    const lastVisit = profile.lastActiveAt ?? profile.updatedAt;
+    const inactiveDays = Math.max(0, (Date.now() - lastVisit.getTime()) / 86_400_000);
+    return {
+      // Neutral without a location
+      distance: distance !== undefined && filters.maxDistance
+        ? Math.max(0, 1 - distance / filters.maxDistance)
+        : 0.5,
+      interests,
+      completion: profile.completionScore / 100,
+      verification: profile.verificationStatus === "verified" ? 1 : 0,
+      activity: Math.max(0, 1 - inactiveDays / 20),
+    };
   }
 }
 

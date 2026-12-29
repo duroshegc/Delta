@@ -5,14 +5,16 @@ import type { ObjectId } from "mongodb";
  */
 
 /**
- * Free delts. The weekly top-up (50, never past 200) is added by the worker:
+ * Free delts. The weekly top-up (10, up to 30 free) is added by the worker:
  * keep these in step with apps/workers/src/allowance.rs.
  */
-export const WELCOME_DELTS = 100;
+export const WELCOME_DELTS = 30;
 export const ALLOWANCE_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type WalletTransactionType =
   | "purchase"
+  | "travel"
+  | "perk"
   | "bonus"
   | "reservation"
   | "settlement"
@@ -37,6 +39,7 @@ export interface Wallet {
   reservedBalance: number;
   lifetimePurchased: number;
   lifetimeSpent: number;
+  freeSpendThreshold?: number;
   lastRechargeAt?: Date;
   /** When the worker next adds the weekly free delts */
   nextAllowanceAt?: Date;
@@ -95,6 +98,12 @@ export interface TokenPackage {
 
 export const TOKEN_PACKAGES: TokenPackage[] = [
   {
+    id: "mini_40",
+    productId: "delta_tokens_40",
+    platformProductIds: { ios: "com.delta.tokens.40", android: "delta_tokens_40" },
+    name: "Mini", tokens: 40, bonusTokens: 0, priceCents: 199, currency: "USD",
+  },
+  {
     id: "starter_100",
     productId: "delta_tokens_100",
     platformProductIds: {
@@ -103,7 +112,7 @@ export const TOKEN_PACKAGES: TokenPackage[] = [
     },
     name: "Starter",
     tokens: 100,
-    bonusTokens: 0,
+    bonusTokens: 10,
     priceCents: 499,
     currency: "USD",
   },
@@ -132,6 +141,12 @@ export const TOKEN_PACKAGES: TokenPackage[] = [
     bonusTokens: 100,
     priceCents: 1999,
     currency: "USD",
+  },
+  {
+    id: "elite_2000",
+    productId: "delta_tokens_2000",
+    platformProductIds: { ios: "com.delta.tokens.2000", android: "delta_tokens_2000" },
+    name: "Elite", tokens: 2000, bonusTokens: 0, priceCents: 4999, currency: "USD",
   },
 ];
 

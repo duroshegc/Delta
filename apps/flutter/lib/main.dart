@@ -10,6 +10,7 @@ import 'core/theme/app_theme.dart';
 import 'core/theme/appearance.dart';
 import 'features/auth/auth_provider.dart';
 import 'features/live_match/incoming_call.dart';
+import 'features/live_match/power_hour_alert.dart';
 import 'features/wallet/store.dart';
 import 'navigation/app_router.dart';
 
@@ -91,7 +92,7 @@ class _DeltaAppState extends ConsumerState<DeltaApp> with WidgetsBindingObserver
       theme: buildDeltaTheme(),
       themeAnimationDuration: Duration.zero,
       routerConfig: ref.watch(appRouterProvider),
-      builder: (_, child) => IncomingCallLayer(child: child!),
+      builder: (_, child) => IncomingCallLayer(child: PowerHourAlertLayer(child: child!)),
     );
   }
 }

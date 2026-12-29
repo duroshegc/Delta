@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -12,7 +13,11 @@ import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/screen_backdrop.dart';
 import '../../matches_chat/matches_provider.dart';
 import '../../profile/profile_provider.dart';
+import '../../profile/widgets/travel_mode.dart';
+import '../../wallet/wallet_provider.dart';
+import 'dart:async';
 import '../discovery_provider.dart';
+import '../widgets/extras_sheet.dart';
 import '../widgets/swipe_card.dart';
 import 'match_screen.dart';
 
@@ -26,6 +31,21 @@ class DiscoveryScreen extends ConsumerStatefulWidget {
 class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
   SwipeDirection? _externalAction;
   bool _locating = false;
+  Timer? _expiry;
+  DateTime? _scheduled;
+
+  void _scheduleExpiry(DateTime? until) {
+    if (_scheduled == until) return;
+    _expiry?.cancel();
+    _scheduled = until;
+    if (until == null || !until.isAfter(DateTime.now())) return;
+    _expiry = Timer(until.difference(DateTime.now()) + const Duration(seconds: 1), () {
+      if (!mounted) return;
+      setState(() {});
+      ref.read(discoveryProvider.notifier).load();
+    });
+  }
+  DateTime? _pausedAt;
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -33,7 +53,13 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     super.initState();
     // A sleeping phone can miss the start of the new day.
     _lifecycle = AppLifecycleListener(
+      onPause: () => _pausedAt = DateTime.now(),
       onResume: () {
+        final paused = _pausedAt;
+        _pausedAt = null;
+        if (paused != null && DateTime.now().difference(paused) >= const Duration(minutes: 5)) {
+          ref.read(profileProvider.notifier).refreshLocation();
+        }
         if ((ref.read(discoveryProvider).likes?.left ?? 1) <= 0) {
           ref.read(discoveryProvider.notifier).load();
         }
@@ -44,6 +70,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
 
   @override
   void dispose() {
+    _expiry?.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -55,16 +82,14 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     final profile = ref.read(profileProvider.notifier);
     if (ref.read(profileProvider).profile == null) await profile.load();
     if (!mounted) return;
-    if (await profile.refreshLocation() && mounted) {
-      ref.read(discoveryProvider.notifier).load();
-    }
+    await profile.refreshLocation();
   }
 
   Future<void> _shareLocation() async {
     setState(() => _locating = true);
     try {
       await ref.read(profileProvider.notifier).shareLocation();
-      if (mounted) await ref.read(discoveryProvider.notifier).load();
+      // The profile listener refreshes the deck when coordinates change.
     } catch (err) {
       if (!mounted) return;
       final blocked = err is LocationException && err.problem == LocationProblem.blocked;
@@ -88,6 +113,9 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
   Future<void> _handleSwipe(SwipeDirection direction) async {
     try {
       await ref.read(discoveryProvider.notifier).swipe(direction);
+      if (mounted && direction == SwipeDirection.superLike) {
+        ref.read(walletProvider.notifier).load();
+      }
     } catch (err) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -99,7 +127,21 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(discoveryProvider);
+    final unread = ref.watch(matchesProvider.select((s) => s.matches.any((m) => m.unread)));
     final profile = ref.watch(profileProvider.select((s) => s.profile));
+
+    _scheduleExpiry(profile?.travelUntil);
+    ref.listen(profileProvider.select((s) => s.profile), (before, after) {
+      if (before != null && after != null && before.userId == after.userId &&
+          (before.destination != after.destination || before.travelUntil != after.travelUntil ||
+           before.latitude != after.latitude || before.longitude != after.longitude ||
+           before.distanceKm != after.distanceKm || before.ageMin != after.ageMin ||
+           before.ageMax != after.ageMax || before.gender != after.gender ||
+           !listEquals(before.interestedIn, after.interestedIn) ||
+           !listEquals(before.interests, after.interests))) {
+        ref.read(discoveryProvider.notifier).load();
+      }
+    });
 
     ref.listen<DiscoveryState>(discoveryProvider, (prev, next) {
       final match = next.lastMatch;
@@ -134,6 +176,17 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                     ),
                   ),
                   IconButton(
+                    tooltip: 'Extras',
+                    icon: const Icon(Icons.auto_awesome_rounded),
+                    onPressed: () => openExtras(context),
+                  ),
+                  if (profile != null)
+                    IconButton(
+                      tooltip: 'Travel Mode',
+                      icon: const Icon(Icons.flight_takeoff_rounded),
+                      onPressed: () => openTravelMode(context),
+                    ),
+                  IconButton(
                     tooltip: 'Refresh',
                     onPressed: state.loading
                         ? null
@@ -143,8 +196,20 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                 ],
               ),
             ),
-            if (profile != null && !profile.hasLocation)
+            if (profile?.visiting case final city?)
+              TextButton.icon(
+                icon: const Icon(Icons.flight_land),
+                label: Text('Exploring $city', overflow: TextOverflow.ellipsis),
+                onPressed: () => openTravelMode(context),
+              )
+            else if (profile != null && !profile.hasLocation)
               _LocationBanner(busy: _locating, onTap: _shareLocation),
+            if (!state.filter.everyone)
+              TextButton.icon(
+                icon: const Icon(Icons.close_rounded),
+                label: Text(state.filter.likedYou ? 'People who liked you' : 'Filters are on'),
+                onPressed: () => ref.read(discoveryProvider.notifier).show(const DeckFilter()),
+              ),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
@@ -152,10 +217,10 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                     ? EmptyState(
                         icon: Icons.nightlight_outlined,
                         title: "That's all for today",
-                        message: 'You can see more people ${state.likes!.moreIn}. Meanwhile, '
-                            'you can meet someone live.',
-                        actionLabel: 'Go live',
-                        onAction: () => context.go('/live'),
+                        message: 'You can see more people ${state.likes!.moreIn}. '
+                            "${unread ? 'You have unread messages.' : 'You can still meet someone live.'}",
+                        actionLabel: unread ? 'Read messages' : 'Go live',
+                        onAction: () => context.go(unread ? '/matches' : '/live'),
                       )
                     : state.loading && state.cards.isEmpty
                     ? Center(child: CircularProgressIndicator(color: AppColors.primary))
@@ -170,11 +235,14 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                         : state.cards.isEmpty
                             ? EmptyState(
                                 icon: Icons.style_outlined,
-                                title: "You've met everyone for now",
-                                message: 'New people join all the time. Meanwhile, '
-                                    'you can meet someone live.',
-                                actionLabel: 'Go live',
-                                onAction: () => context.go('/live'),
+                                title: state.filter.everyone
+                                    ? "You've met everyone for now"
+                                    : 'Nobody else here for now',
+                                message: unread
+                                    ? 'You have unread messages from your matches.'
+                                    : 'Try a free surprise call or choose a shared interest.',
+                                actionLabel: unread ? 'Read messages' : 'Go live',
+                                onAction: () => context.go(unread ? '/matches' : '/live'),
                               )
                             : Stack(
                                 fit: StackFit.expand,
@@ -187,6 +255,8 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                                       card: entry.value,
                                       isTop: isTop,
                                       onSwipe: _handleSwipe,
+                                      confirmSuperLike: () =>
+                                          confirmSuperLike(context, ref, entry.value.displayName),
                                       externalAction: isTop ? _externalAction : null,
                                       onExternalActionConsumed: () =>
                                           setState(() => _externalAction = null),
@@ -196,6 +266,14 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                               ),
               ),
             ),
+            if (state.doneForToday)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+                child: TextButton(
+                  onPressed: () => openExtras(context),
+                  child: Text('Get 10 more likes for ${Perk.likes.cost} delts'),
+                ),
+              ),
             if (state.cards.isNotEmpty && !state.doneForToday)
               Padding(
                 padding: const EdgeInsets.fromLTRB(

@@ -187,13 +187,14 @@ export const walletRoutes = new Elysia({ prefix: "/wallet" })
     async (context) => {
       const { user, body } = context as any;
       const validatedBody = createReservationSchema.parse(body);
+      if (validatedBody.action === "live_match") throw new ValidationError("Start a live search to reserve delts");
       const walletService = new WalletService(getDatabase());
       const result = await walletService.createReservation({
         userId: new ObjectId(user.userId),
         amount: validatedBody.amount,
         action: validatedBody.action,
         sessionId: validatedBody.sessionId,
-        idempotencyKey: validatedBody.idempotencyKey,
+        idempotencyKey: `manual:${user.userId}:${validatedBody.idempotencyKey}`,
         ttlSeconds: validatedBody.ttlSeconds,
       });
 
@@ -241,10 +242,11 @@ export const walletRoutes = new Elysia({ prefix: "/wallet" })
 
       const validatedBody = reservationActionSchema.parse(body);
       const walletService = new WalletService(getDatabase());
+      await walletService.assertManualReservation(new ObjectId(user.userId), new ObjectId(params.reservationId));
       const result = await walletService.settleReservation(
         new ObjectId(user.userId),
         new ObjectId(params.reservationId),
-        validatedBody.idempotencyKey,
+        `manual-settle:${user.userId}:${params.reservationId}:${validatedBody.idempotencyKey}`,
       );
 
       return {
@@ -279,10 +281,11 @@ export const walletRoutes = new Elysia({ prefix: "/wallet" })
 
       const validatedBody = reservationActionSchema.parse(body);
       const walletService = new WalletService(getDatabase());
+      await walletService.assertManualReservation(new ObjectId(user.userId), new ObjectId(params.reservationId));
       const result = await walletService.releaseReservation(
         new ObjectId(user.userId),
         new ObjectId(params.reservationId),
-        validatedBody.idempotencyKey,
+        `manual-release:${user.userId}:${params.reservationId}:${validatedBody.idempotencyKey}`,
       );
 
       return {

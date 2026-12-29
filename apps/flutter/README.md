@@ -102,3 +102,11 @@ See [TODO.md](../../TODO.md).
 `bun run db:seed --for you@example.com` in `apps/backend` fills a **development** database with
 realistic members, matches and chats for that account. The photos are stock pictures, so do not use
 them on a live service or in store screenshots.
+
+## Power Hour alerts
+
+Members hear about Power Hour three hours before, ten minutes before and when it starts. With the app
+closed that is a push notification from the API; with it open it is a banner at the top of the screen
+(`lib/features/live_match/power_hour_alert.dart`), never both. The banner waits until a call is over and
+stays away from the Live screen, which says it already. "Power Hour" under Settings switches off the
+push notifications.

@@ -3,7 +3,7 @@ import type { DatingIntent } from "./database";
 
 /**
  * "interests": pick what to talk about, for delts.
- * "random": free, with whoever is there.
+ * "random": with whoever is there. A few a day are free, then 3 delts.
  */
 export type LiveMatchMode = "interests" | "random";
 
@@ -44,6 +44,8 @@ export interface LiveMatchTicket {
   intent: DatingIntent;
   interests: string[];
   poolKeys: string[];
+  /** Started during Power Hour: the call is free for both people */
+  powerHour?: boolean;
   /** Only when the call costs delts */
   reservationId?: ObjectId;
   matchedTicketId?: ObjectId;
@@ -63,8 +65,11 @@ export interface LiveSession {
   participants: ObjectId[];
   ticketIds: ObjectId[];
   reservationIds: ObjectId[];
+  reservationOwners?: ObjectId[];
   status: LiveSessionStatus;
   billingStatus: LiveSessionBillingStatus;
+  /** Free for both, and not counted as one of the free calls of the day */
+  powerHour?: boolean;
   mode?: LiveSessionMode;
   /** Only on direct calls: the chat it was made from */
   conversationId?: ObjectId;

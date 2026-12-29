@@ -27,7 +27,7 @@
 		<key>NSCameraUsageDescription</key>
 		<string>Delta uses your camera for live video matching and profile photos.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
-		<string>Delta uses your approximate location to show you people nearby.</string>
+		<string>Delta updates your approximate profile location to find nearby people in discovery and apply distance limits before live calls.</string>
 		<key>NSMicrophoneUsageDescription</key>
 		<string>Delta uses your microphone for live video matching.</string>
 		<key>NSPhotoLibraryUsageDescription</key>

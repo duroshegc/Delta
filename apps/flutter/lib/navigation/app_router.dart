@@ -134,6 +134,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 builder: (_, _) => const LiveEntryScreen(),
                 routes: [
                   _Screen(
+                    path: 'packages',
+                    builder: (_, _) => const TokenPackagesScreen(fromLive: true),
+                  ),
+                  _Screen(
                     path: 'report/:userId',
                     builder: (_, state) => ReportUserScreen(
                       userId: state.pathParameters['userId']!,

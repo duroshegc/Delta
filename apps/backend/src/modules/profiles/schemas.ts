@@ -91,9 +91,12 @@ export const profileUpdateSchema = z.object({
     .max(500, "Distance cannot exceed 500km")
     .optional(),
   interests: z
-    .array(z.string().min(1).max(50).trim())
-    .min(3, "Must have at least 3 interests")
+    .array(z.string().trim().min(1).max(50).transform((tag) => tag.replace(/\s+/g, " ")))
     .max(10, "Cannot have more than 10 interests")
+    .transform((tags) => tags.filter((tag, i) =>
+      tags.findIndex((other) => other.toLowerCase() === tag.toLowerCase()) === i,
+    ))
+    .refine((tags) => tags.length >= 3, "Choose at least 3 different interests")
     .optional(),
   prompts: z
     .array(profilePromptSchema)
