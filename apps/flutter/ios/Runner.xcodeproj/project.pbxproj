@@ -291,7 +291,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "if [ \"$CONFIGURATION\" != Debug ]; then\n  \"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run\"\nfi\n";
+			shellScript = "[ \"$CONFIGURATION\" = Debug ] && exit 0\n# Flutter keeps the packages in its own build folder, Xcode in DerivedData\nfor packages in \"$FLUTTER_APPLICATION_PATH/build/ios/SourcePackages\" \"${BUILD_DIR%/Build/*}/SourcePackages\"; do\n  run=\"$packages/checkouts/firebase-ios-sdk/Crashlytics/run\"\n  if [ -f \"$run\" ]; then\n    \"$run\"\n    exit\n  fi\ndone\necho \"warning: Crashlytics was not found, so crash reports of this build will be hard to read\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
