@@ -77,7 +77,8 @@ class _WalletHomeScreenState extends ConsumerState<WalletHomeScreen> {
                                       textBaseline: TextBaseline.alphabetic,
                                       children: [
                                         Text(
-                                          '${balance?.balance ?? 0}',
+                                          // Not 0 when it could not be loaded: paid delts would seem lost.
+                                          '${balance?.balance ?? '–'}',
                                           style: AppTypography.display.copyWith(
                                             color: AppColors.ink,
                                             fontSize: 52,

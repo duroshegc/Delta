@@ -226,7 +226,7 @@ class _PlanCard extends StatelessWidget {
           ),
           if (!running && price?.firstMonth != null)
             Text(
-              'First month ${price!.firstMonth}',
+              'First month ${price!.firstMonth}, then ${price.monthly} a month until you cancel',
               style: AppTypography.bodyMedium.copyWith(color: AppColors.success),
             )
           else if (!running && (price?.cheaperStart ?? false))

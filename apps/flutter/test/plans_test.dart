@@ -6,6 +6,7 @@ import 'package:delta_flutter/features/profile/profile_models.dart';
 import 'package:delta_flutter/features/profile/profile_provider.dart';
 import 'package:delta_flutter/features/wallet/plan_price.dart';
 import 'package:delta_flutter/features/wallet/screens/plans_screen.dart';
+import 'package:delta_flutter/features/wallet/screens/wallet_home_screen.dart';
 import 'package:delta_flutter/features/wallet/store.dart';
 import 'package:delta_flutter/features/wallet/wallet_provider.dart';
 import 'package:dio/dio.dart';
@@ -15,6 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:in_app_purchase_android/billing_client_wrappers.dart';
 import 'package:in_app_purchase_android/in_app_purchase_android.dart';
+import 'package:in_app_purchase_storekit/in_app_purchase_storekit.dart';
+import 'package:in_app_purchase_storekit/store_kit_2_wrappers.dart';
 
 const _plus = 'com.delta.plus.monthly';
 const _pro = 'com.delta.pro.monthly';
@@ -117,6 +120,13 @@ PurchaseDetails _purchase(PurchaseStatus status) => PurchaseDetails(
       transactionDate: null,
       status: status,
     )..pendingCompletePurchase = true;
+
+class _Unreachable implements WalletApi {
+  @override
+  Future<Never> fetchWallet() async => throw Exception('offline');
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   late _Store store;
@@ -225,5 +235,55 @@ void main() {
     final plain = PlanPrice.of(details([offer('base', [full])]))!;
     expect((plain.firstMonth, plain.monthly), (null, '3,99 €'));
     expect(PlanPrice.of(const []), isNull);
+  });
+
+  test('shows what the first month costs at the App Store', () {
+    ProductDetails product({int months = 1}) => AppStoreProduct2Details.fromSK2Product(SK2Product(
+          id: _plus, displayName: '', description: '', price: 3.99, displayPrice: '3,99 €',
+          type: SK2ProductType.autoRenewable,
+          priceLocale: SK2PriceLocale(currencyCode: 'EUR', currencySymbol: '€'),
+          subscription: SK2SubscriptionInfo(
+            subscriptionGroupID: '1',
+            subscriptionPeriod:
+                const SK2SubscriptionPeriod(value: 1, unit: SK2SubscriptionPeriodUnit.month),
+            promotionalOffers: [
+              SK2SubscriptionOffer(
+                price: 1.99, type: SK2SubscriptionOfferType.introductory,
+                period: const SK2SubscriptionPeriod(value: 1, unit: SK2SubscriptionPeriodUnit.month),
+                periodCount: months, paymentMode: SK2SubscriptionOfferPaymentMode.payAsYouGo,
+              ),
+            ],
+          ),
+        ));
+    expect(PlanPrice.of([product()], introEligible: true)!.firstMonth, '1,99 €');
+    expect(PlanPrice.of([product()])!.firstMonth, isNull);
+    final longer = PlanPrice.of([product(months: 3)], introEligible: true)!;
+    expect((longer.firstMonth, longer.cheaperStart), (null, true));
+  });
+
+  test('writes a price like the store does', () {
+    expect(priceLike(r'$3.99', 3.99, 1.99), r'$1.99');
+    expect(priceLike(r'$3.99', 3.99, 0.5), r'$0.50');
+    expect(priceLike('¥600', 600, 300), '¥300');
+    expect(priceLike('₩12,000', 12000, 6000), '₩6,000');
+    expect(priceLike('Rp 129.000', 129000, 59000), 'Rp 59.000');
+    expect(priceLike('1.299,99 kr', 1299.99, 1099), '1.099,00 kr');
+    expect(priceLike('KWD 1.500', 1.5, 0.75), 'KWD 0.750');
+    expect(priceLike(r'$4', 4, 1.99), isNull);
+    expect(priceLike('٣٫٩٩', 3.99, 1.99), isNull);
+  });
+
+  testWidgets('a balance that could not be loaded is not shown as 0 delts', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authProvider.overrideWith(_SignedIn.new),
+        profileProvider.overrideWith(_Profile.new),
+        walletApiProvider.overrideWithValue(_Unreachable()),
+      ],
+      child: const MaterialApp(home: WalletHomeScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('–'), findsOneWidget);
+    expect(find.text('0'), findsNothing);
   });
 }
