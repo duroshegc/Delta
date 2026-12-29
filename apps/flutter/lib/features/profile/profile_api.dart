@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../core/api/api_client.dart';
 import '../../core/location.dart';
 import 'profile_models.dart';
+import 'verification_camera.dart';
 
 class ProfileApi {
   ProfileApi(this._client);
@@ -171,15 +172,37 @@ class ProfileApi {
     );
   }
 
-  Future<void> sendSelfie(List<int> bytes) =>
-      _upload(bytes, 'selfie.jpg', 'verification_selfie', '/delta/verification');
+  /// What to do in the verification video. Good for one video, for five minutes.
+  Future<VerificationTask> startVerification() async {
+    final res = await _client.dio.post<Map<String, dynamic>>('/media/verification');
+    return VerificationTask(
+      id: res.data!['id'].toString(),
+      steps: [for (final step in res.data!['steps'] as List) step.toString()],
+    );
+  }
+
+  Future<void> sendVerification(
+    FilmedVideo film, {
+    required String challengeId,
+    required int seconds,
+  }) =>
+      _upload(
+        film.bytes,
+        film.mimeType == 'video/quicktime' ? 'verification.mov' : 'verification.mp4',
+        'verification_video',
+        '/delta/verification',
+        mimeType: film.mimeType,
+        extra: {'duration': seconds, 'challengeId': challengeId},
+      );
 
   Future<Map<String, dynamic>> _upload(
     List<int> bytes,
     String fileName,
     String mediaType,
-    String folder,
-  ) async {
+    String folder, {
+    String mimeType = 'image/jpeg',
+    Map<String, Object> extra = const {},
+  }) async {
     final authRes = await _client.dio.post<Map<String, dynamic>>(
       '/media/upload-auth',
       data: {'mediaType': mediaType},
@@ -207,10 +230,11 @@ class ProfileApi {
         'url': uploaded['url'],
         'thumbnailUrl': uploaded['thumbnailUrl'] ?? uploaded['url'],
         'mediaType': mediaType,
-        'mimeType': 'image/jpeg',
+        'mimeType': mimeType,
         'size': uploaded['size'],
-        'width': uploaded['width'],
-        'height': uploaded['height'],
+        'width': ?uploaded['width'],
+        'height': ?uploaded['height'],
+        ...extra,
       },
     );
     return completeRes.data!;

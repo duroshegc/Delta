@@ -5,6 +5,7 @@ import '../../core/providers.dart';
 import '../auth/auth_provider.dart';
 import 'profile_api.dart';
 import 'profile_models.dart';
+import 'verification_camera.dart';
 
 class ProfileState {
   const ProfileState({
@@ -185,9 +186,22 @@ class ProfileNotifier extends Notifier<ProfileState> {
     await load();
   }
 
-  Future<void> sendSelfie(List<int> bytes) async {
-    await ref.read(profileApiProvider).sendSelfie(bytes);
-    await load();
+  /// Our team can decide at any time, so look again until they have.
+  Future<void> refreshVerification() async {
+    if (state.profile?.verification == Verification.pending) await load();
+  }
+
+  Future<VerificationTask> startVerification() => ref.read(profileApiProvider).startVerification();
+
+  Future<void> sendVerification(
+    FilmedVideo film, {
+    required String challengeId,
+    required int seconds,
+  }) async {
+    await ref
+        .read(profileApiProvider)
+        .sendVerification(film, challengeId: challengeId, seconds: seconds);
+    if (ref.mounted) await load();
   }
 
   Future<void> removePhoto(String photoId) async {

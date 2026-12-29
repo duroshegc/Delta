@@ -1,18 +1,12 @@
-import 'dart:typed_data';
-
 import 'package:delta_flutter/features/auth/auth_api.dart';
 import 'package:delta_flutter/features/auth/auth_provider.dart';
 import 'package:delta_flutter/features/auth/screens/sign_in_screen.dart';
-import 'package:delta_flutter/features/profile/profile_models.dart';
-import 'package:delta_flutter/features/profile/profile_provider.dart';
-import 'package:delta_flutter/features/profile/widgets/verification_card.dart';
 import 'package:delta_flutter/features/settings/screens/settings_screen.dart';
 import 'package:delta_flutter/features/settings/settings_api.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:image_picker/image_picker.dart';
 
 DioException _refused(String code, String message) {
   final request = RequestOptions();
@@ -66,16 +60,6 @@ class _FakeSettings implements SettingsApi {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Profile extends ProfileNotifier {
-  static final sent = <List<int>>[];
-
-  @override
-  ProfileState build() => const ProfileState();
-
-  @override
-  Future<void> sendSelfie(List<int> bytes) async => sent.add(bytes);
 }
 
 void main() {
@@ -148,43 +132,4 @@ void main() {
       },
     );
   }
-
-  testWidgets('a selfie is only taken after saying what happens to it', (tester) async {
-    _Profile.sent.clear();
-    var opened = 0;
-    Future<void> show(Verification status) => tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              profileProvider.overrideWith(_Profile.new),
-              takeSelfieProvider.overrideWithValue(() async {
-                opened++;
-                return XFile.fromData(Uint8List.fromList([1, 2, 3]));
-              }),
-            ],
-            child: MaterialApp(home: Scaffold(body: VerificationCard(status: status))),
-          ),
-        );
-
-    await show(Verification.none);
-    await tester.tap(find.text('Verify'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('we delete it'), findsOneWidget);
-    expect(opened, 0);
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Open camera'));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
-    await tester.pumpAndSettle();
-    expect(opened, 1);
-    expect(_Profile.sent, [
-      [1, 2, 3],
-    ]);
-
-    await show(Verification.pending);
-    await tester.pumpAndSettle();
-    expect(find.text('Verify'), findsNothing);
-    expect(find.text("We're checking your selfie"), findsOneWidget);
-  });
 }

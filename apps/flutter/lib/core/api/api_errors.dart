@@ -17,9 +17,8 @@ String getApiErrorMessage(Object? error, [String fallback = 'Something went wron
         }
       }
     }
-    if (error.message != null && error.message!.trim().isNotEmpty) {
-      return error.message!.trim();
-    }
+    // What Dio says about itself is for developers.
+    return error.response == null ? 'Check your connection and try again.' : fallback;
   }
   if (error is Exception) {
     final text = error.toString().replaceFirst(RegExp(r'^Exception:\s*'), '').trim();

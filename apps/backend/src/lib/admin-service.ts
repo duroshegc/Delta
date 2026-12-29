@@ -1,9 +1,10 @@
 import { ObjectId, type Db } from "mongodb";
 import { COLLECTIONS } from "../types/database";
 import type { Media } from "../types/media";
+import type { Profile } from "../types/profile";
 import type { AuditLog, ModerationCase, Report, StaffNote, TrustScore } from "../types/safety";
 import { hashPassword } from "./password";
-import { VerificationService } from "./verification-service";
+import { isVerification, VerificationService } from "./verification-service";
 import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from "../utils/errors";
 
 export type AdminRole =
@@ -242,10 +243,22 @@ export class AdminService {
         moderationStatus: { $ne: "rejected" },
       })
       .toArray();
+    const verified = new Map(
+      (
+        await this.db.collection<Profile>(COLLECTIONS.PROFILES)
+          .find({ userId: { $in: items.map((item) => item.userId) }, verificationStatus: "verified" })
+          .toArray()
+      ).map((profile) => [String(profile.userId), profile.verifiedPhotos?.map(String)]),
+    );
+    /** For someone verified, only what was checked says what they look like. */
+    const comparable = (photo: Media) =>
+      verified.get(String(photo.userId))?.includes(String(photo._id)) ?? true;
     return items.map((item) => ({
       id: item._id.toString(),
       userId: item.userId.toString(),
       userName: names.get(item.userId.toString()) || "",
+      steps: item.steps,
+      verifiedMember: verified.has(String(item.userId)),
       mediaType: item.mediaType,
       status: item.moderationStatus,
       url: item.url,
@@ -254,7 +267,7 @@ export class AdminService {
       submittedAt: item.createdAt,
       /** To compare with: is this the same person? */
       otherPhotos: photos
-        .filter((photo) => photo.userId.equals(item.userId) && !photo._id.equals(item._id))
+        .filter((photo) => photo.userId.equals(item.userId) && !photo._id.equals(item._id) && comparable(photo))
         .map((photo) => photo.url),
     }));
   }
@@ -267,6 +280,11 @@ export class AdminService {
     deleteFile: (fileId: string) => Promise<unknown>;
   }): Promise<Media> {
     const now = new Date();
+    const verification = new VerificationService(this.db);
+    const before = await this.db.collection<Media>(COLLECTIONS.MEDIA).findOne({ _id: input.mediaId });
+    if (before && isVerification(before.mediaType) && input.status === "approved") {
+      await verification.assertCanApprove(before.userId);
+    }
     const media = await this.db.collection<Media>(COLLECTIONS.MEDIA).findOneAndUpdate(
       { _id: input.mediaId },
       {
@@ -290,14 +308,14 @@ export class AdminService {
       metadata: { reason: input.notes },
     });
     if (
-      media.mediaType === "verification_selfie" &&
+      isVerification(media.mediaType) &&
       (input.status === "approved" || input.status === "rejected")
     ) {
-      await new VerificationService(this.db).decided(
-        media as Media,
-        input.status === "approved",
-        input.deleteFile,
-      );
+      await verification.decided(media as Media, input.status === "approved", input.deleteFile);
+    }
+    if (media.mediaType === "profile_image") {
+      if (input.status === "approved") await verification.photoApproved(media as Media);
+      else if (before?.moderationStatus === "approved") await verification.photoRemoved(media.userId);
     }
     return media as Media;
   }

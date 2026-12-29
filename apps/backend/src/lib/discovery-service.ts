@@ -146,6 +146,8 @@ export class DiscoveryService {
           + (likedViewer.has(id) ? 5 : 0)
           + 10 * (signals.reciprocal.get(id) ?? 0)
           - (outsideTheirRange ? 10 : 0)
+          // Shown less until someone checked that they are who their photos show.
+          - (profile.verificationStatus === "verified" ? 0 : 10)
           // New faces get a chance, and nobody is shown to everyone.
           + 6 / (1 + (profile.timesShown ?? 0) / 20);
         return { profile, interests: profile.interests, priority, matchScore, distance, values };

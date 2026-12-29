@@ -113,6 +113,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { conversationId: 1, createdAt: 1 } },
       { key: { conversationId: 1, _id: -1 } },
       { key: { senderId: 1 } },
+      { key: { senderId: 1, createdAt: -1 } },
       { key: { conversationId: 1, recipientIds: 1 } },
       { key: { moderationStatus: 1 } },
     ]);
@@ -189,6 +190,13 @@ export async function initializeDatabase(db: Db): Promise<void> {
     await createIndexes(db, COLLECTIONS.LIVE_SESSION_EVENTS, [
       { key: { sessionId: 1, createdAt: 1 } },
       { key: { type: 1 } },
+    ]);
+
+    // What someone was asked to do in their verification video
+    await ensureCollection(db, COLLECTIONS.VERIFICATION_CHALLENGES);
+    await createIndexes(db, COLLECTIONS.VERIFICATION_CHALLENGES, [
+      { key: { userId: 1 } },
+      { key: { expiresAt: 1 }, expireAfterSeconds: 86400 },
     ]);
 
     // Reports Collection

@@ -6,9 +6,9 @@
       `com.delta.tokens.40|100|250|600|2000` (App Store) and `delta_tokens_40|100|250|600|2000`
       (Google Play), set the
       Google Play keys on the API, then test with sandbox accounts on real phones.
-- [ ] **Someone to review photos, selfies and appeals.** New photos are hidden from others until a
-      moderator approves them under "Media review" in the dashboard. Selfies for the verified badge
-      wait there too, and people whose account was closed wait under "Appeals".
+- [ ] **Someone to review photos, videos and appeals.** New photos are hidden from others until a
+      moderator approves them under "Media review" in the dashboard. Verification videos
+      wait there too, and until one is approved that person has 5 likes and 20 messages a day, and people whose account was closed wait under "Appeals".
 - [ ] **Push notifications.** The Firebase project exists and Android works on an emulator. Set
       `FCM_SERVICE_ACCOUNT_JSON` on the production API, build with `firebase/android.json`, and see "Push
       notifications" in `apps/flutter/README.md` for what iPhones need. Until then a call only rings while the
@@ -18,8 +18,8 @@
       Settings opens them. Check that we own `delta.app`, which the support address uses.
 - [ ] **Android release key.** See "Release builds" in `apps/flutter/README.md`. Keep a backup.
 - [ ] **iPhone build.** Needs a Mac with Xcode and an Apple Developer account. Never run on iOS yet.
-- [ ] **Photo upload** tested with real ImageKit keys, including that a selfie is deleted once it has
-      been checked.
+- [ ] **Photo upload** tested with real ImageKit keys, and the verification video: filmed on a real
+      phone, played in the dashboard, and deleted once it has been checked.
 - [ ] **Store listings:** screenshots, descriptions, age rating. Do not use the demo photos, which are
       stock pictures.
 

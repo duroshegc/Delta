@@ -28,6 +28,7 @@ import { datingIntentSchema } from "../schemas/common";
 import { languageSignal, shareLanguage } from "./languages";
 import { connectionSignals } from "./recommendations";
 import { scoreOf, weightsFor, type Arm, type CallSignals } from "./ranking-model";
+import { trip } from "./travel";
 import { interestKey, interestSimilarities } from "./interest-model";
 import { buildParticipantKey, MatchingService } from "./matching-service";
 import {
@@ -103,6 +104,16 @@ interface SearchInput {
   scope?: "country" | "worldwide";
   interests: string[];
   idempotencyKey: string;
+}
+
+export interface CallerHint {
+  age: number;
+  city?: string;
+  country?: string;
+  intent?: string;
+  interests: string[];
+  languages: string[];
+  verified: boolean;
 }
 
 export interface LiveConnection {
@@ -391,7 +402,7 @@ export class LiveMatchService {
    */
   async checkIn(userId: ObjectId, ready: boolean): Promise<{
     openUntil: Date | null;
-    surprise: { ticketId: string; expiresAt: Date } | null;
+    surprise: { ticketId: string; expiresAt: Date; caller: CallerHint | null } | null;
   }> {
     const now = new Date();
     const open = await this.availabilityCollection.findOne({ userId, until: { $gt: now } });
@@ -403,7 +414,29 @@ export class LiveMatchService {
     const waiting = ring && (await this.waitingCaller(ring.ticketId, now));
     return {
       openUntil: open.until,
-      surprise: waiting ? { ticketId: ring.ticketId.toString(), expiresAt: ring.expiresAt } : null,
+      surprise: waiting
+        ? {
+            ticketId: ring.ticketId.toString(),
+            expiresAt: ring.expiresAt,
+            caller: await this.callerHint(waiting.userId),
+          }
+        : null,
+    };
+  }
+
+  /** What the other person is like, without a name or photo: those stay a surprise. */
+  private async callerHint(userId: ObjectId): Promise<CallerHint | null> {
+    const profile = await this.profilesCollection.findOne({ userId, visibility: "active" });
+    if (!profile) return null;
+    const { city, country } = trip(profile) ?? profile;
+    return {
+      age: calculateAge(profile.dateOfBirth),
+      city,
+      country,
+      intent: profile.intent,
+      interests: profile.interests ?? [],
+      languages: profile.languages ?? [],
+      verified: profile.verificationStatus === "verified",
     };
   }
 

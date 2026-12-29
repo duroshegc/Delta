@@ -173,6 +173,7 @@ export class AccountService {
       db.collection(COLLECTIONS.DAILY_ACTIVITY).deleteMany({ userId }),
       db.collection(COLLECTIONS.STAFF_NOTES).deleteMany({ userId }),
       db.collection(COLLECTIONS.APPEALS).deleteMany({ userId }),
+      db.collection(COLLECTIONS.VERIFICATION_CHALLENGES).deleteMany({ userId }),
       // The worker would otherwise keep adding delts every week.
       db.collection(COLLECTIONS.WALLETS).updateOne({ userId }, { $unset: { nextAllowanceAt: "" } }),
     ]);

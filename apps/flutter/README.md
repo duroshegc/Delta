@@ -9,7 +9,7 @@ The Delta app for iOS and Android.
 - **Discovery:** Animated swipe card deck (like, pass, super-like) with distance and shared interests, match screen, feed pagination, nobody shown once the likes of the day are used up.
 - **Matches & Chat:** New matches rail, conversation list, messaging, free video calls to a match, unmatch, report handoff. Calls ring while the app is open, and as a notification otherwise once push is set up.
 - **Live Match:** One-to-one video calls with LiveKit. Surprise calls are free and leave nothing to choose; calls about shared interests cost 10 delts. During or after a call you can add, skip, report or block the other person. Two people who add each other become a match and can chat.
-- **Profile:** Your profile as others see it, a selfie check for the verified badge, and an editor with a 6-slot photo grid (ImageKit upload/delete via `image_picker`), bio & identity editor.
+- **Profile:** Your profile as others see it, a short video check for the verified badge, and an editor with a 6-slot photo grid (ImageKit upload/delete via `image_picker`), bio & identity editor.
 - **Wallet:** Balance, weekly free delts, token packages bought through the App Store or Google Play, transaction history.
 - **Appearance:** System, light or dark, each with an optional glass look. Kept on the device. Colours live in `lib/core/theme/app_colors.dart`; `test/theme_test.dart` checks that text stays readable in all four.
 - **Safety & Settings:** Report user, block/unblock list, community guidelines, show/hide distance, confirming your email, delete account confirmation. Someone whose account was closed can appeal when they sign in.
@@ -104,6 +104,15 @@ See [TODO.md](../../TODO.md).
 `bun run db:seed --for you@example.com` in `apps/backend` fills a **development** database with
 realistic members, matches and chats for that account. The photos are stock pictures, so do not use
 them on a live service or in store screenshots.
+
+## Call screen
+
+`call_stage.dart` lays out a call. The person, the Add button and the controls fade out after five
+seconds of video, and a tap on the video brings them back. They stay while there is no video and
+while a screen reader is on. Flutter reports one as soon as anything reads the accessibility tree, UI
+automation included, so expect them to stay in such tests. A surprise call shows age, place, interests
+and languages before it is answered, but no name or photo. Tapping the small picture swaps it with the
+full-screen one.
 
 ## Power Hour alerts
 

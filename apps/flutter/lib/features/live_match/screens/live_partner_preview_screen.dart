@@ -158,7 +158,11 @@ class _LivePartnerPreviewScreenState extends ConsumerState<LivePartnerPreviewScr
                   const SizedBox(height: AppSpacing.sm),
                   Text(
                     widget.search.isRandom
-                        ? 'You will see each other when you both join.'
+                        ? [
+                            if (member != null) '${member.age} years old',
+                            if (member?.place case final place? when place.isNotEmpty) place,
+                            'You will see each other when you both join.',
+                          ].join('\n')
                         : widget.interest == null
                             ? 'They are waiting to meet you.'
                             : 'You both like ${widget.interest}.',

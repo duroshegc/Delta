@@ -23,8 +23,10 @@ import '../features/matches_chat/screens/matches_list_screen.dart';
 import '../features/onboarding/screens/birth_date_screen.dart';
 import '../features/onboarding/screens/identity_screen.dart';
 import '../features/onboarding/screens/name_screen.dart';
+import '../features/profile/profile_provider.dart';
 import '../features/profile/screens/profile_edit_screen.dart';
 import '../features/profile/screens/profile_view_screen.dart';
+import '../features/profile/screens/verification_screen.dart';
 import '../features/safety/screens/blocked_users_screen.dart';
 import '../features/safety/screens/community_guidelines_screen.dart';
 import '../features/safety/screens/report_user_screen.dart';
@@ -205,6 +207,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 builder: (_, _) => const ProfileViewScreen(),
                 routes: [
                   _Screen(path: 'edit', builder: (_, _) => const ProfileEditScreen()),
+                  _Screen(path: 'verify', builder: (_, _) => const VerificationScreen()),
                   _Screen(path: 'settings', builder: (_, _) => const SettingsScreen()),
                   _Screen(path: 'blocked', builder: (_, _) => const BlockedUsersScreen()),
                   _Screen(
@@ -246,8 +249,9 @@ class _DeltaTabScaffold extends ConsumerWidget {
 
   static const _tabRoots = {'/discover', '/matches', '/live', '/wallet', '/profile'};
 
-  void _open(int index) {
+  void _open(WidgetRef ref, int index) {
     HapticFeedback.selectionClick();
+    ref.read(profileProvider.notifier).refreshVerification();
     // Tapping the current tab goes back to its first screen.
     shell.goBranch(index, initialLocation: index == shell.currentIndex);
   }
@@ -275,7 +279,7 @@ class _DeltaTabScaffold extends ConsumerWidget {
                         selectedIcon: Icons.style,
                         label: 'Discover',
                         selected: current == 0,
-                        onTap: () => _open(0),
+                        onTap: () => _open(ref, 0),
                       ),
                       _TabItem(
                         icon: Icons.favorite_outline,
@@ -283,22 +287,22 @@ class _DeltaTabScaffold extends ConsumerWidget {
                         label: 'Matches',
                         badge: unread,
                         selected: current == 1,
-                        onTap: () => _open(1),
+                        onTap: () => _open(ref, 1),
                       ),
-                      Expanded(child: Center(child: _LiveButton(onTap: () => _open(2)))),
+                      Expanded(child: Center(child: _LiveButton(onTap: () => _open(ref, 2)))),
                       _TabItem(
                         icon: Icons.account_balance_wallet_outlined,
                         selectedIcon: Icons.account_balance_wallet,
                         label: 'Wallet',
                         selected: current == 3,
-                        onTap: () => _open(3),
+                        onTap: () => _open(ref, 3),
                       ),
                       _TabItem(
                         icon: Icons.person_outline,
                         selectedIcon: Icons.person,
                         label: 'Profile',
                         selected: current == 4,
-                        onTap: () => _open(4),
+                        onTap: () => _open(ref, 4),
                       ),
                     ],
                   ),

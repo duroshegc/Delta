@@ -69,6 +69,14 @@ export const RATE_LIMITS = {
     message: "Too many upload attempts, please try again later",
   },
 
+  // Getting instructions for a verification video. Few, so that nobody can keep
+  // asking until they fit a video they already have
+  VERIFICATION: {
+    max: 10,
+    window: 86_400, // 1 day
+    message: "Too many attempts today, please try again tomorrow",
+  },
+
   // Live matching endpoints
   // Every skip to the next person is a search and a leave
   LIVE_MATCH: {

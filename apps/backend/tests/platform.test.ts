@@ -14,7 +14,9 @@ import { liveMatchEvents } from "../src/lib/live-match-events.ts";
 import { MemberCareService } from "../src/lib/member-care-service.ts";
 import { PushService } from "../src/lib/push-service.ts";
 import { dueReminder, sendPowerHourReminders } from "../src/lib/power-hour-reminders.ts";
-import { VerificationService } from "../src/lib/verification-service.ts";
+import { randomSteps, VerificationService } from "../src/lib/verification-service.ts";
+import { buyPerk } from "../src/lib/discovery-perks.ts";
+import { getLikeAllowance } from "../src/lib/like-allowance.ts";
 import { COLLECTIONS } from "../src/types/database.ts";
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -246,53 +248,61 @@ async function seedMembers() {
   return { db, bob, admin };
 }
 
-describe("selfie verification", () => {
-  async function submit(db: InMemoryDb, userId: ObjectId) {
-    const service = new VerificationService(db as any);
-    await service.assertCanSubmit(userId);
+describe("video verification", () => {
+  const photo = async (db: InMemoryDb, userId: ObjectId, name: string, status = "approved") => {
     const _id = new ObjectId();
     await db.collection(COLLECTIONS.MEDIA).insertOne({
-      _id,
-      userId,
+      _id, userId, mediaType: "profile_image", moderationStatus: status, fileId: name,
+      url: `https://img/${name}.jpg`, createdAt: new Date(),
+    });
+    return _id;
+  };
+
+  async function submit(db: InMemoryDb, userId: ObjectId) {
+    const service = new VerificationService(db as any);
+    const { id } = await service.start(userId);
+    const steps = await service.claim(userId, id);
+    const _id = new ObjectId();
+    await db.collection(COLLECTIONS.MEDIA).insertOne({
+      _id, userId, steps,
       fileId: `file-${_id}`,
-      mediaType: "verification_selfie",
+      mediaType: "verification_video",
       moderationStatus: "pending",
-      url: "https://img/selfie.jpg",
+      url: "https://img/proof.mp4",
       createdAt: new Date(),
     });
     await service.submitted(userId);
     return _id;
   }
 
-  it("gives the badge after a moderator agrees, and deletes the selfie", async () => {
+  async function setup() {
     const { db, bob, admin } = await seedMembers();
-    const service = new VerificationService(db as any);
-    await assert.rejects(service.assertCanSubmit(bob), /Add a photo/);
-    await db.collection(COLLECTIONS.MEDIA).insertOne({
-      _id: new ObjectId(),
-      userId: bob,
-      mediaType: "profile_image",
-      moderationStatus: "approved",
-      url: "https://img/bob.jpg",
-      createdAt: new Date(),
-    });
-    const status = async () =>
-      (await db.collection(COLLECTIONS.PROFILES).findOne({ userId: bob }))?.verificationStatus;
     const deleted: string[] = [];
-    const decide = (mediaId: ObjectId, status: "approved" | "rejected") =>
-      new AdminService(db as any).moderateMedia({
-        actorId: admin,
-        mediaId,
-        status,
-        deleteFile: async (id) => void deleted.push(id),
-      });
+    return {
+      db, bob, deleted,
+      service: new VerificationService(db as any),
+      status: async () =>
+        (await db.collection(COLLECTIONS.PROFILES).findOne({ userId: bob }))?.verificationStatus,
+      decide: (mediaId: ObjectId, status: "approved" | "rejected") =>
+        new AdminService(db as any).moderateMedia({
+          actorId: admin, mediaId, status,
+          deleteFile: async (id) => void deleted.push(id),
+        }),
+    };
+  }
+
+  it("gives the badge after a moderator agrees, and deletes the video", async () => {
+    const { db, bob, service, status, decide, deleted } = await setup();
+    await assert.rejects(service.start(bob), /Add a photo/);
+    await photo(db, bob, "bob");
 
     const first = await submit(db, bob);
     assert.equal(await status(), "pending");
-    await assert.rejects(service.assertCanSubmit(bob), /already being checked/);
+    await assert.rejects(service.start(bob), /already being checked/);
     const queue = await new AdminService(db as any).listMedia(10);
-    const selfie = queue.find((item) => item.id === first.toString());
-    assert.deepEqual(selfie?.otherPhotos, ["https://img/bob.jpg"]);
+    const proof = queue.find((item) => item.id === first.toString());
+    assert.deepEqual(proof?.otherPhotos, ["https://img/bob.jpg"]);
+    assert.equal(proof?.steps?.length, 4);
 
     await decide(first, "rejected");
     assert.equal(await status(), "rejected");
@@ -301,10 +311,83 @@ describe("selfie verification", () => {
     assert.equal(await status(), "verified");
     assert.deepEqual(deleted, [`file-${first}`, `file-${second}`]);
     assert.equal(
-      await db.collection(COLLECTIONS.MEDIA).countDocuments({ mediaType: "verification_selfie" }),
+      await db.collection(COLLECTIONS.MEDIA).countDocuments({ mediaType: "verification_video" }),
       0,
     );
-    await assert.rejects(service.assertCanSubmit(bob), /already verified/);
+    await assert.rejects(service.start(bob), /already verified/);
+  });
+
+  it("asks for something else every time, always with a hand at the face", () => {
+    const all = Array.from({ length: 200 }, randomSteps);
+    assert.ok(new Set(all.map(String)).size > 100);
+    for (const steps of all) {
+      assert.equal(new Set(steps).size, 4);
+      assert.ok(steps.some((step) => /^Hold up [1-5] fingers? /.test(step)));
+      assert.ok(steps.some((step) => /nose|hand/.test(step)));
+    }
+  });
+
+  it("takes one video per challenge, from the right person, and in time", async () => {
+    const { db, bob, service } = await setup();
+    await photo(db, bob, "bob");
+    const late = await service.start(bob, new Date(Date.now() - 301_000));
+    await assert.rejects(service.claim(bob, late.id), /too long/);
+    const old = await service.start(bob);
+    const { id, steps } = await service.start(bob);
+    await assert.rejects(service.claim(bob, old.id), /too long/, "a new one replaces the last");
+    await assert.rejects(service.claim(bob, undefined), /too long/);
+    assert.deepEqual(await service.claim(bob, id), steps);
+    await assert.rejects(service.claim(bob, id), /too long/);
+  });
+
+  it("needs an approved photo to compare with", async () => {
+    const { db, bob, decide, status } = await setup();
+    await photo(db, bob, "waiting", "pending");
+    await assert.rejects(decide(await submit(db, bob), "approved"), /Approve one of their profile photos/);
+    assert.equal(await status(), "pending");
+  });
+
+  it("takes the badge away once the photos that were checked are gone", async () => {
+    const { db, bob, decide, service, status } = await setup();
+    const own = await photo(db, bob, "own");
+    await decide(await submit(db, bob), "approved");
+    const media = db.collection(COLLECTIONS.MEDIA);
+
+    // A new photo the moderator compared counts from then on.
+    const second = await photo(db, bob, "second", "pending");
+    await decide(second, "approved");
+    await media.deleteOne({ _id: own });
+    await service.photoRemoved(bob);
+    assert.equal(await status(), "verified");
+
+    // One nobody compared does not keep the badge.
+    await photo(db, bob, "someone-else");
+    const { url } = (await media.findOne({ _id: second }))!;
+    const [item] = (await new AdminService(db as any).listMedia(10)).filter((i) => i.url !== url);
+    assert.deepEqual([item?.verifiedMember, item?.otherPhotos], [true, [url]]);
+    await decide(second, "rejected");
+    assert.equal(await status(), "none");
+  });
+
+  it("limits likes, bought likes, boosts and messages until then", async () => {
+    const { db, bob } = await setup();
+    const profiles = db.collection(COLLECTIONS.PROFILES);
+    const likes = async () => (await getLikeAllowance(
+      db.collection(COLLECTIONS.LIKES) as any, bob, (await profiles.findOne({ userId: bob })) as any,
+      new Date("2026-12-29T12:00:00Z"),
+    )).limit;
+    await profiles.updateOne({ userId: bob }, {
+      $set: { verificationStatus: "none", extraLikes: 10, extraLikesUntil: new Date("2027-01-01") },
+    });
+    assert.equal(await likes(), 5);
+    for (const [perk, agreedCost] of [["likes", 5], ["boost", 15]] as const) {
+      await assert.rejects(
+        buyPerk(db as any, bob, { perk, agreedCost, requestId: `try-${perk}-1` }),
+        /Verify your profile first/,
+      );
+    }
+    await profiles.updateOne({ userId: bob }, { $set: { verificationStatus: "verified" } });
+    assert.equal(await likes(), 30);
   });
 });
 

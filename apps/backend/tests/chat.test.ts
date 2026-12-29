@@ -7,7 +7,8 @@ import { InMemoryDb } from "./helpers/in-memory-db.ts";
 import { COLLECTIONS } from "../src/types/database.ts";
 import { ChatService } from "../src/lib/chat-service.ts";
 import { liveMatchEvents } from "../src/lib/live-match-events.ts";
-import { AuthorizationError, ValidationError } from "../src/utils/errors.ts";
+import { UNVERIFIED_MESSAGES } from "../src/lib/verification-service.ts";
+import { AuthorizationError, ConflictError, ValidationError } from "../src/utils/errors.ts";
 
 describe("chat", () => {
   it("sends messages only inside active matched conversations and tracks unread state", async () => {
@@ -48,6 +49,22 @@ describe("chat", () => {
         }),
       AuthorizationError,
     );
+  });
+
+  it("limits messages until the sender is verified", async () => {
+    const { db, users, conversationId } = await seedChatDb();
+    const chatService = new ChatService(db as any);
+    const profiles = db.collection(COLLECTIONS.PROFILES);
+    const send = () =>
+      chatService.sendMessage(users.alice, conversationId, { text: "Hey", mediaIds: [] });
+
+    await profiles.updateOne({ userId: users.alice }, { $set: { verificationStatus: "pending" } });
+    for (let i = 0; i < UNVERIFIED_MESSAGES; i++) await send();
+    await assert.rejects(send, ConflictError);
+    await chatService.sendMessage(users.bob, conversationId, { text: "Hi", mediaIds: [] });
+
+    await profiles.updateOne({ userId: users.alice }, { $set: { verificationStatus: "verified" } });
+    await send();
   });
 
   it("authorizes chat media ownership and media type", async () => {

@@ -79,7 +79,15 @@ class ProfilePhoto {
   final PhotoReview review;
 }
 
-/// Whether someone compared a selfie with the photos, and what they found.
+/// What the member is asked to do on camera.
+class VerificationTask {
+  const VerificationTask({required this.id, required this.steps});
+
+  final String id;
+  final List<String> steps;
+}
+
+/// Whether someone compared a video with the photos, and what they found.
 enum Verification {
   none,
   pending,

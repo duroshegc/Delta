@@ -21,8 +21,10 @@ import type { LiveSession } from "../types/live-match";
 import type { Match } from "../types/matching";
 import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
+import { UNVERIFIED_MESSAGES } from "./verification-service";
 import {
   AuthorizationError,
+  ConflictError,
   NotFoundError,
   ValidationError,
 } from "../utils/errors";
@@ -189,6 +191,17 @@ export class ChatService {
     input: SendMessageInput,
   ): Promise<MessageListItem> {
     const conversation = await this.requireOpenChat(senderId, conversationId);
+    const own = await this.db.collection<Profile>(COLLECTIONS.PROFILES).findOne({ userId: senderId });
+    if (own?.verificationStatus !== "verified") {
+      const sent = await this.messagesCollection.countDocuments({
+        senderId, createdAt: { $gte: new Date(Date.now() - 86_400_000) },
+      });
+      if (sent >= UNVERIFIED_MESSAGES) {
+        throw new ConflictError(
+          `You can send ${UNVERIFIED_MESSAGES} messages a day until you are verified. It takes a minute, under Profile.`,
+        );
+      }
+    }
     const mediaIds = await this.validateMessageMedia(senderId, input.mediaIds);
     const moderation = moderateMessageText(input.text);
     const recipientIds = conversation.participants.filter(

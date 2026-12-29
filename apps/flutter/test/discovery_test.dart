@@ -16,9 +16,19 @@ class _SignedOut extends AuthNotifier {
 }
 
 class _FakeProfile extends ProfileNotifier {
+  _FakeProfile([this.verification = Verification.verified]);
+
+  final Verification verification;
+
   @override
-  ProfileState build() => const ProfileState(
-        profile: Profile(userId: 'me', displayName: 'Ada', birthDate: '1998-05-14', intent: 'serious'),
+  ProfileState build() => ProfileState(
+        profile: Profile(
+          userId: 'me',
+          displayName: 'Ada',
+          birthDate: '1998-05-14',
+          intent: 'serious',
+          verification: verification,
+        ),
       );
 
   @override
@@ -122,14 +132,18 @@ void main() {
     expect(container.read(discoveryProvider).cards.map((c) => c.userId).join(), 'ejfghi');
   });
 
-  Future<void> open(WidgetTester tester, _FakeDiscovery api) async {
+  Future<void> open(
+    WidgetTester tester,
+    _FakeDiscovery api, {
+    Verification verification = Verification.verified,
+  }) async {
     tester.view.physicalSize = const Size(1200, 2400);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           authProvider.overrideWith(_SignedOut.new),
-          profileProvider.overrideWith(_FakeProfile.new),
+          profileProvider.overrideWith(() => _FakeProfile(verification)),
           matchesProvider.overrideWith(_FakeMatches.new),
           walletProvider.overrideWith(_Wallet.new),
           discoveryApiProvider.overrideWithValue(api),
@@ -217,6 +231,22 @@ void main() {
     expect(find.text('Ben, 30'), findsOneWidget);
     expect(api.bought, hasLength(2));
     expect(api.bought.first, api.bought.last);
+  });
+
+  testWidgets('someone unverified is asked to verify, not to buy more likes', (tester) async {
+    await open(tester, _FakeDiscovery(0), verification: Verification.none);
+    expectNobodyShown();
+    expect(find.text('Verify my profile'), findsOneWidget);
+    expect(find.textContaining('Get 10 more likes'), findsNothing);
+    await tester.tap(find.byTooltip('Extras'));
+    await tester.pumpAndSettle();
+    expect(find.text('Once verified'), findsNWidgets(2));
+  });
+
+  testWidgets('someone whose video is being checked is not asked again', (tester) async {
+    await open(tester, _FakeDiscovery(0), verification: Verification.pending);
+    expect(find.text("We're checking your video"), findsOneWidget);
+    expect(find.textContaining('Verify'), findsNothing);
   });
 
   testWidgets('more likes bring people back the same day', (tester) async {

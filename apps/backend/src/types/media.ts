@@ -22,6 +22,8 @@ export interface Media {
   width?: number;
   height?: number;
   duration?: number; // for videos, in seconds
+  /** What someone was asked to do in a verification video, in order */
+  steps?: string[];
 
   // Moderation
   moderationStatus: ModerationStatus;

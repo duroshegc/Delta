@@ -4,6 +4,8 @@ import { getDatabase } from "../../config/database";
 import { logger } from "../../config/logger";
 import { AdminService, MODERATOR_ROLES } from "../../lib/admin-service";
 import { requireAuth, requireRole } from "../../middleware/auth";
+import { userRateLimit } from "../../middleware/rate-limit";
+import { RATE_LIMITS } from "../../config/rate-limits";
 import {
   NotFoundError,
   ValidationError,
@@ -15,8 +17,8 @@ import {
   moderationStatusSchema,
   validateMediaConstraints,
 } from "./schemas";
-import { generateUploadAuth, deleteFile } from "../../lib/imagekit";
-import { VerificationService } from "../../lib/verification-service";
+import { generateUploadAuth, deleteFile, isOurFile } from "../../lib/imagekit";
+import { isVerification, VerificationService } from "../../lib/verification-service";
 import type { Media } from "../../types/media";
 import type { Profile } from "../../types/profile";
 import { MEDIA_LIMITS } from "../../types/media";
@@ -79,6 +81,26 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
     },
   )
 
+  // What to do in the verification video
+  .post(
+    "/verification",
+    async (context) => {
+      const { user } = context as any;
+      return {
+        success: true,
+        data: await new VerificationService(getDatabase()).start(new ObjectId(user.userId)),
+      };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.VERIFICATION),
+      detail: {
+        tags: ["Media"],
+        summary: "Start verification",
+        description: "Random instructions for a video, good for one upload within five minutes",
+      },
+    },
+  )
+
   // Complete upload and store metadata
   .post(
     "/complete",
@@ -95,9 +117,20 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         throw new ValidationError(validation.error!);
       }
 
-      const isSelfie = validatedData.mediaType === "verification_selfie";
+      // Anywhere else the picture could be swapped after a moderator saw it.
+      if (!isOurFile(validatedData.url) || !isOurFile(validatedData.thumbnailUrl)) {
+        throw new ValidationError("Upload the file through the app");
+      }
+
+      // One picture proves little: it can be a photo of a photo.
+      if (validatedData.mediaType === "verification_selfie") {
+        throw new ValidationError("Update Delta to verify your profile with a short video");
+      }
+      const isProof = validatedData.mediaType === "verification_video";
       const verification = new VerificationService(db);
-      if (isSelfie) await verification.assertCanSubmit(new ObjectId(user.userId));
+      const steps = isProof
+        ? await verification.claim(new ObjectId(user.userId), validatedData.challengeId)
+        : undefined;
 
       // Check media count limits for profile media
       if (
@@ -158,6 +191,7 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         width: validatedData.width,
         height: validatedData.height,
         duration: validatedData.duration,
+        ...(steps ? { steps } : {}),
         moderationStatus: "pending",
         createdAt: now,
         updatedAt: now,
@@ -167,7 +201,7 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         .collection<Media>(COLLECTIONS.MEDIA)
         .insertOne(media as any);
 
-      if (isSelfie) await verification.submitted(new ObjectId(user.userId));
+      if (isProof) await verification.submitted(new ObjectId(user.userId));
 
       // If profile media, add to profile
       if (
@@ -224,6 +258,7 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         width: t.Optional(t.Number({ minimum: 1 })),
         height: t.Optional(t.Number({ minimum: 1 })),
         duration: t.Optional(t.Number({ minimum: 0 })),
+        challengeId: t.Optional(t.String()),
       }),
       detail: {
         tags: ["Media"],
@@ -341,6 +376,10 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
       await db
         .collection<Media>(COLLECTIONS.MEDIA)
         .deleteOne({ _id: new ObjectId(params.mediaId) });
+
+      const verification = new VerificationService(db);
+      if (isVerification(media.mediaType)) await verification.withdrawn(media.userId);
+      else if (media.mediaType === "profile_image") await verification.photoRemoved(media.userId);
 
       logger.info(
         { userId: user.userId, mediaId: params.mediaId },

@@ -60,6 +60,12 @@ export function generateUploadAuth(userId: string): ImageKitAuthParams {
   };
 }
 
+/** Whether an address is in our own storage. Anything goes while none is set up. */
+export function isOurFile(url: string): boolean {
+  const base = env.IMAGEKIT_URL_ENDPOINT?.replace(/\/+$/, "");
+  return !base || url.startsWith(`${base}/`);
+}
+
 /**
  * Delete a file from ImageKit
  */

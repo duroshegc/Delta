@@ -77,6 +77,8 @@ class _MemberProfile extends ConsumerWidget {
                           intentLabels[card.intent] ?? card.intent!,
                           icon: Icons.search_rounded,
                         ),
+                      if (!card.verified)
+                        const InfoChip('Not verified yet', icon: Icons.shield_outlined),
                       if (card.city?.isNotEmpty ?? false)
                         InfoChip(card.city!, icon: Icons.place_outlined),
                     ],

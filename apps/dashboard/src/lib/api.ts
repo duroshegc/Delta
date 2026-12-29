@@ -64,7 +64,7 @@ type BackendCase = Omit<ModerationCase, "status" | "history"> & {
 
 type BackendMedia = Pick<
   MediaReviewItem,
-  "id" | "userId" | "userName" | "mediaType" | "status" | "thumbnail" | "submittedAt" | "otherPhotos"
+  "id" | "userId" | "userName" | "mediaType" | "status" | "thumbnail" | "submittedAt" | "otherPhotos" | "steps" | "verifiedMember"
 > & { url: string; note?: string };
 
 type BackendTrustScore = Pick<TrustScoreRecord, "userId" | "userName" | "score" | "riskLevel"> & {
@@ -238,8 +238,10 @@ function normalizeMedia(item: BackendMedia): MediaReviewItem {
     source: "Member upload",
     notes: item.note ? [{ id: item.id, author: "Reviewer", body: item.note, createdAt: "" }] : [],
     guideline: item.mediaType.startsWith("verification")
-      ? "Is this the same person as in the photos below? Approving gives the verified badge. The selfie is deleted either way."
-      : "Shows the member, without nudity, violence, contact details or children on their own.",
+      ? "Is this a real person, filmed live, doing every step below in this order? Is it the same person as in the photos? Reject a video of a screen or printed photo, or a face that flickers when a hand crosses it. Approving gives the verified badge. The video is deleted either way."
+      : item.verifiedMember && item.mediaType === "profile_image"
+        ? "This member is verified. Reject it unless it shows the same person as the checked photos below, without nudity, violence or contact details."
+        : "Shows the member, without nudity, violence, contact details or children on their own.",
   };
 }
 

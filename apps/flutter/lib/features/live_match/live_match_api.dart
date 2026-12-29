@@ -140,6 +140,40 @@ class DirectCall {
   final LiveKitTokenResult token;
 }
 
+/// What a surprise caller is like, without saying who they are.
+class CallerHint {
+  const CallerHint({
+    required this.age,
+    this.city,
+    this.country,
+    this.interests = const [],
+    this.languages = const [],
+    this.intent,
+    this.verified = false,
+  });
+
+  final int age;
+  final String? city;
+  final String? country;
+  final List<String> interests;
+  final List<String> languages;
+  final String? intent;
+  final bool verified;
+
+  static CallerHint? fromJson(Object? json) {
+    if (json is! Map || json['age'] is! num) return null;
+    return CallerHint(
+      age: (json['age'] as num).toInt(),
+      city: json['city'] as String?,
+      country: json['country'] as String?,
+      interests: [for (final topic in (json['interests'] as List?) ?? const []) '$topic'],
+      languages: [for (final code in (json['languages'] as List?) ?? const []) '$code'],
+      intent: json['intent'] as String?,
+      verified: json['verified'] == true,
+    );
+  }
+}
+
 /// Who is calling you right now: a match, or someone new you are open to.
 class IncomingCall {
   const IncomingCall({
@@ -148,11 +182,12 @@ class IncomingCall {
     required this.callerId,
     required this.callerName,
     this.callerPhotoUrl,
-  }) : surprise = false;
+  })  : surprise = false,
+        hint = null;
 
   /// Who it is stays a surprise. Until it is answered there is no call yet,
   /// only the search of the person who is waiting.
-  const IncomingCall.surprise(String ticketId)
+  const IncomingCall.surprise(String ticketId, {this.hint})
       : sessionId = ticketId,
         conversationId = '',
         callerId = '',
@@ -161,6 +196,9 @@ class IncomingCall {
         surprise = true;
 
   final bool surprise;
+
+  /// Something to go by before answering. Never a name or photo.
+  final CallerHint? hint;
 
   final String sessionId;
   final String conversationId;
@@ -283,7 +321,10 @@ class LiveMatchApi {
       call: call is Map<String, dynamic>
           ? IncomingCall.fromJson(call)
           : surprise is Map
-              ? IncomingCall.surprise('${surprise['ticketId']}')
+              ? IncomingCall.surprise(
+                  '${surprise['ticketId']}',
+                  hint: CallerHint.fromJson(surprise['caller']),
+                )
               : null,
       openUntil: DateTime.tryParse('${res.data?['openUntil']}')?.toLocal(),
     );

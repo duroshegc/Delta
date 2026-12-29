@@ -37,6 +37,7 @@ export const COLLECTIONS = {
   DAILY_ACTIVITY: "daily_activity",
   STAFF_NOTES: "staff_notes",
   APPEALS: "appeals",
+  VERIFICATION_CHALLENGES: "verification_challenges",
 } as const;
 
 // ============================================================================

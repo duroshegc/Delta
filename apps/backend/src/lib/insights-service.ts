@@ -403,8 +403,8 @@ export class InsightsService {
         status: "active",
         createdAt: { $gte: new Date(this.now.getTime() - 4 * 60 * 60 * 1000) },
       }),
-      this.count(COLLECTIONS.MEDIA, { ...waiting, mediaType: { $ne: "verification_selfie" } }),
-      this.count(COLLECTIONS.MEDIA, { ...waiting, mediaType: "verification_selfie" }),
+      this.count(COLLECTIONS.MEDIA, { ...waiting, mediaType: { $nin: ["verification_selfie", "verification_video"] } }),
+      this.count(COLLECTIONS.MEDIA, { ...waiting, mediaType: { $in: ["verification_selfie", "verification_video"] } }),
       this.count(COLLECTIONS.APPEALS, { status: "open" }),
     ]);
     return { searching, calls, photosWaiting, selfiesWaiting, openAppeals };

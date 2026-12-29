@@ -15,10 +15,12 @@ import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/screen_backdrop.dart';
 import '../../discovery/discovery_provider.dart';
 import '../../discovery/screens/match_screen.dart';
+import '../../discovery/widgets/member_profile_sheet.dart';
 import '../../matches_chat/matches_provider.dart';
 import '../../safety/safety_api.dart';
 import '../../wallet/wallet_provider.dart';
 import '../call_allowance.dart';
+import '../call_stage.dart';
 import '../live_match_api.dart';
 
 class LiveRoomScreen extends ConsumerStatefulWidget {
@@ -56,6 +58,10 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
   bool _connecting = true;
   bool _cameraEnabled = false;
   bool _micEnabled = false;
+  bool _frontCamera = true;
+
+  /// Yourself on the whole screen and the other person in the corner.
+  bool _swapped = false;
   String? _error;
   bool _ended = false;
 
@@ -178,6 +184,18 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
       await _room?.localParticipant?.setCameraEnabled(next);
     } catch (_) {
       if (mounted) setState(() => _cameraEnabled = !next);
+    }
+  }
+
+  Future<void> _flipCamera() async {
+    final track = _room?.localParticipant?.videoTrackPublications.firstOrNull?.track;
+    if (track is! LocalVideoTrack) return;
+    final front = !_frontCamera;
+    try {
+      await track.setCameraPosition(front ? CameraPosition.front : CameraPosition.back);
+      if (mounted) setState(() => _frontCamera = front);
+    } catch (_) {
+      _say('Could not switch the camera');
     }
   }
 
@@ -395,119 +413,101 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
   Widget _call() {
     final partner = _room?.remoteParticipants.values.firstOrNull;
     final me = _room?.localParticipant;
-    final live = !_connecting && _error == null;
+    final live = !_connecting && !_leaving && _error == null;
+    // Nobody to put in the corner until they are here.
+    final swapped = _swapped && live && partner != null && me != null;
+    final theirs = live && partner != null ? _video(partner) : null;
+    final mine = live && me != null ? _video(me) : null;
+    final video = swapped ? mine : theirs;
+
+    final Widget scene;
+    if (_connecting) {
+      scene = const _CallMessage(title: 'Connecting…', busy: true);
+    } else if (_leaving) {
+      scene = const _CallMessage(title: 'Leaving the call…', busy: true);
+    } else if (_error != null) {
+      scene = _CallMessage(title: 'Call unavailable', message: _error);
+    } else if (partner == null) {
+      scene = _CallMessage(
+        title: _met
+            ? 'Waiting for ${_name ?? 'them'} to come back…'
+            : widget.direct != null
+                ? (widget.direct!.incoming ? 'Connecting to $_name…' : 'Calling $_name…')
+                : 'Waiting for them to join…',
+        busy: true,
+      );
+    } else if (swapped) {
+      scene = video ?? const _CallMessage(title: 'Your camera is off');
+    } else {
+      scene = video ??
+          _CallMessage(title: _name == null ? 'Their camera is off' : "$_name's camera is off");
+    }
 
     return Scaffold(
       backgroundColor: AppColors.ink,
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (_connecting)
-              const _CallMessage(title: 'Connecting…', busy: true)
-            else if (_leaving)
-              const _CallMessage(title: 'Leaving the call…', busy: true)
-            else if (_error != null)
-              _CallMessage(title: 'Call unavailable', message: _error)
-            else if (partner == null)
-              _CallMessage(
-                title: _met
-                    ? 'Waiting for ${_name ?? 'them'} to come back…'
-                    : widget.direct != null
-                        ? (widget.direct!.incoming ? 'Connecting to $_name…' : 'Calling $_name…')
-                        : 'Waiting for them to join…',
-                busy: true,
-              )
-            else
-              _video(partner) ??
-                  _CallMessage(
-                    title: _name == null ? 'Their camera is off' : "$_name's camera is off",
-                  ),
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Column(
-                  children: [
-                    if (live)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.topLeft,
-                              child: _met && widget.partnerId != null ? _partnerMenu() : null,
-                            ),
-                          ),
-                          if (me != null)
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(AppRadius.lg),
-                              child: SizedBox(
-                                width: 108,
-                                height: 156,
-                                child: ColoredBox(
-                                  color: const Color(0xFF3A2430),
-                                  child: _video(me) ??
-                                      const Icon(
-                                        Icons.videocam_off_outlined,
-                                        color: AppColors.white,
-                                      ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    const Spacer(),
-                    if (live && _met && widget.direct == null) ...[
-                      _addButton(),
-                      const SizedBox(height: AppSpacing.lg),
-                    ],
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      spacing: AppSpacing.md,
-                      children: [
-                        if (_error != null)
-                          _ControlButton(
-                            icon: Icons.close,
-                            label: 'Close',
-                            active: false,
-                            onTap: _close,
-                          )
-                        else ...[
-                          _ControlButton(
-                            icon: _micEnabled ? Icons.mic_none : Icons.mic_off_outlined,
-                            label: _micEnabled ? 'Mute' : 'Unmute',
-                            active: _micEnabled,
-                            onTap: _toggleMic,
-                          ),
-                          _ControlButton(
-                            icon: _cameraEnabled
-                                ? Icons.videocam_outlined
-                                : Icons.videocam_off_outlined,
-                            label: _cameraEnabled ? 'Camera off' : 'Camera on',
-                            active: _cameraEnabled,
-                            onTap: _toggleCamera,
-                          ),
-                          _ControlButton(
-                            icon: Icons.call_end,
-                            label: 'End call',
-                            danger: true,
-                            onTap: _end,
-                          ),
-                          if (live && widget.direct == null)
-                            _ControlButton(
-                              icon: Icons.skip_next_rounded,
-                              label: 'Skip this person',
-                              onTap: _deciding ? null : _skip,
-                            ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
+        child: CallStage(
+          video: scene,
+          canHide: video != null,
+          person: live && _met && widget.partnerId != null
+              ? CallPerson(
+                  name: _name ?? 'Your call',
+                  card: _partner,
+                  onOpen: _partner == null ? null : () => showMemberProfile(context, _partner!),
+                  menu: _partnerMenu(),
+                )
+              : null,
+          inset: live && me != null
+              ? CallInset(
+                  video: swapped ? theirs : mine,
+                  muted: !swapped && !_micEnabled,
+                  offLabel: swapped ? 'Their camera is off' : 'Your camera is off',
+                  swapLabel: swapped ? 'Show ${_name ?? 'them'} full screen' : 'Show yourself full screen',
+                  onSwap: partner == null || (!swapped && mine == null)
+                      ? null
+                      : () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _swapped = !_swapped);
+                        },
+                )
+              : null,
+          notice: live && _met && widget.direct == null ? _addButton() : null,
+          controls: CallControls([
+            if (_error != null)
+              CallControl(icon: Icons.close_rounded, label: 'Close', onTap: _close)
+            else ...[
+              CallControl(
+                icon: _micEnabled ? Icons.mic_rounded : Icons.mic_off_rounded,
+                label: _micEnabled ? 'Mute' : 'Unmute',
+                off: !_micEnabled,
+                onTap: live ? _toggleMic : null,
               ),
-            ),
-          ],
+              CallControl(
+                icon: _cameraEnabled ? Icons.videocam_rounded : Icons.videocam_off_rounded,
+                label: _cameraEnabled ? 'Camera' : 'Camera off',
+                off: !_cameraEnabled,
+                onTap: live ? _toggleCamera : null,
+              ),
+              CallControl(
+                icon: Icons.cameraswitch_rounded,
+                label: 'Flip',
+                onTap: live && _cameraEnabled ? _flipCamera : null,
+              ),
+              if (live && widget.direct == null)
+                CallControl(
+                  icon: Icons.skip_next_rounded,
+                  label: 'Next',
+                  onTap: _deciding ? null : _skip,
+                ),
+              CallControl(
+                icon: Icons.call_end_rounded,
+                label: 'End',
+                danger: true,
+                onTap: _end,
+              ),
+            ],
+          ]),
         ),
       ),
     );
@@ -517,30 +517,11 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     return PopupMenuButton<VoidCallback>(
       tooltip: 'Report or block',
       onSelected: (action) => action(),
+      icon: const Icon(Icons.more_vert_rounded, color: AppColors.white),
       itemBuilder: (_) => [
         PopupMenuItem(value: _report, child: const Text('Report and end call')),
         PopupMenuItem(value: _block, child: const Text('Block')),
       ],
-      child: _Glass(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  _name ?? 'Your call',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.h3.copyWith(color: AppColors.white),
-                ),
-              ),
-              const SizedBox(width: 6),
-              const Icon(Icons.more_horiz, color: AppColors.white, size: 22),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -565,10 +546,10 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     return FilledButton.icon(
       onPressed: _deciding ? null : () => _decide(_Choice.add),
       style: FilledButton.styleFrom(
-        backgroundColor: AppColors.white,
-        foregroundColor: AppColors.roseInk,
-        disabledBackgroundColor: const Color(0xB3FFFFFF),
-        disabledForegroundColor: AppColors.roseInk,
+        backgroundColor: AppColors.primary,
+        foregroundColor: AppColors.white,
+        disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.6),
+        disabledForegroundColor: AppColors.white,
         minimumSize: const Size(0, 50),
         padding: const EdgeInsets.symmetric(horizontal: 22),
       ),
@@ -698,7 +679,18 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
         .where((p) => p.track is VideoTrack && !p.muted)
         .firstOrNull
         ?.track as VideoTrack?;
-    return track == null ? null : VideoTrackRenderer(track, fit: VideoViewFit.cover);
+    return track == null
+        ? null
+        // The renderer takes taps on your own camera, to focus it. Here they
+        // swap the pictures or hide the controls.
+        : IgnorePointer(
+            child: VideoTrackRenderer(
+              track,
+              // A new picture, not the old one with another track in it.
+              key: ValueKey(track),
+              fit: VideoViewFit.cover,
+            ),
+          );
   }
 }
 
@@ -737,42 +729,6 @@ class _CallMessage extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _ControlButton extends StatelessWidget {
-  const _ControlButton({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.active = true,
-    this.danger = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-  final bool active;
-  final bool danger;
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: label,
-      onPressed: onTap,
-      style: IconButton.styleFrom(
-        fixedSize: const Size.square(64),
-        backgroundColor: danger
-            ? AppColors.dangerFill
-            : active
-                ? const Color(0xB34A3843)
-                : AppColors.white,
-        disabledBackgroundColor: const Color(0x804A3843),
-        disabledForegroundColor: const Color(0x99FFFFFF),
-        foregroundColor: danger || active ? AppColors.white : AppColors.ink,
-      ),
-      icon: Icon(icon, size: 28),
     );
   }
 }

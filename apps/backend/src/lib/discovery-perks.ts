@@ -43,6 +43,9 @@ export async function buyPerk(db: Db, userId: ObjectId, request: z.infer<typeof 
     const receipt = await db.collection(COLLECTIONS.WALLET_TRANSACTIONS)
       .findOne({ idempotencyKey: key }, { session });
     if (receipt) return;
+    if ((perk === "likes" || perk === "boost") && profile.verificationStatus !== "verified") {
+      throw new ConflictError("Verify your profile first. It takes a minute, under Profile.");
+    }
     if (perk === "undo") {
       const passes = db.collection<Pass>(COLLECTIONS.PASSES);
       const [last] = await passes.find({ fromUserId: userId,

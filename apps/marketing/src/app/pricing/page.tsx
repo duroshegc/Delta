@@ -11,7 +11,7 @@ const prices = [
   ["Answering a surprise call", "Free, whenever you choose to be open to them"],
   ["Refined calls, with filters and shared interests", "10 delts, only when both people join"],
   ["Messages and calls with your matches", "Free"],
-  ["Likes", "20 free a day, 30 at the weekend. 10 more for 5 delts"],
+  ["Likes", "20 free a day, 30 at the weekend, 5 until you are verified. 10 more for 5 delts"],
   ["Super Like", "3 delts"],
   ["Undo a pass", "2 delts"],
   ["See who liked you", "10 delts for 24 hours"],

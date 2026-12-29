@@ -642,7 +642,7 @@ function Overview({ data }: { data: AdminDataset }) {
             ["Looking for a call", formatNumber(analytics.rightNow.searching)],
             ["In a call", formatNumber(analytics.rightNow.calls)],
             ["Photos to review", formatNumber(analytics.rightNow.photosWaiting)],
-            ["Selfies to check", formatNumber(analytics.rightNow.selfiesWaiting)],
+            ["Verifications to check", formatNumber(analytics.rightNow.selfiesWaiting)],
             ["Open reports", formatNumber(analytics.safety.openReports)],
             ["Open appeals", formatNumber(analytics.rightNow.openAppeals)],
           ]} />
@@ -1035,9 +1035,17 @@ function MediaView({
           <InfoList rows={[["User", selectedMedia.userName], ["Type", humanize(selectedMedia.mediaType)], ["Source", selectedMedia.source], ["Submitted", formatDate(selectedMedia.submittedAt)]]} />
           <SectionTitle title="Guideline" />
           <p className="body-copy">{selectedMedia.guideline}</p>
+          {selectedMedia.steps && (
+            <>
+              <SectionTitle title="They were asked to" />
+              <ol className="body-copy">
+                {selectedMedia.steps.map((step) => <li key={step}>{step}</li>)}
+              </ol>
+            </>
+          )}
           {selectedMedia.otherPhotos.length > 0 && (
             <>
-              <SectionTitle title="Their profile photos" />
+              <SectionTitle title={selectedMedia.verifiedMember ? "Their checked photos" : "Their profile photos"} />
               <div className="photo-strip">
                 {selectedMedia.otherPhotos.map((url) => (
                   // eslint-disable-next-line @next/next/no-img-element

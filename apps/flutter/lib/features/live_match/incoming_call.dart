@@ -13,7 +13,10 @@ import '../../core/theme/app_typography.dart';
 import '../../navigation/app_router.dart';
 import '../../shared/widgets/avatar.dart';
 import '../auth/auth_provider.dart';
+import '../discovery/discovery_provider.dart';
 import '../matches_chat/matches_provider.dart';
+import '../profile/shared_interests.dart';
+import 'call_stage.dart';
 import 'live_match_api.dart';
 import 'ringtone.dart';
 import 'surprise_calls.dart';
@@ -277,6 +280,8 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
             name: call.callerName,
             photoUrl: call.callerPhotoUrl,
             surprise: call.surprise,
+            hint: call.hint,
+            shared: sharedInterests(ref, call.hint?.interests ?? const []),
             answering: _answering,
             error: _error,
             onAnswer: () => _answer(call),
@@ -295,6 +300,8 @@ class IncomingCallView extends StatelessWidget {
     required this.name,
     this.photoUrl,
     this.surprise = false,
+    this.hint,
+    this.shared = const [],
     this.answering = false,
     this.error,
     required this.onAnswer,
@@ -304,6 +311,10 @@ class IncomingCallView extends StatelessWidget {
   final String name;
   final String? photoUrl;
   final bool surprise;
+  final CallerHint? hint;
+
+  /// Interests the caller has in common with you.
+  final List<String> shared;
   final bool answering;
   final String? error;
   final VoidCallback onAnswer;
@@ -354,6 +365,28 @@ class IncomingCallView extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (hint case final hint?) ...[
+                  const SizedBox(height: AppSpacing.xl),
+                  Text(
+                    [
+                      '${hint.age} years old',
+                      if (describePlace(city: hint.city, country: hint.country) case final place
+                          when place.isNotEmpty)
+                        place,
+                      if (hint.verified) 'Verified',
+                    ].join(' · '),
+                    textAlign: TextAlign.center,
+                    style: AppTypography.h3.copyWith(color: AppColors.white),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  CallFacts(
+                    shared: shared,
+                    interests: hint.interests,
+                    languages: hint.languages,
+                    intent: hint.intent,
+                    alignment: WrapAlignment.center,
+                  ),
+                ],
                 const Spacer(flex: 2),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,

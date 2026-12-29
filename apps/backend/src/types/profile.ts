@@ -62,6 +62,8 @@ export interface Profile {
 
   // Verification
   verificationStatus: VerificationStatus;
+  /** The approved photos that were compared with them. The badge goes with the last of these. */
+  verifiedPhotos?: ObjectId[];
   verificationMedia?: ObjectId;
 
   // Visibility & Status

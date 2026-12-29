@@ -43,7 +43,13 @@ describe("surprise calls", () => {
     await service.getStatus(users.alice, ticketId);
     assert.deepEqual(events, ["surprise_call"]);
     stop();
-    assert.ok(await ringsBob(service, users.bob, ticketId));
+    const { surprise } = await service.checkIn(users.bob, true);
+    assert.equal(surprise?.ticketId, ticketId.toString());
+    assert.deepEqual(
+      [surprise?.caller?.country, surprise?.caller?.interests, surprise?.caller?.verified],
+      ["US", ["music", "travel"], true],
+    );
+    assert.doesNotMatch(JSON.stringify(surprise), /Alice|photo|coordinates/i, "stays a surprise");
     assert.equal(await ringsBob(service, users.bob, ticketId), true, "keeps ringing");
 
     const session = await service.answerSurprise(users.bob, ticketId);

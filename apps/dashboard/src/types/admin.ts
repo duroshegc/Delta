@@ -269,6 +269,10 @@ export type MediaReviewItem = {
   notes: InternalNote[];
   /** The member's other profile photos, to compare with */
   otherPhotos: string[];
+  /** What they were asked to do in a verification video, in order */
+  steps?: string[];
+  /** Already has the badge */
+  verifiedMember?: boolean;
   guideline: string;
 };
 

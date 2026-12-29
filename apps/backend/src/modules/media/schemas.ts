@@ -27,6 +27,7 @@ export const mediaUploadCompleteSchema = z.object({
   width: z.number().positive().optional(),
   height: z.number().positive().optional(),
   duration: z.number().positive().optional(),
+  challengeId: z.string().optional(),
 });
 
 // Moderation status update schema

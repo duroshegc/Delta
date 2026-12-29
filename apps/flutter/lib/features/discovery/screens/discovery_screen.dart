@@ -12,6 +12,7 @@ import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/screen_backdrop.dart';
 import '../../matches_chat/matches_provider.dart';
+import '../../profile/profile_models.dart';
 import '../../profile/profile_provider.dart';
 import '../../profile/widgets/travel_mode.dart';
 import '../../wallet/wallet_provider.dart';
@@ -55,6 +56,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     _lifecycle = AppLifecycleListener(
       onPause: () => _pausedAt = DateTime.now(),
       onResume: () {
+        ref.read(profileProvider.notifier).refreshVerification();
         final paused = _pausedAt;
         _pausedAt = null;
         if (paused != null && DateTime.now().difference(paused) >= const Duration(minutes: 5)) {
@@ -129,11 +131,15 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     final state = ref.watch(discoveryProvider);
     final unread = ref.watch(matchesProvider.select((s) => s.matches.any((m) => m.unread)));
     final profile = ref.watch(profileProvider.select((s) => s.profile));
+    final unverified = profile != null && !profile.verified;
+    final toVerify = unverified && profile.verification != Verification.pending;
 
     _scheduleExpiry(profile?.travelUntil);
     ref.listen(profileProvider.select((s) => s.profile), (before, after) {
       if (before != null && after != null && before.userId == after.userId &&
-          (before.destination != after.destination || before.travelUntil != after.travelUntil ||
+          // More likes come with the badge.
+          (before.verified != after.verified ||
+           before.destination != after.destination || before.travelUntil != after.travelUntil ||
            before.latitude != after.latitude || before.longitude != after.longitude ||
            before.distanceKm != after.distanceKm || before.ageMin != after.ageMin ||
            before.ageMax != after.ageMax || before.gender != after.gender ||
@@ -217,7 +223,8 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                     ? EmptyState(
                         icon: Icons.nightlight_outlined,
                         title: "That's all for today",
-                        message: 'You can see more people ${state.likes!.moreIn}. '
+                        message: '${toVerify ? 'Verify your profile to see more people today, or come back' : 'You can see more people'} '
+                            '${state.likes!.moreIn}. '
                             "${unread ? 'You have unread messages.' : 'You can still meet someone live.'}",
                         actionLabel: unread ? 'Read messages' : 'Go live',
                         onAction: () => context.go(unread ? '/matches' : '/live'),
@@ -270,8 +277,15 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.xl),
                 child: TextButton(
-                  onPressed: () => openExtras(context),
-                  child: Text('Get 10 more likes for ${Perk.likes.cost} delts'),
+                  onPressed: () =>
+                      unverified ? context.push('/profile/verify') : openExtras(context),
+                  child: Text(
+                    !unverified
+                        ? 'Get 10 more likes for ${Perk.likes.cost} delts'
+                        : toVerify
+                            ? 'Verify my profile'
+                            : "We're checking your video",
+                  ),
                 ),
               ),
             if (state.cards.isNotEmpty && !state.doneForToday)

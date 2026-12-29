@@ -111,6 +111,9 @@ class _ExtrasSheetState extends ConsumerState<ExtrasSheet> {
     final filtering = _until(profile?.filtersUntil);
     final revealed = _until(profile?.revealUntil);
     final boosted = _until(profile?.boostUntil);
+    // The server sells these two only to verified members.
+    final verifyFirst =
+        profile == null || profile.verified ? null : const Text('Once verified');
 
     return SafeArea(
       top: false,
@@ -127,7 +130,14 @@ class _ExtrasSheetState extends ConsumerState<ExtrasSheet> {
             const SizedBox(height: AppSpacing.md),
             if (_error case final error?)
               Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            _tile(Icons.favorite_rounded, '10 more likes', 'For today', Perk.likes, balance),
+            _tile(
+              Icons.favorite_rounded,
+              '10 more likes',
+              'For today',
+              Perk.likes,
+              balance,
+              open: verifyFirst,
+            ),
             _tile(Icons.undo_rounded, 'Undo', 'Bring back the last person you passed on', Perk.undo, balance),
             _tile(
               Icons.visibility_rounded,
@@ -148,7 +158,7 @@ class _ExtrasSheetState extends ConsumerState<ExtrasSheet> {
               boosted ?? 'Be seen by more people for 30 minutes',
               Perk.boost,
               balance,
-              open: boosted == null ? null : const Text('On'),
+              open: boosted == null ? verifyFirst : const Text('On'),
             ),
             _tile(
               Icons.tune_rounded,

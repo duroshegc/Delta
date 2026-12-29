@@ -52,6 +52,7 @@ class DiscoveryCard {
     this.bio = '',
     this.distanceKm,
     this.city,
+    this.country,
     this.intent,
     this.interests = const [],
     this.languages = const [],
@@ -66,6 +67,12 @@ class DiscoveryCard {
   final String bio;
   final double? distanceKm;
   final String? city;
+
+  /// Its code. Null while they travel, as [city] says it then.
+  final String? country;
+
+  /// "Austin, 3 km away", or the country once they are too far to meet up.
+  String get place => describePlace(city: city, country: country, km: distanceKm);
   final String? intent;
   final List<String> interests;
   final List<String> languages;
@@ -73,6 +80,14 @@ class DiscoveryCard {
   final List<DiscoveryPhoto> photos;
   final bool verified;
 }
+
+String describePlace({String? city, String? country, double? km}) => [
+      if (city?.isNotEmpty ?? false) city!,
+      if (km != null && km <= 200)
+        km < 2 ? 'nearby' : '${km.round()} km away'
+      else if (country?.isNotEmpty ?? false)
+        country!,
+    ].join(', ');
 
 /// How many likes are left today. Super likes count too, passing does not.
 class LikeAllowance {
@@ -136,6 +151,7 @@ class DiscoveryApi {
       bio: (c['bio'] ?? '').toString(),
       distanceKm: (c['distance'] as num?)?.toDouble(),
       city: c['traveling'] == true ? "Visiting ${location?['city']}, ${location?['country']}" : location?['city'] as String?,
+      country: c['traveling'] == true ? null : location?['country'] as String?,
       intent: c['intent'] as String?,
       prompts: [
         for (final p in ((c['prompts'] as List?) ?? const []).whereType<Map<String, dynamic>>())

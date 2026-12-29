@@ -149,12 +149,17 @@ void main() {
   testWidgets('a surprise call shows nobody, and answering goes to the room', (tester) async {
     final opened = <Object?>[];
     final live = _FakeLive()
-      ..ringing = const IncomingCall.surprise('t1')
+      ..ringing = const IncomingCall.surprise(
+        't1',
+        hint: CallerHint(age: 31, city: 'Austin', country: 'US', interests: ['Pottery']),
+      )
       ..openUntil = DateTime.now().add(const Duration(minutes: 30));
     await ring(tester, opened, fake: live);
     expect(live.ready, isTrue);
     expect(find.text('Surprise call'), findsOneWidget);
     expect(find.text('Not now'), findsOneWidget);
+    expect(find.text('31 years old · Austin, US'), findsOneWidget);
+    expect(find.text('Likes Pottery'), findsOneWidget);
     expect(ringtone.playing, isTrue);
     await tester.tap(find.byIcon(Icons.videocam_rounded));
     await tester.pumpAndSettle();
