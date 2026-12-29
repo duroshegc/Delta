@@ -27,12 +27,16 @@
       Someone must read that mailbox and answer child safety reports, and we need an account with NCMEC
       to report abuse material.
 - [ ] **Android release key.** See "Release builds" in `apps/flutter/README.md`. Keep a backup.
-- [ ] **iPhone build.** Needs a Mac with Xcode and an Apple Developer account. Never run on iOS yet.
+- [ ] **iPhone build.** Version 1.0.0 (1) is on App Store Connect and works in the simulator. Try it on a real
+      iPhone, then send it to Apple for review.
+- [ ] **Google Play closed test.** Sent for review on December 29, 2026. A public launch needs 12 testers who
+      stay in the test for 14 days in a row. Then apply for production access.
+- [ ] **Reviewer accounts.** "Store Review", "Alex (Delta team)" and "Sam (Delta team)" are on the live app for
+      the store reviewers, and members can see them. Remove them when both stores have approved the app.
 - [ ] **Photo upload** tested on real phones, and the verification video: filmed on a real
       phone, played in the dashboard, and deleted once it has been checked.
-- [ ] **Store listings:** screenshots, descriptions, age rating. Do not use the demo photos, which are
-      stock pictures.
-
+- [ ] **Store listings.** Done in both stores. Replace the screenshots before the public launch, because they
+      show the reviewer accounts. Do not use the demo photos, which are stock pictures.
 - [ ] **Power Hour.** 21:00 to 22:00 in New York for now. Look at the numbers after a few weeks, and
       change it with `POWER_HOUR` and `POWER_HOUR_TIMEZONE` on the API.
 
