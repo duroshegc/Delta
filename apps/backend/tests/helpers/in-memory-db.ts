@@ -331,7 +331,10 @@ function applyUpdate(doc: Document, update: Document, isInsert: boolean): void {
   }
 
   for (const key of Object.keys(update.$unset || {})) {
-    delete (doc as any)[key];
+    const path = key.split(".");
+    const last = path.pop()!;
+    const parent = path.length ? getPath(doc, path.join(".")) : doc;
+    if (parent) delete parent[last];
   }
 
   if (update.$addToSet) {

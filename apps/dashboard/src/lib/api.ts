@@ -240,6 +240,8 @@ function normalizeMedia(item: BackendMedia): MediaReviewItem {
     notes: item.note ? [{ id: item.id, author: "Reviewer", body: item.note, createdAt: "" }] : [],
     guideline: item.mediaType.startsWith("verification")
       ? "Is this a real person, filmed live, doing every step below in this order? Is it the same person as in the photos? Reject a video of a screen or printed photo, or a face that flickers when a hand crosses it. Approving gives the verified badge. The video is deleted either way."
+      : item.mediaType.startsWith("chat_")
+      ? "Sent in a private chat that was reported. Reject it if it breaks the community guidelines: the other person can then no longer open it."
       : item.verifiedMember && item.mediaType === "profile_image"
         ? "This member is verified. Reject it unless it shows the same person as the checked photos below, without nudity, violence or contact details."
         : "Shows the member, without nudity, violence, contact details or children on their own.",

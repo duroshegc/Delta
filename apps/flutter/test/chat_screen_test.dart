@@ -1,0 +1,223 @@
+import 'dart:typed_data';
+
+import 'package:delta_flutter/core/api/api_client.dart';
+import 'package:delta_flutter/features/auth/auth_api.dart';
+import 'package:delta_flutter/features/auth/auth_provider.dart';
+import 'package:delta_flutter/features/discovery/discovery_provider.dart';
+import 'package:delta_flutter/features/matches_chat/matches_provider.dart';
+import 'package:delta_flutter/features/matches_chat/screens/chat_screen.dart';
+import 'package:delta_flutter/features/matches_chat/voice.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'session_test.dart' show MemoryTokenStorage;
+
+class _SignedIn extends AuthNotifier {
+  @override
+  AuthState build() => const AuthState(
+        status: AuthStatus.authenticated,
+        user: AuthUser(id: 'me', profileComplete: true),
+      );
+}
+
+class _Api extends MatchesApi {
+  _Api(this.chat) : super(ApiClient(tokenStorage: MemoryTokenStorage()), 'me');
+
+  List<ChatMessage> chat;
+  final done = <String>[];
+
+  @override
+  Future<List<MatchSummary>> list() async => const [
+        MatchSummary(matchId: 'c1', userId: 'them', displayName: 'Ada', matchedAt: '2026-01-01'),
+      ];
+
+  @override
+  Future<ChatPage> messages(String conversationId, {String? before}) async => ChatPage(chat);
+
+  @override
+  Future<void> showTyping(String conversationId, {required bool typing}) async =>
+      done.add(typing ? 'typing' : 'stopped');
+
+  @override
+  Future<ChatMessage> react(ChatMessage message, String? emoji) async {
+    done.add('react ${message.id} $emoji');
+    return message.copyWith(reactions: {'me': ?emoji});
+  }
+
+  @override
+  Future<ChatMessage> unsend(ChatMessage message) async {
+    done.add('unsend ${message.id}');
+    return ChatMessage(
+      id: message.id, matchId: 'c1', isMine: true, text: '', sentAt: message.sentAt, deleted: true,
+    );
+  }
+
+  @override
+  Future<String> uploadVoice(List<int> bytes, Duration length) async {
+    done.add('voice ${bytes.length}');
+    return 'v1';
+  }
+
+  @override
+  Future<ChatMessage> sendMessage(
+    String conversationId,
+    String text, {
+    List<String> mediaIds = const [],
+    String? replyToId,
+  }) async {
+    done.add('send "$text" $mediaIds $replyToId');
+    return ChatMessage(
+      id: 'new', matchId: 'c1', isMine: true, text: text, sentAt: '2026-12-23T11:00:00Z',
+    );
+  }
+}
+
+class _Recorder implements VoiceRecorder {
+  bool allowed = true;
+  int cancelled = 0;
+
+  @override
+  Future<bool> start() async => allowed;
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<Uint8List> read() async => Uint8List(7);
+
+  @override
+  Future<void> cancel() async => cancelled++;
+
+  @override
+  Future<void> dispose() async {}
+}
+
+ChatMessage _say(
+  String id,
+  String text, {
+  bool mine = false,
+  List<ChatMedia> media = const [],
+  bool read = false,
+}) =>
+    ChatMessage(
+      id: id,
+      matchId: 'c1',
+      isMine: mine,
+      text: text,
+      sentAt: '2026-12-23T10:0${id.substring(1)}:00Z',
+      media: media,
+      read: read,
+    );
+
+void main() {
+  late _Api api;
+  late _Recorder recorder;
+
+  Future<void> open(WidgetTester tester, List<ChatMessage> chat) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    api = _Api(chat);
+    recorder = _Recorder();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith(_SignedIn.new),
+          matchesApiProvider.overrideWithValue(api),
+          voiceRecorderProvider.overrideWithValue(recorder),
+          memberProvider.overrideWith((ref, id) => throw StateError('offline')),
+        ],
+        child: const MaterialApp(home: ChatScreen(matchId: 'c1')),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('answers a message, and says so while writing', (tester) async {
+    await open(tester, [_say('m1', 'Tea or coffee?')]);
+    await tester.longPress(find.text('Tea or coffee?'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unsend'), findsNothing);
+    await tester.tap(find.text('Reply'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tea or coffee?'), findsNWidgets(2));
+
+    await tester.enterText(find.byType(TextField), 'T');
+    await tester.enterText(find.byType(TextField), 'Tea');
+    await tester.pump();
+    expect(api.done, ['typing']);
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(api.done.last, 'send "Tea" [] m1');
+    expect(find.byTooltip('Cancel reply'), findsNothing);
+    expect(find.text('Sent'), findsOneWidget);
+  });
+
+  testWidgets('reacts from the menu, and takes it back the same way', (tester) async {
+    await open(tester, [_say('m1', 'Hello')]);
+    for (final tooltip in ['React with 😂', 'Remove 😂']) {
+      await tester.longPress(find.text('Hello'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(tooltip));
+      await tester.pumpAndSettle();
+    }
+    expect(api.done, ['react m1 😂', 'react m1 null']);
+  });
+
+  testWidgets('unsends only after a yes', (tester) async {
+    await open(tester, [_say('m1', 'Oops', mine: true, read: true)]);
+    expect(find.text('Read'), findsOneWidget);
+    await tester.longPress(find.text('Oops'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Unsend'));
+    await tester.pumpAndSettle();
+    expect(api.done, isEmpty);
+    await tester.tap(find.text('Unsend'));
+    await tester.pumpAndSettle();
+    expect(api.done, ['unsend m1']);
+    expect(find.text('Message deleted'), findsOneWidget);
+    expect(find.text('Oops'), findsNothing);
+  });
+
+  testWidgets('covers their photos until a tap, and not your own', (tester) async {
+    const photo = ChatMedia(id: 'p1', url: 'https://x.test/p.jpg', isVoice: false);
+    const own = ChatMedia(id: 'p2', url: 'https://x.test/q.jpg', isVoice: false);
+    await open(tester, [
+      _say('m1', '', media: const [photo]),
+      _say('m2', '', mine: true, media: const [own]),
+    ]);
+    expect(find.text('Tap to see photo'), findsOneWidget);
+    await tester.tap(find.text('Tap to see photo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tap to see photo'), findsNothing);
+  });
+
+  testWidgets('records a voice message, or drops it', (tester) async {
+    await open(tester, [_say('m1', 'Hello')]);
+    await tester.tap(find.byTooltip('Record a voice message'));
+    await tester.pump();
+    expect(find.textContaining('Recording'), findsOneWidget);
+    await tester.tap(find.byTooltip('Delete recording'));
+    await tester.pumpAndSettle();
+    expect(recorder.cancelled, 1);
+
+    await tester.tap(find.byTooltip('Record a voice message'));
+    await tester.pump();
+    // The length is measured in real time.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1100)));
+    await tester.tap(find.byTooltip('Send voice message'));
+    await tester.pumpAndSettle();
+    expect(api.done, ['voice 7', 'send "" [v1] null']);
+    expect(find.byTooltip('Record a voice message'), findsOneWidget);
+  });
+
+  testWidgets('explains why it cannot record', (tester) async {
+    await open(tester, [_say('m1', 'Hello')]);
+    recorder.allowed = false;
+    await tester.tap(find.byTooltip('Record a voice message'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('microphone in Settings'), findsOneWidget);
+  });
+}

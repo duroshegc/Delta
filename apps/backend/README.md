@@ -47,15 +47,15 @@ minutes and `/auth/refresh` renews them.
 | Accounts | `/auth/*`, `/users/me/*` |
 | Profiles and photos | `/profiles/*`, `/media/*` |
 | Discovery and matches | `/discovery/feed`, `/likes` (20 a day, 30 on Saturdays and Sundays), `/discovery/perks`, `/matches` |
-| Chat | `/conversations`, `/conversations/:id/messages`, `/conversations/:id/call` |
+| Chat | `/conversations`, `/conversations/:id/messages`, `/conversations/:id/messages/:messageId` (unsend), `.../reaction`, `/conversations/:id/read`, `/conversations/:id/typing`, `/conversations/:id/call` |
 | Live calls | `/live-match/*`, `/livekit/token`, `/livekit/webhook` |
 | Wallet | `/wallet/*` |
 | Safety | `/reports`, `/blocks`, `/auth/appeal` (for a closed account) |
 | Admin and website | `/admin/*`, `/waitlist` |
 
 `WS /live-match/events?token=<accessToken>` sends live call updates, including
-incoming calls, and new chat messages. If you run more than one API server, set `EVENT_RELAY=true` on
-all of them, so that these reach people connected to another one.
+incoming calls, new chat messages, and changes to them, reading and typing. If you run more than one
+API server, set `EVENT_RELAY=true` on all of them, so that these reach people connected to another one.
 
 Push notifications for matches, messages and calls go out once `FCM_SERVICE_ACCOUNT_JSON` is set. They
 never contain the text of a message.

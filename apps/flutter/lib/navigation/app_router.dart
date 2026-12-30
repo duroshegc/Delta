@@ -36,6 +36,7 @@ import '../features/wallet/screens/plans_screen.dart';
 import '../features/wallet/screens/token_packages_screen.dart';
 import '../features/wallet/screens/transaction_history_screen.dart';
 import '../features/wallet/screens/wallet_home_screen.dart';
+import '../shared/widgets/glass_pane.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   // Only the status. Refreshing on every account change would undo a screen that
@@ -281,6 +282,7 @@ class _DeltaTabScaffold extends ConsumerWidget {
       bottomNavigationBar: !_tabRoots.contains(path)
           ? null
           : _TabBarSurface(
+                tab: current,
                 child: SizedBox(
                   height: 68,
                   child: Row(
@@ -325,8 +327,10 @@ class _DeltaTabScaffold extends ConsumerWidget {
 
 /// A solid bar along the bottom edge, or a floating pane of glass.
 class _TabBarSurface extends StatelessWidget {
-  const _TabBarSurface({required this.child});
+  const _TabBarSurface({required this.tab, required this.child});
 
+  /// The open one, of five.
+  final int tab;
   final Widget child;
 
   @override
@@ -340,28 +344,48 @@ class _TabBarSurface extends StatelessWidget {
         child: SafeArea(top: false, child: child),
       );
     }
-    final radius = BorderRadius.circular(34);
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: AppSpacing.md),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.base),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: BackdropFilter(
-            filter: AppShadows.blur,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                // Denser than a card: anything can scroll past behind it.
-                color: AppColors.sheet.withValues(alpha: 0.72),
-                borderRadius: radius,
-                border: AppShadows.edge,
+        child: GlassPane(
+          borderRadius: BorderRadius.circular(34),
+          child: AppColors.isLiquid ? _withDrop(context) : child,
+        ),
+      ),
+    );
+  }
+
+  /// A drop of brighter glass that slides to the open tab.
+  Widget _withDrop(BuildContext context) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: AnimatedAlign(
+            alignment: Alignment(tab / 2 - 1, 0),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 380),
+            curve: Curves.easeOutBack,
+            child: FractionallySizedBox(
+              widthFactor: 1 / 5,
+              child: Padding(
+                padding: const EdgeInsets.all(5),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: AppColors.surface2,
+                    borderRadius: BorderRadius.circular(29),
+                    border: AppShadows.rim,
+                  ),
+                  child: const SizedBox.expand(),
+                ),
               ),
-              child: child,
             ),
           ),
         ),
-      ),
+        child,
+      ],
     );
   }
 }
@@ -384,6 +408,7 @@ class _LiveButton extends StatelessWidget {
           decoration: BoxDecoration(
             color: AppColors.live,
             shape: BoxShape.circle,
+            border: AppShadows.rim,
           ),
           child: const Icon(Icons.videocam_rounded, color: AppColors.white, size: 28),
         ),

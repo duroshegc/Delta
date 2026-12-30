@@ -134,6 +134,19 @@ describe("push notifications", () => {
     assert.equal(await push.send(ada, { ...message, kind: "matches" }), 2);
   });
 
+  it("about one chat are shown together, but none is dropped on the way", async () => {
+    const { sent, push } = setup();
+    const ada = new ObjectId();
+    await push.registerDevice(ada, "phone-one-token", "android");
+    await push.send(ada, { ...message, thread: "chat-1" });
+    assert.equal(sent[0].android.notification.tag, "chat-1");
+    assert.equal(sent[0].android.notification.channel_id, "messages");
+    // Firebase keeps only four of these for a phone that is off.
+    assert.equal(sent[0].android.collapse_key, undefined);
+    assert.equal(sent[0].apns.payload.aps["thread-id"], "chat-1");
+    assert.equal(sent[0].apns.payload.aps.sound, "default");
+  });
+
   it("follow the phone to whoever signs in on it", async () => {
     const { push, sent } = setup();
     const [ada, ben] = [new ObjectId(), new ObjectId()];

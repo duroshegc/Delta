@@ -35,6 +35,12 @@ export interface Message {
   mediaIds: ObjectId[];
   /** Only on "call" messages. What became of the call is read from the session. */
   callSessionId?: string;
+  /** The message this one answers, in the same conversation */
+  replyToId?: ObjectId;
+  /** One emoji per person, by user id */
+  reactions?: Record<string, string>;
+  /** Unsent. Kept for a while in case someone reports it; see purgeUnsent. */
+  deletedAt?: Date;
   metadata?: Record<string, unknown>;
   moderationStatus: ModerationStatus;
   moderationReasons?: string[];
@@ -68,6 +74,10 @@ export interface ConversationFeed {
   hasMore: boolean;
 }
 
+/** The emoji people can put on a message. The app shows the same ones. */
+export const REACTIONS = ["❤️", "😂", "😮", "😢", "🔥", "👍"] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
 export interface MessageListItem {
   id: string;
   conversationId: string;
@@ -75,12 +85,21 @@ export interface MessageListItem {
   recipientIds: string[];
   type: MessageType;
   text?: string;
+  /** The text only explains the message to versions of the app that cannot show it */
+  textIsFallback?: boolean;
+  deleted?: boolean;
+  replyTo?: { id: string; senderId: string; type: MessageType; text?: string; mediaType?: string };
+  reactions: { userId: string; emoji: string }[];
   media: {
     id: string;
+    /** Empty when a moderator took it down */
     url: string;
     thumbnailUrl: string;
     mediaType: string;
     mimeType: string;
+    width?: number;
+    height?: number;
+    duration?: number;
   }[];
   call?: { outcome: CallOutcome; durationSeconds?: number };
   metadata?: Record<string, unknown>;

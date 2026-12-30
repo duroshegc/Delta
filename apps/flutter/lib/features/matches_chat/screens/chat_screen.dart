@@ -17,6 +17,9 @@ import '../../discovery/widgets/member_profile_sheet.dart';
 import '../../live_match/live_match_api.dart';
 import '../../profile/shared_interests.dart';
 import '../matches_provider.dart';
+import '../voice.dart';
+import '../widgets/chat_composer.dart';
+import '../widgets/message_bubble.dart';
 
 const _iceBreakers = [
   "What's the best thing you've eaten this month?",
@@ -36,7 +39,7 @@ class ChatScreen extends ConsumerStatefulWidget {
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _draftCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
-  bool _sending = false;
+  ChatMessage? _replyTo;
   bool _loaded = false;
   bool _calling = false;
   Timer? _refreshTimer;
@@ -46,7 +49,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void initState() {
     super.initState();
     _matches = ref.read(matchesProvider.notifier);
-    _draftCtrl.addListener(() => setState(() {}));
     Future.microtask(() {
       if (!mounted) return;
       if (ref.read(matchesProvider).headerFor(widget.matchId) == null) {
@@ -73,7 +75,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   Future<void> _refresh() async {
-    if (_sending) return;
     try {
       await ref.read(matchesProvider.notifier).loadMessages(widget.matchId);
     } catch (_) {
@@ -83,22 +84,66 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
-  Future<void> _send() async {
-    final text = _draftCtrl.text.trim();
-    if (text.isEmpty || _sending) return;
+  /// Near the oldest message on screen: get the ones before it.
+  bool _scrolled(ScrollNotification notification) {
+    if (notification.metrics.extentAfter < 600) {
+      // Tried again at the next scroll.
+      _matches.loadOlder(widget.matchId).ignore();
+    }
+    return false;
+  }
+
+  void _sent() {
+    setState(() => _replyTo = null);
+    if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
+  }
+
+  Future<void> _options(ChatMessage message) async {
+    final mine = message.reactions[ref.read(matchesApiProvider).userId];
+    final chosen = await showMessageOptions(context, message, myReaction: mine);
+    if (!mounted) return;
+    switch (chosen) {
+      case final String emoji:
+        await _react(message, emoji == mine ? null : emoji);
+      case MessageAction.reply:
+        setState(() => _replyTo = message);
+      case MessageAction.copy:
+        await Clipboard.setData(ClipboardData(text: message.text));
+      case MessageAction.unsend:
+        await _unsend(message);
+    }
+  }
+
+  Future<void> _react(ChatMessage message, String? emoji) async {
     HapticFeedback.lightImpact();
-    _draftCtrl.clear();
-    setState(() => _sending = true);
     try {
-      await ref.read(matchesProvider.notifier).sendMessage(widget.matchId, text);
-      if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
+      await _matches.react(message, emoji);
     } catch (err) {
-      if (!mounted) return;
-      // Give the text back so nobody has to type it again.
-      if (_draftCtrl.text.isEmpty) _draftCtrl.text = text;
-      _showError(err, 'Could not send message');
-    } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) _showError(err, 'Could not react');
+    }
+  }
+
+  Future<void> _unsend(ChatMessage message) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Unsend message?'),
+        content: const Text('It disappears for both of you. They may have seen it already.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Unsend', style: TextStyle(color: AppColors.danger)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _matches.unsend(message);
+      if (mounted && _replyTo?.id == message.id) setState(() => _replyTo = null);
+    } catch (err) {
+      if (mounted) _showError(err, 'Could not unsend the message');
     }
   }
 
@@ -112,6 +157,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (_calling) return;
     HapticFeedback.lightImpact();
     FocusScope.of(context).unfocus();
+    ref.read(voicePlayerProvider.notifier).stop();
     setState(() => _calling = true);
     try {
       final call = await ref.read(liveMatchApiProvider).callMatch(
@@ -169,6 +215,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final messages = List<ChatMessage>.from(state.messagesByMatch[widget.matchId] ?? const [])
       ..sort((a, b) => b.sentAt.compareTo(a.sentAt));
     final name = header?.displayName ?? 'Chat';
+    final typing = state.typing.contains(widget.matchId);
 
     return Scaffold(
       appBar: AppBar(
@@ -188,8 +235,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     children: [
                       Text(name, overflow: TextOverflow.ellipsis, style: AppTypography.h3),
                       Text(
-                        'View profile',
-                        style: AppTypography.caption.copyWith(color: AppColors.textSecondary),
+                        typing ? 'Writing…' : 'View profile',
+                        style: AppTypography.caption.copyWith(
+                          color: typing ? AppColors.primaryAccent : AppColors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -229,18 +278,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ? _loaded
                     ? _starters(name, header)
                     : Center(child: CircularProgressIndicator(color: AppColors.primary))
-                : ListView.builder(
-                    controller: _scrollCtrl,
-                    reverse: true,
-                    padding: const EdgeInsets.all(AppSpacing.base),
-                    itemCount: messages.length,
-                    itemBuilder: (_, index) => _message(
-                      messages[index],
-                      index + 1 < messages.length ? messages[index + 1] : null,
+                : NotificationListener<ScrollNotification>(
+                    onNotification: _scrolled,
+                    child: ListView.builder(
+                      controller: _scrollCtrl,
+                      reverse: true,
+                      padding: const EdgeInsets.all(AppSpacing.base),
+                      itemCount: messages.length,
+                      itemBuilder: (_, index) => _message(
+                        messages[index],
+                        index + 1 < messages.length ? messages[index + 1] : null,
+                        name: name,
+                        newest: index == 0,
+                      ),
                     ),
                   ),
           ),
-          _composer(),
+          ChatComposer(
+            matchId: widget.matchId,
+            draft: _draftCtrl,
+            theirName: name,
+            replyTo: _replyTo,
+            onCancelReply: () => setState(() => _replyTo = null),
+            onSent: _sent,
+          ),
         ],
       ),
     );
@@ -281,7 +342,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 child: SelectChip(
                   label: starter,
                   selected: false,
-                  onTap: () => setState(() => _draftCtrl.text = starter),
+                  onTap: () => _draftCtrl.text = starter,
                 ),
               ),
           ],
@@ -291,7 +352,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   /// [older] is the message right above this one, if any.
-  Widget _message(ChatMessage msg, ChatMessage? older) {
+  Widget _message(
+    ChatMessage msg,
+    ChatMessage? older, {
+    required String name,
+    required bool newest,
+  }) {
     final sentAt = DateTime.tryParse(msg.sentAt)?.toLocal();
     final olderAt = older == null ? null : DateTime.tryParse(older.sentAt)?.toLocal();
     final showTime = sentAt != null &&
@@ -305,37 +371,35 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ],
       );
     }
-    const round = Radius.circular(AppRadius.lg);
-    const flat = Radius.circular(AppRadius.xs);
-
     return Column(
+      key: ValueKey(msg.id),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showTime) _time(sentAt),
-        Align(
-          alignment: msg.isMine ? Alignment.centerRight : Alignment.centerLeft,
-          child: Container(
-            margin: EdgeInsets.only(top: startsGroup ? AppSpacing.sm : 3),
-            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
-            decoration: BoxDecoration(
-              color: msg.isMine ? AppColors.primary : AppColors.surface,
-              borderRadius: BorderRadius.only(
-                topLeft: round,
-                topRight: round,
-                bottomLeft: msg.isMine ? round : flat,
-                bottomRight: msg.isMine ? flat : round,
-              ),
-              boxShadow: msg.isMine ? null : AppShadows.soft,
-            ),
+        if (showTime) Center(child: _time(sentAt)),
+        MessageBubble(
+          msg,
+          theirName: name,
+          startsGroup: startsGroup,
+          onOptions: msg.deleted ? null : () => _options(msg),
+          // Waiting for a second tap would slow down opening photos and playing voices.
+          onLike: msg.deleted || msg.isMine || msg.media.isNotEmpty
+              ? null
+              : () => _react(
+                    msg,
+                    msg.reactions[ref.read(matchesApiProvider).userId] == chatReactions.first
+                        ? null
+                        : chatReactions.first,
+                  ),
+        ),
+        if (newest && msg.isMine && !msg.deleted)
+          Padding(
+            padding: const EdgeInsets.only(top: 3, right: 2),
             child: Text(
-              msg.text,
-              style: AppTypography.body.copyWith(
-                height: 1.4,
-                color: msg.isMine ? AppColors.white : AppColors.textPrimary,
-              ),
+              msg.read ? 'Read' : 'Sent',
+              textAlign: TextAlign.end,
+              style: AppTypography.caption.copyWith(color: AppColors.textSecondary),
             ),
           ),
-        ),
       ],
     );
   }
@@ -345,62 +409,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         child: Text(formatMessageTime(at), style: AppTypography.caption),
       );
 
-  Widget _composer() {
-    final canSend = _draftCtrl.text.trim().isNotEmpty && !_sending;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.surface3)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.base,
-            AppSpacing.sm,
-            AppSpacing.sm,
-            AppSpacing.sm,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _draftCtrl,
-                  minLines: 1,
-                  maxLines: 5,
-                  textCapitalization: TextCapitalization.sentences,
-                  style: AppTypography.body,
-                  decoration: InputDecoration(
-                    hintText: 'Write a message',
-                    hintStyle: AppTypography.body.copyWith(color: AppColors.textMuted),
-                    filled: true,
-                    fillColor: AppColors.surface2,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.xl),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              IconButton.filled(
-                tooltip: 'Send',
-                onPressed: canSend ? _send : null,
-                style: IconButton.styleFrom(
-                  fixedSize: const Size.square(48),
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: AppColors.white,
-                ),
-                icon: const Icon(Icons.arrow_upward_rounded),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// A call, shown between the messages.

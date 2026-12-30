@@ -24,6 +24,7 @@ import { waitlistRoutes } from "./modules/waitlist/routes";
 import { startEventRelay, type RelayRedis } from "./lib/event-relay";
 import { startPowerHourReminders } from "./lib/power-hour-reminders";
 import { startRankingTraining } from "./lib/ranking-model";
+import { startUnsentPurge } from "./lib/chat-service";
 import { startScamChecks } from "./lib/scam-risk";
 import { startStoreChecks } from "./lib/subscription-service";
 import { recordRequest } from "./lib/request-metrics";
@@ -249,6 +250,7 @@ async function startServer() {
     startPowerHourReminders(getDatabase());
     startRankingTraining(getDatabase());
     startScamChecks(getDatabase());
+    startUnsentPurge(getDatabase());
     startStoreChecks(getDatabase());
 
     // Start server

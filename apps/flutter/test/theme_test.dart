@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:delta_flutter/core/theme/app_colors.dart';
 import 'package:delta_flutter/core/theme/app_typography.dart';
 import 'package:delta_flutter/core/theme/appearance.dart';
+import 'package:delta_flutter/core/theme/liquid_glass.dart';
 import 'package:delta_flutter/core/providers.dart';
 import 'package:delta_flutter/main.dart';
 import 'package:delta_flutter/shared/widgets/network_photo.dart';
@@ -23,11 +24,13 @@ void main() {
   GoogleFonts.config.allowRuntimeFetching = false;
   tearDown(() => AppColors.palette = AppPalette.light);
 
-  const palettes = {
+  final palettes = {
     'light': AppPalette.light,
     'dark': AppPalette.dark,
     'glass light': AppPalette.glassLight,
     'glass dark': AppPalette.glassDark,
+    'liquid light': AppPalette.liquidLight,
+    'liquid dark': AppPalette.liquidDark,
   };
 
   for (final MapEntry(key: name, value: p) in palettes.entries) {
@@ -69,14 +72,45 @@ void main() {
     });
   }
 
+  test('floating liquid glass can be read over anything', () {
+    for (final p in [AppPalette.liquidLight, AppPalette.liquidDark]) {
+      final m = LiquidLens.matrix(dark: p.brightness == Brightness.dark);
+      for (final behind in [
+        for (final r in [0.0, 1.0])
+          for (final g in [0.0, 1.0])
+            for (final b in [0.0, 1.0]) [r, g, b],
+      ]) {
+        double seen(int row) => (m[row * 5] * behind[0] +
+                m[row * 5 + 1] * behind[1] +
+                m[row * 5 + 2] * behind[2] +
+                m[row * 5 + 4] / 255)
+            .clamp(0, 1);
+        final pane = Color.alphaBlend(
+          p.sheet.withValues(alpha: LiquidLens.tint),
+          Color.from(alpha: 1, red: seen(0), green: seen(1), blue: seen(2)),
+        );
+        for (final on in [pane, Color.alphaBlend(p.surface2, pane)]) {
+          for (final text in [p.textPrimary, p.textSecondary, p.textMuted, p.primaryAccent, p.danger]) {
+            expect(_contrast(text, on), greaterThanOrEqualTo(4.5),
+                reason: '$text over $behind, ${p.brightness}');
+          }
+        }
+      }
+    }
+  });
+
   test('the saved appearance survives a restart, and junk is ignored', () {
     for (final mode in ThemeMode.values) {
-      final saved = Appearance(mode: mode, glass: true).encode();
-      expect(Appearance.decode(saved).mode, mode);
-      expect(Appearance.decode(saved).glass, isTrue);
+      for (final look in AppLook.values) {
+        final saved = Appearance(mode: mode, look: look).encode();
+        expect(Appearance.decode(saved).mode, mode);
+        expect(Appearance.decode(saved).look, look);
+      }
     }
+    // Written by the versions that had one glass look.
+    expect(Appearance.decode('dark,glass').look, AppLook.frosted);
     expect(Appearance.decode(null).mode, ThemeMode.system);
-    expect(Appearance.decode('nonsense').glass, isFalse);
+    expect(Appearance.decode('nonsense').look, AppLook.solid);
   });
 
   testWidgets('changing the theme redraws the screen that is open', (tester) async {
@@ -102,11 +136,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(headline(), AppPalette.dark.textPrimary);
 
-    container.read(appearanceProvider.notifier).setGlass(true);
+    container.read(appearanceProvider.notifier).setLook(AppLook.frosted);
     await tester.pumpAndSettle();
     expect(headline(), AppPalette.glassDark.textPrimary);
     // One for the page itself, under the one of the screen.
     expect(find.byType(GlassBackdrop), findsNWidgets(2));
+
+    container.read(appearanceProvider.notifier).setLook(AppLook.liquid);
+    await tester.pumpAndSettle();
+    expect(AppColors.palette, AppPalette.liquidDark);
+    expect(headline(), AppPalette.liquidDark.textPrimary);
+    container.read(appearanceProvider.notifier).setLook(AppLook.frosted);
 
     // Following the phone again.
     container.read(appearanceProvider.notifier).setMode(ThemeMode.system);

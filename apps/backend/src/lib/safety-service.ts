@@ -1,5 +1,7 @@
 import { ObjectId, type Collection, type Db } from "mongodb";
 import { COLLECTIONS } from "../types/database";
+import type { Message } from "../types/chat";
+import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
 import type {
   Block,
@@ -110,8 +112,26 @@ export class SafetyService {
     } as ModerationCase);
     const moderationCase = (await this.cases.findOne({ _id: caseResult.insertedId }))!;
     const trustScore = await this.recalculateTrustScore(input.reportedUserId);
+    if (input.context?.conversationId) {
+      await this.reviewChatMedia(input.context.conversationId, input.reportedUserId, now);
+    }
 
     return { report, case: moderationCase, trustScore };
+  }
+
+  /** What was sent in a chat is private until someone in it reports it. */
+  private async reviewChatMedia(conversationId: ObjectId, senderId: ObjectId, now: Date) {
+    const messages = await this.db
+      .collection<Message>(COLLECTIONS.MESSAGES)
+      .find({ conversationId, senderId })
+      .toArray();
+    const mediaIds = messages.flatMap((message) => message.mediaIds ?? []);
+    if (!mediaIds.length) return;
+    // Not what a moderator looked at before.
+    await this.db.collection<Media>(COLLECTIONS.MEDIA).updateMany(
+      { _id: { $in: mediaIds }, moderationStatus: "approved", moderatedAt: { $exists: false } },
+      { $set: { moderationStatus: "under_review", updatedAt: now } },
+    );
   }
 
   async blockUser(input: {

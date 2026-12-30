@@ -155,37 +155,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _section('Appearance', [
-              Padding(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<ThemeMode>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: ThemeMode.system, label: Text('System')),
-                      ButtonSegment(value: ThemeMode.light, label: Text('Light')),
-                      ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
-                    ],
-                    selected: {appearance.mode},
-                    onSelectionChanged: (modes) =>
-                        ref.read(appearanceProvider.notifier).setMode(modes.single),
-                    style: SegmentedButton.styleFrom(
-                      foregroundColor: AppColors.textPrimary,
-                      selectedBackgroundColor: AppColors.primaryGlow,
-                      selectedForegroundColor: AppColors.primaryDim,
-                      side: BorderSide(color: AppColors.surface3),
-                      textStyle: AppTypography.bodyMedium,
-                      minimumSize: const Size.fromHeight(48),
-                    ),
-                  ),
-                ),
+              _choice(
+                const {
+                  ThemeMode.system: 'System',
+                  ThemeMode.light: 'Light',
+                  ThemeMode.dark: 'Dark',
+                },
+                appearance.mode,
+                ref.read(appearanceProvider.notifier).setMode,
               ),
               const Divider(height: 1),
-              _toggle(
-                'Glass',
-                appearance.glass,
-                ref.read(appearanceProvider.notifier).setGlass,
-                hint: 'See-through panels over soft colour',
+              _choice(
+                const {
+                  AppLook.solid: 'Solid',
+                  AppLook.frosted: 'Frosted',
+                  AppLook.liquid: 'Liquid',
+                },
+                appearance.look,
+                ref.read(appearanceProvider.notifier).setLook,
+                hint: switch (appearance.look) {
+                  AppLook.solid => 'Plain panels',
+                  AppLook.frosted => 'Frosted glass over soft colour',
+                  AppLook.liquid => 'Clear glass that floats and catches the light',
+                },
               ),
             ]),
             if (Env.hasFirebase)
@@ -272,6 +264,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             clipBehavior: Clip.antiAlias,
             child: Column(children: children),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _choice<T extends Object>(
+    Map<T, String> options,
+    T selected,
+    ValueChanged<T> onChanged, {
+    String? hint,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SegmentedButton<T>(
+            showSelectedIcon: false,
+            segments: [
+              for (final MapEntry(:key, :value) in options.entries)
+                ButtonSegment(value: key, label: Text(value)),
+            ],
+            selected: {selected},
+            onSelectionChanged: (choice) => onChanged(choice.single),
+            style: SegmentedButton.styleFrom(
+              foregroundColor: AppColors.textPrimary,
+              selectedBackgroundColor: AppColors.primaryGlow,
+              selectedForegroundColor: AppColors.primaryDim,
+              side: BorderSide(color: AppColors.surface3),
+              textStyle: AppTypography.bodyMedium,
+              minimumSize: const Size.fromHeight(48),
+            ),
+          ),
+          if (hint != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(hint, style: AppTypography.caption),
+          ],
         ],
       ),
     );

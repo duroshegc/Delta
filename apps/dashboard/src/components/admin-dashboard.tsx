@@ -39,7 +39,7 @@ import {
   Wallet,
   XCircle,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { ElementType, ReactElement, ReactNode } from "react";
 import {
   Bar,
@@ -847,6 +847,13 @@ function ReportsView({
   );
 }
 
+function MediaPlayer({ url, mediaType, by }: { url: string; mediaType: MediaReviewItem["mediaType"]; by: string }) {
+  if (mediaType === "chat_audio") return <audio src={url} controls aria-label={`Voice message from ${by}`} />;
+  if (mediaType.endsWith("video")) return <video className="media-full" src={url} controls />;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className="media-full" src={url} alt={`Uploaded by ${by}`} />;
+}
+
 function ReportDetail({ report, role, onAction, onMessage }: { report: AdminReport; role: AdminRole; onAction: (id: string, action: string) => void; onMessage: OnMessage }) {
   return (
     <div className="panel detail-panel">
@@ -864,7 +871,12 @@ function ReportDetail({ report, role, onAction, onMessage }: { report: AdminRepo
       <div className="chip-row">{report.evidenceMediaIds.length ? report.evidenceMediaIds.map((id) => <span className="chip" key={id}>{id}</span>) : <span className="muted">No evidence media</span>}</div>
       <SectionTitle title="Context" />
       <div className="timeline">
-        {report.context.messages.map((message, index) => <TimelineItem key={`${message.createdAt}-${index}`} label={message.author} detail={`${message.body} - ${formatDate(message.createdAt)}`} />)}
+        {report.context.messages.map((message, index) => (
+          <Fragment key={`${message.createdAt}-${index}`}>
+            <TimelineItem label={message.author} detail={`${message.body} - ${formatDate(message.createdAt)}`} />
+            {message.media?.map((item) => <MediaPlayer key={item.url} url={item.url} mediaType={item.mediaType} by={message.author} />)}
+          </Fragment>
+        ))}
         </div>
       <SectionTitle title="What was done" />
       <div className="timeline">
@@ -1014,7 +1026,7 @@ function MediaView({
     <div className="view-stack">
       <FilterBar>
         <Select value={filters.status} onChange={(value) => onFilterChange("status", value)} options={["all", "pending", "approved", "rejected", "flagged"]} />
-        <Select value={filters.type} onChange={(value) => onFilterChange("type", value)} options={["all", "profile_image", "profile_video", "verification_selfie", "verification_video", "chat_image", "chat_video", "report_evidence"]} />
+        <Select value={filters.type} onChange={(value) => onFilterChange("type", value)} options={["all", "profile_image", "profile_video", "verification_selfie", "verification_video", "chat_image", "chat_video", "chat_audio", "report_evidence"]} />
         <button className="secondary-action" type="button" disabled={!selectedIds.length || !canAct} onClick={() => onAction(selectedIds, "approved")}><Check size={18} />Approve</button>
         <button className="secondary-action" type="button" disabled={!selectedIds.length || !canAct} onClick={() => onAction(selectedIds, "rejected")}><XCircle size={18} />Reject</button>
       </FilterBar>
@@ -1041,11 +1053,8 @@ function MediaView({
             <div className="media-viewer" style={{ background: selectedMedia.thumbnail }}>
               <span>{initials(selectedMedia.userName)}</span>
             </div>
-          ) : selectedMedia.mediaType.endsWith("video") ? (
-            <video className="media-full" src={selectedMedia.url} controls />
           ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img className="media-full" src={selectedMedia.url} alt={`Uploaded by ${selectedMedia.userName}`} />
+            <MediaPlayer url={selectedMedia.url} mediaType={selectedMedia.mediaType} by={selectedMedia.userName} />
           )}
           <InfoList rows={[["User", selectedMedia.userName], ["Type", humanize(selectedMedia.mediaType)], ["Source", selectedMedia.source], ["Submitted", formatDate(selectedMedia.submittedAt)]]} />
           <SectionTitle title="Guideline" />

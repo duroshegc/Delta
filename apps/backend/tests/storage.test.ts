@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import sharp from "sharp";
 import {
   deleteFile, linksTo, openPublic, photoAsSquare, preparePicture, storePicture, storeVideo,
-  useBucket, videoType,
+  isVoice, useBucket, videoType,
 } from "../src/lib/storage";
 import { getClientIp } from "../src/middleware/rate-limit";
 
@@ -55,6 +55,22 @@ describe("stored photos and videos", () => {
     assert.equal(videoType(Buffer.from("\0\0\0\x14ftypqt  ", "latin1")), "video/quicktime");
     assert.equal(videoType(Buffer.from("\x1a\x45\xdf\xa3aaaaaaaa", "latin1")), "video/webm");
     assert.equal(videoType(Buffer.from("<html></html>")), null);
+  });
+
+  it("tells voice messages from films in the same kind of file", () => {
+    const track = (kind: string) => `hdlr\0\0\0\0\0\0\0\0${kind}`;
+    const file = (...kinds: string[]) => Buffer.from(`\0\0\0\x18ftypM4A \0\0${kinds.map(track).join("")}`, "latin1");
+    assert.equal(isVoice(file("soun")), true);
+    assert.equal(isVoice(file("soun", "vide")), false);
+    assert.equal(isVoice(Buffer.from("ID3 soun")), false);
+  });
+
+  it("only gives links that expire to what is sent in a chat", async () => {
+    const stored = await storePicture("chat_image", await preparePicture(await photo(900, 900).png().toBuffer()));
+    assert.match(stored.fileId, /^private\//);
+    assert.equal(linksTo(stored).url, `https://bucket.test/${stored.fileId}?signature`);
+    const voice = await storeVideo("chat_audio", new Blob([mp4]), "audio/mp4");
+    assert.match(voice.fileId, /^private\/.*\.m4a$/);
   });
 
   it("gives a photo a lasting address and deletes both sizes", async () => {
