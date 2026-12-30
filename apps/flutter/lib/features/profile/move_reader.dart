@@ -191,32 +191,49 @@ class MoveChecker {
   }
 }
 
-/// Reads pictures on the phone itself. Only iPhones can so far.
+/// Reads pictures on the phone itself: Vision on iPhones, and MediaPipe with
+/// models inside the app on Android.
 class MoveReader {
   const MoveReader();
 
   static const _channel = MethodChannel('delta/move_reader');
 
-  static bool get works => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  static bool get works =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
 
-  Future<MoveReading?> read({
-    required Uint8List bytes,
-    required int width,
-    required int height,
-    required int bytesPerRow,
-  }) async {
+  Future<Map<Object?, Object?>?> _call(String method, [Map<String, Object>? arguments]) async {
     try {
-      final found = await _channel.invokeMapMethod<Object?, Object?>('read', {
-        'bytes': bytes,
-        'width': width,
-        'height': height,
-        'bytesPerRow': bytesPerRow,
-      });
-      return found == null ? null : MoveReading.fromMap(found);
+      return await _channel.invokeMapMethod<Object?, Object?>(method, arguments);
     } on PlatformException {
       return null;
     } on MissingPluginException {
       return null;
     }
+  }
+
+  /// Loads the models on Android, so the first picture does not wait for them.
+  Future<void> open() => _call('open');
+
+  /// Frees their memory.
+  Future<void> close() => _call('close');
+
+  /// On iPhones [bytes] is BGRA, already upright and mirrored. On Android it is
+  /// NV21 as the camera sees it, to be turned clockwise by [rotation] degrees.
+  Future<MoveReading?> read({
+    required Uint8List bytes,
+    required int width,
+    required int height,
+    required int bytesPerRow,
+    required int rotation,
+  }) async {
+    final found = await _call('read', {
+      'bytes': bytes,
+      'width': width,
+      'height': height,
+      'bytesPerRow': bytesPerRow,
+      'rotation': rotation,
+    });
+    return found == null ? null : MoveReading.fromMap(found);
   }
 }

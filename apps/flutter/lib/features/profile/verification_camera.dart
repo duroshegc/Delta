@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:camera/camera.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -49,8 +50,9 @@ class _FrontCamera implements VerificationCamera {
         enableAudio: false,
         videoBitrate: 2500000,
         // What MoveReader takes.
-        imageFormatGroup: MoveReader.works ? ImageFormatGroup.bgra8888 : null,
+        imageFormatGroup: Platform.isIOS ? ImageFormatGroup.bgra8888 : ImageFormatGroup.nv21,
       );
+      unawaited(const MoveReader().open());
       await controller.initialize();
     } on CameraException catch (err) {
       if (err.code.startsWith('CameraAccess')) throw const CameraRefusedException();
@@ -74,7 +76,7 @@ class _FrontCamera implements VerificationCamera {
     var busy = false;
     final since = Stopwatch()..start();
     Future<void> read(CameraImage image) async {
-      if (busy || since.elapsedMilliseconds < 130) return;
+      if (busy || _controller == null || since.elapsedMilliseconds < 130) return;
       busy = true;
       since.reset();
       try {
@@ -84,6 +86,7 @@ class _FrontCamera implements VerificationCamera {
           width: image.width,
           height: image.height,
           bytesPerRow: picture.bytesPerRow,
+          rotation: _turned(_controller!),
         );
         if (reading != null && _controller != null) onReading!(reading);
       } finally {
@@ -94,6 +97,17 @@ class _FrontCamera implements VerificationCamera {
     return _controller!.startVideoRecording(
       onAvailable: onReading != null && MoveReader.works ? (image) => unawaited(read(image)) : null,
     );
+  }
+
+  /// How far the sensor of a front camera is turned from what the member sees.
+  static int _turned(CameraController camera) {
+    final phone = switch (camera.value.deviceOrientation) {
+      DeviceOrientation.portraitUp => 0,
+      DeviceOrientation.landscapeLeft => 90,
+      DeviceOrientation.portraitDown => 180,
+      DeviceOrientation.landscapeRight => 270,
+    };
+    return (camera.description.sensorOrientation + phone) % 360;
   }
 
   @override
@@ -119,5 +133,6 @@ class _FrontCamera implements VerificationCamera {
     final controller = _controller;
     _controller = null;
     await controller?.dispose();
+    unawaited(const MoveReader().close());
   }
 }

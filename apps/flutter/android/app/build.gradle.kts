@@ -1,4 +1,12 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
 import java.util.Properties
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
 
 plugins {
     id("com.android.application")
@@ -63,6 +71,7 @@ android {
             // Without an upload key the build is debug-signed: fine for testing
             // on a device, but the stores reject it.
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            proguardFile("proguard-rules.pro")
         }
     }
 }
@@ -75,4 +84,44 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // Sees the moves in the verification video. See MoveReader.kt.
+    implementation("com.google.mediapipe:tasks-vision:0.10.35")
+}
+
+/**
+ * MediaPipe reports to Google how often it runs, and has no setting for it. It
+ * also ships a logger that does nothing, so this makes it use that one. The
+ * privacy policy says that nothing about the verification moves leaves the phone.
+ */
+abstract class WithoutMediaPipeReports : AsmClassVisitorFactory<InstrumentationParameters.None> {
+    override fun isInstrumentable(classData: ClassData) =
+        classData.className == "com.google.mediapipe.tasks.core.logging.TasksStatsLoggerFactory"
+
+    override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor =
+        object : ClassVisitor(Opcodes.ASM9, nextClassVisitor) {
+            override fun visitMethod(
+                access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<String>?,
+            ): MethodVisitor =
+                object : MethodVisitor(Opcodes.ASM9, super.visitMethod(access, name, descriptor, signature, exceptions)) {
+                    override fun visitMethodInsn(
+                        opcode: Int, owner: String, name: String, descriptor: String, isInterface: Boolean,
+                    ) = super.visitMethodInsn(
+                        opcode,
+                        owner.replace("TasksStatsProtoLogger", "TasksStatsDummyLogger"),
+                        name,
+                        descriptor.replace("TasksStatsProtoLogger", "TasksStatsDummyLogger"),
+                        isInterface,
+                    )
+                }
+        }
+}
+
+androidComponents.onVariants { variant ->
+    variant.instrumentation.transformClassesWith(
+        WithoutMediaPipeReports::class.java,
+        InstrumentationScope.ALL,
+    ) {}
 }
