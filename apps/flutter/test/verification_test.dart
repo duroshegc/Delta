@@ -1,9 +1,11 @@
 import 'package:delta_flutter/features/auth/auth_provider.dart';
+import 'package:delta_flutter/features/profile/move_reader.dart';
 import 'package:delta_flutter/features/profile/profile_api.dart';
 import 'package:delta_flutter/features/profile/profile_models.dart';
 import 'package:delta_flutter/features/profile/profile_provider.dart';
 import 'package:delta_flutter/features/profile/screens/verification_screen.dart';
 import 'package:delta_flutter/features/profile/verification_camera.dart';
+import 'package:delta_flutter/features/profile/widgets/move_guide.dart';
 import 'package:delta_flutter/features/profile/widgets/verification_card.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -56,6 +58,7 @@ class _Camera implements VerificationCamera {
 
   final List<String> log;
   final bool refused;
+  void Function(MoveReading)? onReading;
 
   @override
   Future<void> open() async {
@@ -67,7 +70,10 @@ class _Camera implements VerificationCamera {
   Widget preview() => const SizedBox();
 
   @override
-  Future<void> start() async => log.add('start');
+  Future<void> start({void Function(MoveReading reading)? onReading}) async {
+    this.onReading = onReading;
+    log.add('start');
+  }
 
   @override
   Future<FilmedVideo> stop() async {
@@ -79,9 +85,19 @@ class _Camera implements VerificationCamera {
   Future<void> close() async => log.add('close');
 }
 
+/// A face at rest, 100 from the eyes to the mouth.
+List<double> face({
+  double noseX = 200,
+  double noseY = 160,
+  double mouthWidth = 80,
+  double lipGap = 3,
+}) =>
+    [160, 100, 240, 100, noseX, noseY, 200, 200, 200, 260, mouthWidth, lipGap];
+
 void main() {
   late _Api api;
   late List<String> log;
+  late _Camera camera;
 
   setUp(() {
     api = _Api();
@@ -89,11 +105,15 @@ void main() {
   });
 
   Future<void> open(WidgetTester tester, {bool refused = false}) async {
+    // The drawn person never stops moving, so nothing would ever settle.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     final container = ProviderContainer(
       overrides: [
         authProvider.overrideWith(_SignedOut.new),
         profileApiProvider.overrideWithValue(api),
-        verificationCameraProvider.overrideWithValue(() => _Camera(log, refused: refused)),
+        verificationCameraProvider.overrideWithValue(() => camera = _Camera(log, refused: refused)),
       ],
     );
     addTearDown(container.dispose);
@@ -121,6 +141,7 @@ void main() {
     expect(log, isEmpty);
     await tester.tap(find.text('Open camera'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('Not filming yet'), findsOneWidget);
     for (final step in _steps) {
       expect(find.text(step), findsNothing);
     }
@@ -129,15 +150,64 @@ void main() {
     for (final step in _steps) {
       await tester.pump();
       expect(find.text(step), findsOneWidget);
+      expect(find.text('Get ready: 2'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Get ready: 1'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(step), findsOneWidget);
+      expect(find.text('Now, hold it: 3'), findsOneWidget);
       expect(api.sent, isEmpty);
-      await tester.pump(const Duration(seconds: 3));
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
     }
     await tester.pumpAndSettle();
     expect(log, ['open', 'start', 'stop', 'close']);
     expect(api.sent.single.$1, [1, 2, 3]);
     expect(api.sent.single.$2, 'task');
-    expect(api.sent.single.$3, 12);
+    expect(api.sent.single.$3, 20);
     expect(find.text("We're checking your video"), findsOneWidget);
+  });
+
+  /// Four pictures, half a second.
+  Future<void> show(WidgetTester tester, MoveReading reading) async {
+    for (var i = 0; i < 4; i++) {
+      camera.onReading!(reading);
+      await tester.pump(const Duration(milliseconds: 125));
+    }
+  }
+
+  testWidgets('goes on once the phone saw the move, and after a while without', (tester) async {
+    await open(tester);
+    await startFilming(tester);
+    final still = MoveReading.fromMap({'face': face(), 'hands': const []});
+    for (var i = 0; i < 4; i++) {
+      await show(tester, still);
+    }
+    // 'Look up'
+    expect(find.text('Now, hold it'), findsOneWidget);
+    await show(tester, still);
+    expect(find.text('Now, hold it'), findsOneWidget);
+    await show(tester, MoveReading.fromMap({'face': face(noseY: 128), 'hands': const []}));
+    expect(find.text('Got it'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(find.text('Touch your nose'), findsOneWidget);
+    expect(find.text('Get ready: 2'), findsOneWidget);
+
+    // Never touches it: a tip, then the next step.
+    for (var i = 0; i < 14; i++) {
+      await show(tester, still);
+    }
+    expect(find.text('A little more, facing the light'), findsOneWidget);
+    for (var i = 0; i < 7; i++) {
+      await show(tester, still);
+    }
+    expect(find.text('Hold up 3 fingers'), findsOneWidget);
+    for (var i = 0; i < 60; i++) {
+      await show(tester, still);
+    }
+    await tester.pumpAndSettle();
+    expect(api.sent.single.$3, inInclusiveRange(30, 45));
   });
 
   test('looks for the decision only while a video is being checked', () async {
@@ -159,6 +229,37 @@ void main() {
     expect(container.read(profileProvider).profile!.verified, isTrue);
   });
 
+  testWidgets('draws every step the server can ask for, and copes with one it does not know', (tester) async {
+    const steps = [
+      null,
+      'Turn your head to the left',
+      'Turn your head to the right',
+      'Look up',
+      'Smile and show your teeth',
+      'Open your mouth wide',
+      'Touch your nose',
+      'Cover one eye with your hand',
+      'Put your hand on your chin',
+      'Hold up 1 finger next to your face',
+      'Hold up 5 fingers next to your face',
+      'Do something new',
+    ];
+    for (final step in steps) {
+      for (final now in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MoveGuide(step: step, now: now, holdFor: const Duration(seconds: 3)),
+          ),
+        );
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+        expect(tester.takeException(), isNull, reason: '$step');
+      }
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('leaving the app while filming sends nothing', (tester) async {
     await open(tester);
     await startFilming(tester);
@@ -172,7 +273,7 @@ void main() {
     ]) {
       tester.binding.handleAppLifecycleStateChanged(state);
     }
-    await tester.pump(const Duration(seconds: 20));
+    await tester.pump(const Duration(seconds: 45));
     await tester.pumpAndSettle();
     expect(api.sent, isEmpty);
     expect(log, ['open', 'start', 'close']);
@@ -184,7 +285,7 @@ void main() {
     await open(tester);
     await startFilming(tester);
     await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 20));
+    await tester.pump(const Duration(seconds: 45));
     expect(api.sent, isEmpty);
     expect(log.last, 'close');
   });
@@ -193,8 +294,8 @@ void main() {
     api.offline = true;
     await open(tester);
     await startFilming(tester);
-    for (var i = 0; i < 4; i++) {
-      await tester.pump(const Duration(seconds: 3));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(seconds: 1));
     }
     await tester.pumpAndSettle();
     expect(find.text('Check your connection and try again.'), findsOneWidget);

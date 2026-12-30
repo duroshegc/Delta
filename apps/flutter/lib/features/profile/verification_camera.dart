@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'move_reader.dart';
 
 typedef FilmedVideo = ({List<int> bytes, String mimeType});
 
@@ -10,7 +13,9 @@ typedef FilmedVideo = ({List<int> bytes, String mimeType});
 abstract class VerificationCamera {
   Future<void> open();
   Widget preview();
-  Future<void> start();
+
+  /// Calls [onReading] a few times a second on phones that can read moves.
+  Future<void> start({void Function(MoveReading reading)? onReading});
   Future<FilmedVideo> stop();
   Future<void> close();
 }
@@ -43,6 +48,8 @@ class _FrontCamera implements VerificationCamera {
         ResolutionPreset.high,
         enableAudio: false,
         videoBitrate: 2500000,
+        // What MoveReader takes.
+        imageFormatGroup: MoveReader.works ? ImageFormatGroup.bgra8888 : null,
       );
       await controller.initialize();
     } on CameraException catch (err) {
@@ -63,7 +70,31 @@ class _FrontCamera implements VerificationCamera {
   }
 
   @override
-  Future<void> start() => _controller!.startVideoRecording();
+  Future<void> start({void Function(MoveReading reading)? onReading}) {
+    var busy = false;
+    final since = Stopwatch()..start();
+    Future<void> read(CameraImage image) async {
+      if (busy || since.elapsedMilliseconds < 130) return;
+      busy = true;
+      since.reset();
+      try {
+        final picture = image.planes.first;
+        final reading = await const MoveReader().read(
+          bytes: picture.bytes,
+          width: image.width,
+          height: image.height,
+          bytesPerRow: picture.bytesPerRow,
+        );
+        if (reading != null && _controller != null) onReading!(reading);
+      } finally {
+        busy = false;
+      }
+    }
+
+    return _controller!.startVideoRecording(
+      onAvailable: onReading != null && MoveReader.works ? (image) => unawaited(read(image)) : null,
+    );
+  }
 
   @override
   Future<FilmedVideo> stop() async {

@@ -66,7 +66,7 @@ export const MEDIA_LIMITS = {
   // Verification media
   VERIFICATION_IMAGE_MAX_SIZE: 5 * 1024 * 1024, // 5MB
   VERIFICATION_VIDEO_MAX_SIZE: 50 * 1024 * 1024, // 50MB
-  VERIFICATION_VIDEO_MAX_DURATION: 15, // seconds
+  VERIFICATION_VIDEO_MAX_DURATION: 45, // seconds: four steps, with time to read and do each
 
   // Chat media
   CHAT_IMAGE_MAX_SIZE: 10 * 1024 * 1024, // 10MB

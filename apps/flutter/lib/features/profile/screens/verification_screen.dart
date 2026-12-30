@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,17 +13,29 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/screen_backdrop.dart';
+import '../move_reader.dart';
 import '../profile_models.dart';
 import '../profile_provider.dart';
 import '../verification_camera.dart';
+import '../widgets/move_guide.dart';
 
-/// Four of these stay under the 15 seconds the server takes.
-const _stepTime = Duration(seconds: 3);
+/// Seconds to read a step, and then to do it where the phone cannot see moves.
+const _readTime = 2;
+const _doTime = 3;
+
+/// Where it can, a step ends once it saw the move. If it does not, it gives a
+/// tip and then goes on anyway: a person decides, so nobody gets stuck here.
+/// Four of these must stay under the 45 seconds that the server takes.
+const _tipAfter = Duration(seconds: 4);
+const _goOnAfter = Duration(seconds: 8);
+const _tick = Duration(milliseconds: 100);
+const _showSeen = Duration(milliseconds: 900);
 
 enum _Stage { intro, opening, ready, filming, sending, sent }
 
-/// A short video of the member doing what the app asks. What that is only
-/// shows once the camera is filming, so it cannot be prepared.
+/// A short video of the member doing what the app asks. They can practice in
+/// front of the camera first, but the steps and their order only show once it
+/// films, so the video itself cannot be prepared.
 class VerificationScreen extends ConsumerStatefulWidget {
   const VerificationScreen({super.key});
 
@@ -36,6 +49,15 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
   VerificationCamera? _camera;
   List<String> _steps = const [];
   int _step = 0;
+
+  /// Whether to do the step now, or only read it, and for how many seconds.
+  bool _now = false;
+  int _left = 0;
+
+  /// Whether the phone looks for the move, has seen it, or needs a clearer one.
+  bool _looking = false;
+  bool _seen = false;
+  bool _tip = false;
   Object? _problem;
 
   /// Goes up whenever the attempt is dropped, so late answers are ignored.
@@ -116,14 +138,61 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
     try {
       final task = await profile.startVerification();
       if (dropped()) return;
-      await camera.start();
+      final checker = MoveChecker();
+      var reads = false;
+      var seen = false;
+      await camera.start(
+        onReading: (reading) {
+          reads = true;
+          if (dropped() || _steps.isEmpty) return;
+          if (_now) {
+            seen = seen || checker.sees(_steps[_step], reading);
+          } else {
+            checker.rest(reading);
+          }
+        },
+      );
       if (dropped()) return;
+      var filmed = Duration.zero;
+      Future<bool> wait(Duration time) async {
+        await Future<void>.delayed(time);
+        filmed += time;
+        return !dropped();
+      }
+
       setState(() => _steps = task.steps);
       for (var i = 0; i < task.steps.length; i++) {
-        setState(() => _step = i);
-        unawaited(HapticFeedback.mediumImpact());
-        await Future<void>.delayed(_stepTime);
-        if (dropped()) return;
+        unawaited(HapticFeedback.selectionClick());
+        for (var left = _readTime; left > 0; left--) {
+          setState(() {
+            _step = i;
+            _now = _looking = _seen = _tip = false;
+            _left = left;
+          });
+          if (!await wait(const Duration(seconds: 1))) return;
+        }
+        unawaited(HapticFeedback.heavyImpact());
+        if (reads && readStep(task.steps[i]).$1 != Move.none) {
+          seen = false;
+          setState(() => _now = _looking = true);
+          for (var done = Duration.zero; !seen && done < _goOnAfter; done += _tick) {
+            if (done == _tipAfter) setState(() => _tip = true);
+            if (!await wait(_tick)) return;
+          }
+          if (seen) {
+            unawaited(HapticFeedback.mediumImpact());
+            setState(() => _seen = true);
+            if (!await wait(_showSeen)) return;
+          }
+        } else {
+          for (var left = _doTime; left > 0; left--) {
+            setState(() {
+              _now = true;
+              _left = left;
+            });
+            if (!await wait(const Duration(seconds: 1))) return;
+          }
+        }
       }
       final film = await camera.stop();
       if (dropped()) return;
@@ -132,7 +201,7 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
       await profile.sendVerification(
         film,
         challengeId: task.id,
-        seconds: _stepTime.inSeconds * task.steps.length,
+        seconds: (filmed.inMilliseconds / 1000).ceil(),
       );
       if (dropped()) return;
       setState(() => _stage = _Stage.sent);
@@ -152,7 +221,11 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.xl),
             child: _filmed
-                ? _filming()
+                // Steps must fit next to the picture: nobody can scroll while filming.
+                ? MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.4,
+                    child: Builder(builder: (context) => _filming(context)),
+                  )
                 : _stage == _Stage.sending
                     ? _message(
                         icon: Icons.cloud_upload_outlined,
@@ -220,7 +293,7 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
     return _message(
       icon: Icons.verified_user_outlined,
       title: 'Show that you are you',
-      text: 'It keeps fake profiles off Delta, and takes 12 seconds.',
+      text: 'It keeps fake profiles off Delta, and takes less than a minute.',
       button: hasPhoto
           ? PrimaryButton(
               title: 'Open camera',
@@ -233,13 +306,23 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
             ),
       more: [
         const SizedBox(height: AppSpacing.xl),
-        _Point(
+        const _Point(
           Icons.videocam_outlined,
-          'We film you, without sound, while you do four small things we ask for, like '
-          'looking up. The video is sent when you finish.'
+          'You do four small things, like looking up or holding up fingers. You can practice '
+          'first, and we show each one before you do it.',
+        ),
+        _Point(
+          Icons.volume_off_outlined,
+          'The video has no sound, and is sent when you finish.'
           // The camera package opens a muted microphone there.
           '${Theme.of(context).platform == TargetPlatform.android ? ' Your phone may show the microphone as on, but it is muted.' : ''}',
         ),
+        if (MoveReader.works)
+          const _Point(
+            Icons.center_focus_strong_outlined,
+            'Your phone looks for each move so it knows when to go on. This stays on your phone, '
+            'keeps nothing and does not recognize who you are.',
+          ),
         const _Point(
           Icons.people_outline_rounded,
           'Someone on our team compares it with your photos. Other members never see it.',
@@ -265,27 +348,57 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
     );
   }
 
-  Widget _filming() {
+  Widget _filming(BuildContext context) {
     final filming = _stage == _Stage.filming;
     final started = filming && _steps.isNotEmpty;
     return Column(
       children: [
-        Semantics(
-          liveRegion: true,
-          child: SizedBox(
-            height: 88,
-            child: Center(
-              child: Text(
-                started
-                    ? _steps[_step]
-                    : filming
-                        ? 'Get ready'
-                        : 'Fit your whole face in the frame, in good light',
-                textAlign: TextAlign.center,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.h1,
-              ),
+        SizedBox(
+          // The same for every step, so the picture does not jump.
+          height: min(
+            MediaQuery.textScalerOf(context).scale(132),
+            MediaQuery.sizeOf(context).height * 0.35,
+          ),
+          child: Center(
+            child: SingleChildScrollView(
+              child: started
+                ? _Instruction(
+                    text: _steps[_step],
+                    state: switch ((_now, _looking)) {
+                      (false, _) => 'Get ready: $_left',
+                      (true, false) => 'Now, hold it: $_left',
+                      (true, true) => _seen
+                          ? 'Got it'
+                          : _tip
+                              ? 'A little more, facing the light'
+                              : 'Now, hold it',
+                    },
+                    now: _now,
+                    seen: _seen,
+                  )
+                : Semantics(
+                    liveRegion: true,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          filming ? 'Starting' : 'Practice first',
+                          textAlign: TextAlign.center,
+                          style: AppTypography.h1,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          filming
+                              ? 'Keep your whole face in the frame.'
+                              : 'Not filming yet. Fit your face in the outline and copy the moves in the corner.',
+                          textAlign: TextAlign.center,
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.body,
+                        ),
+                      ],
+                    ),
+                  ),
             ),
           ),
         ),
@@ -295,7 +408,19 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
             borderRadius: BorderRadius.circular(AppRadius.xl),
             child: ColoredBox(
               color: AppColors.ink,
-              child: SizedBox.expand(child: _camera?.preview()),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _camera?.preview() ?? const SizedBox.shrink(),
+                  if (started || !filming)
+                    MoveGuide(
+                      step: started ? _steps[_step] : null,
+                      now: _now && started,
+                      seen: _seen,
+                      holdFor: _looking ? null : const Duration(seconds: _doTime),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -325,6 +450,57 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
           )
         else
           PrimaryButton(title: 'Start filming', onPressed: _film),
+      ],
+    );
+  }
+}
+
+/// What to do, and whether to do it already.
+class _Instruction extends StatelessWidget {
+  const _Instruction({
+    required this.text,
+    required this.state,
+    required this.now,
+    required this.seen,
+  });
+
+  final String text;
+  final String state;
+  final bool now;
+  final bool seen;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.base, vertical: AppSpacing.xs),
+          decoration: BoxDecoration(
+            color: now ? AppColors.primary : AppColors.surface2,
+            borderRadius: BorderRadius.circular(AppRadius.full),
+          ),
+          child: ExcludeSemantics(
+            child: Text(
+              state,
+              style: AppTypography.bodyMedium
+                  .copyWith(color: now ? AppColors.white : AppColors.textPrimary),
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Semantics(
+          liveRegion: true,
+          label: '${seen ? 'Got it' : now ? 'Now' : 'Get ready'}: $text',
+          excludeSemantics: true,
+          child: Text(
+            text,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: AppTypography.h1,
+          ),
+        ),
       ],
     );
   }

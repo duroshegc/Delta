@@ -26,12 +26,13 @@ export const UNVERIFIED_MESSAGES = 20;
 /** Long enough to read and film it, too short to have a video made. */
 const CHALLENGE_MS = 5 * 60 * 1000;
 
+/** Nothing that keeps someone from reading the next step, such as closing their eyes. */
 const HEAD = [
   "Turn your head to the left",
   "Turn your head to the right",
   "Look up",
   "Smile and show your teeth",
-  "Close both eyes",
+  "Open your mouth wide",
 ];
 /** A hand across the face breaks most filters and face swaps. */
 const HAND = ["Touch your nose", "Cover one eye with your hand", "Put your hand on your chin"];

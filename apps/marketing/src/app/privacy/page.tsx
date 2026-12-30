@@ -54,7 +54,9 @@ export default function PrivacyPage() {
       <h2>Verification</h2>
       <p>
         You film a short video without sound, and a person on our team compares it with your profile photos. We do not use
-        face recognition. Other members never see the video, and we delete it after the check. Until you are verified,
+        face recognition. On iPhone, the phone itself looks for each move you make, such as a turned head or raised
+        fingers, so it knows when to show the next one. That happens on your phone while you film: the positions it finds
+        are not kept, not sent to us and not used to recognize you. Other members never see the video, and we delete it after the check. Until you are verified,
         some features are limited and others can see that you are not verified.
       </p>
 
