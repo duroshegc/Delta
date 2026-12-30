@@ -14,10 +14,10 @@
 - [ ] **Someone to look at possible scams**, under "Trust & safety" in the dashboard. After a few
       hundred decisions, use them (`scam_risks.decision`) to learn the points in
       `apps/backend/src/lib/scam-risk.ts`, which are a first guess.
-- [ ] **Push notifications.** The Firebase project exists and Android works on an emulator. Set
-      `FCM_SERVICE_ACCOUNT_JSON` on the production API, build with `firebase/android.json`, and see "Push
-      notifications" in `apps/flutter/README.md` for what iPhones need. Until then a call only rings while the
-      app is open, and Power Hour is only announced inside the app.
+- [ ] **Push notifications.** The Firebase project exists, Android works on an emulator, and the production API
+      has its key. iPhones still need the APNs key in Firebase: see "Push notifications" in
+      `apps/flutter/README.md`. Until then a call only rings on an iPhone while the app is open. Then try calls,
+      messages and reactions on real phones. The API logs why Firebase refuses a notification.
 - [ ] **Privacy policy and terms.** On the website, with child safety standards and account deletion, but not
       yet checked by a lawyer. The operator, contact address and date are in `apps/marketing/src/lib/site.ts`.
       Someone must read that mailbox and answer child safety reports, and we must register
@@ -29,6 +29,8 @@
       stay in the test for 14 days in a row. Then apply for production access.
 - [ ] **Reviewer accounts.** "Store Review", "Alex (Delta team)" and "Sam (Delta team)" are on the live app for
       the store reviewers, and members can see them. Remove them when both stores have approved the app.
+- [ ] **Chat photos and voice messages** tested on real phones: camera, microphone, and playing between an
+      iPhone and an Android phone.
 - [ ] **Photo upload** tested on real phones, and the verification video: filmed on a real
       phone, played in the dashboard, and deleted once it has been checked.
 - [ ] **Store listings.** Done in both stores. Replace the screenshots before the public launch, because they
@@ -43,5 +45,5 @@
 
 ## Ideas
 
-Photos and voice notes in chat, typing indicators, daily picks, profile videos,
+Daily picks, profile videos,
 a blog and help centre on the website, waitlist emails.

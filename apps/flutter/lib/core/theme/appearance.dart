@@ -2,16 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'app_colors.dart';
+
 /// How the app looks on this device. It is not tied to an account.
 @immutable
 class Appearance {
-  const Appearance({this.mode = ThemeMode.system, this.glass = false});
+  const Appearance({this.mode = ThemeMode.system, this.look = AppLook.solid});
 
   final ThemeMode mode;
-  final bool glass;
+  final AppLook look;
 
-  Appearance copyWith({ThemeMode? mode, bool? glass}) =>
-      Appearance(mode: mode ?? this.mode, glass: glass ?? this.glass);
+  Appearance copyWith({ThemeMode? mode, AppLook? look}) =>
+      Appearance(mode: mode ?? this.mode, look: look ?? this.look);
 
   Brightness brightness(Brightness system) => switch (mode) {
         ThemeMode.system => system,
@@ -19,13 +21,23 @@ class Appearance {
         ThemeMode.dark => Brightness.dark,
       };
 
-  String encode() => '${mode.name},${glass ? 'glass' : 'solid'}';
+  /// Frosted is saved as "glass", its name when it was the only glass look.
+  static const _saved = {
+    AppLook.solid: 'solid',
+    AppLook.frosted: 'glass',
+    AppLook.liquid: 'liquid',
+  };
+
+  String encode() => '${mode.name},${_saved[look]}';
 
   static Appearance decode(String? saved) {
     final [mode, ...rest] = (saved ?? '').split(',');
     return Appearance(
       mode: ThemeMode.values.asNameMap()[mode] ?? ThemeMode.system,
-      glass: rest.contains('glass'),
+      look: AppLook.values.firstWhere(
+        (look) => rest.contains(_saved[look]),
+        orElse: () => AppLook.solid,
+      ),
     );
   }
 }
@@ -53,7 +65,7 @@ class AppearanceNotifier extends Notifier<Appearance> {
 
   void setMode(ThemeMode mode) => _change(state.copyWith(mode: mode));
 
-  void setGlass(bool glass) => _change(state.copyWith(glass: glass));
+  void setLook(AppLook look) => _change(state.copyWith(look: look));
 
   void _change(Appearance next) {
     state = next;

@@ -24,7 +24,7 @@ export interface Media {
   size: number; // bytes
   width?: number;
   height?: number;
-  duration?: number; // for videos, in seconds
+  duration?: number; // for videos and voice messages, in seconds
   /** What someone was asked to do in a verification video, in order */
   steps?: string[];
 
@@ -72,6 +72,8 @@ export const MEDIA_LIMITS = {
   CHAT_IMAGE_MAX_SIZE: 10 * 1024 * 1024, // 10MB
   CHAT_VIDEO_MAX_SIZE: 100 * 1024 * 1024, // 100MB
   CHAT_VIDEO_MAX_DURATION: 60, // seconds
+  CHAT_AUDIO_MAX_SIZE: 5 * 1024 * 1024, // 5MB
+  CHAT_AUDIO_MAX_DURATION: 120, // seconds
 
   // Report evidence
   REPORT_IMAGE_MAX_SIZE: 5 * 1024 * 1024, // 5MB
@@ -94,6 +96,7 @@ export const ALLOWED_MIME_TYPES: Record<string, string[]> = {
     "image/gif",
   ],
   chat_video: ["video/mp4", "video/quicktime", "video/webm"],
+  chat_audio: ["audio/mp4"],
   report_evidence: [
     "image/jpeg",
     "image/jpg",

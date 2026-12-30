@@ -69,6 +69,14 @@ export const RATE_LIMITS = {
     message: "Too many upload attempts, please try again later",
   },
 
+  // Photos and voice messages. Apart from the rest, so that a lively chat does not
+  // keep someone from adding a profile photo
+  CHAT_MEDIA: {
+    max: 80,
+    window: 3600, // 1 hour
+    message: "Too many photos and voice messages, please try again later",
+  },
+
   // Getting instructions for a verification video. Few, so that nobody can keep
   // asking until they fit a video they already have
   VERIFICATION: {
@@ -105,6 +113,20 @@ export const RATE_LIMITS = {
     max: 200,
     window: 3600, // 1 hour
     message: "Too many messages sent, please slow down",
+  },
+
+  // Reactions, unsending and saying that something was read
+  CHAT_ACTIONS: {
+    max: 400,
+    window: 900, // 15 minutes
+    message: "Rate limit exceeded, please slow down",
+  },
+
+  // The app says so every few seconds while someone writes
+  TYPING: {
+    max: 450,
+    window: 900, // 15 minutes
+    message: "Rate limit exceeded, please slow down",
   },
 
   // Profile discovery/swiping

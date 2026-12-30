@@ -38,6 +38,8 @@ export interface PushNotification {
   ttlSeconds?: number;
   /** Replaces the last notification with the same tag */
   tag?: string;
+  /** Notifications about the same thing, such as one chat, are shown together */
+  thread?: string;
   /** Shows up without a sound */
   silent?: boolean;
 }
@@ -111,7 +113,7 @@ export class PushService {
       value.catch(() => (accessToken = undefined));
     }
     const authorization = `Bearer ${await accessToken.value}`;
-    const { title, body, route, kind, ttlSeconds, tag, silent } = notification;
+    const { title, body, route, kind, ttlSeconds, tag, thread, silent } = notification;
 
     const response = await this.fetchImpl(
       `https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`,
@@ -130,7 +132,8 @@ export class PushService {
               notification: {
                 channel_id: silent ? "reminders" : CHANNELS[kind],
                 ...(silent ? {} : { sound: "default" }),
-                ...(tag ? { tag } : {}),
+                // Not a collapse key: a phone that is off only gets the last few of those.
+                ...((tag ?? thread) ? { tag: tag ?? thread } : {}),
               },
             },
             apns: {
@@ -140,7 +143,12 @@ export class PushService {
                   : {}),
                 ...(tag ? { "apns-collapse-id": tag } : {}),
               },
-              payload: { aps: silent ? { "interruption-level": "passive" } : { sound: "default" } },
+              payload: {
+                aps: {
+                  ...(silent ? { "interruption-level": "passive" } : { sound: "default" }),
+                  ...(thread ? { "thread-id": thread } : {}),
+                },
+              },
             },
           },
         }),
@@ -151,9 +159,21 @@ export class PushService {
     if (response.status === 404) {
       await this.db.collection(COLLECTIONS.DEVICES).deleteOne({ _id: device._id });
     } else {
-      if (response.status === 401) accessToken = undefined;
-      logger.warn({ status: response.status }, "Firebase did not take a notification");
+      const reason = await refusal(response);
+      // THIRD_PARTY_AUTH_ERROR is also a 401: Firebase has no working key for iPhones.
+      if (response.status === 401 && reason !== "THIRD_PARTY_AUTH_ERROR") accessToken = undefined;
+      logger.warn(
+        { status: response.status, reason, platform: device.platform, kind },
+        "Firebase did not take a notification",
+      );
     }
     return false;
   }
+}
+
+/** Firebase's own code for what is wrong. */
+async function refusal(response: Response): Promise<string | undefined> {
+  const body = (await response.json().catch(() => undefined)) as any;
+  const details: any[] = body?.error?.details ?? [];
+  return details.find((detail) => detail.errorCode)?.errorCode ?? body?.error?.status;
 }

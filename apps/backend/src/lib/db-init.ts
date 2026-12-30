@@ -117,6 +117,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { senderId: 1 } },
       { key: { senderId: 1, createdAt: -1 } },
       { key: { createdAt: 1 } }, // Looking for scams
+      { key: { deletedAt: 1 }, sparse: true },
       { key: { conversationId: 1, recipientIds: 1 } },
       { key: { moderationStatus: 1 } },
     ]);

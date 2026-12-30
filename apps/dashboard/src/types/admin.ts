@@ -213,7 +213,12 @@ export type AdminReport = {
   context: {
     liveSessionId?: string;
     conversationId?: string;
-    messages: Array<{ author: string; body: string; createdAt: string }>;
+    messages: Array<{
+      author: string;
+      body: string;
+      createdAt: string;
+      media?: Array<{ url: string; mediaType: MediaReviewItem["mediaType"] }>;
+    }>;
   };
   timeline: HistoryEntry[];
   notes: InternalNote[];
@@ -293,7 +298,7 @@ export type MediaReviewItem = {
   id: string;
   userId: string;
   userName: string;
-  mediaType: "profile_image" | "profile_video" | "verification_selfie" | "verification_video" | "chat_image" | "chat_video" | "report_evidence";
+  mediaType: "profile_image" | "profile_video" | "verification_selfie" | "verification_video" | "chat_image" | "chat_video" | "chat_audio" | "report_evidence";
   status: "pending" | "approved" | "rejected" | "flagged" | "under_review";
   source: string;
   /** A CSS background */

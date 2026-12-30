@@ -12,13 +12,20 @@ export type LiveMatchEventType =
   | "ticket_update"
   | "session_update"
   | "surprise_call"
-  | "message";
+  | "message"
+  | "message_update"
+  | "read"
+  | "typing";
 
 export interface LiveMatchEvent {
   type: LiveMatchEventType;
   ticket?: ReturnType<typeof serializeTicket>;
   session?: ReturnType<typeof serializeSession>;
   message?: MessageListItem;
+  /** Apart from `message`, which older apps take for something new */
+  updated?: MessageListItem;
+  /** Who read everything, or is writing (or stopped) */
+  chat?: { conversationId: string; userId: string; typing?: boolean };
   timestamp: string;
 }
 
@@ -114,6 +121,24 @@ export const liveMatchEvents = {
     const event = { type: "message" as const, message, timestamp: new Date().toISOString() };
     for (const recipient of message.recipientIds) {
       this.publish(this.topicForUser(recipient), event);
+    }
+  },
+
+  /** A reaction, or a message that was unsent. Also for the other devices of whoever did it. */
+  publishMessageUpdate(updated: MessageListItem): void {
+    const event = { type: "message_update" as const, updated, timestamp: new Date().toISOString() };
+    for (const userId of [updated.senderId, ...updated.recipientIds]) {
+      this.publish(this.topicForUser(userId), event);
+    }
+  },
+
+  publishChat(
+    type: "read" | "typing",
+    to: ObjectId[],
+    chat: NonNullable<LiveMatchEvent["chat"]>,
+  ): void {
+    for (const userId of to) {
+      this.publish(this.topicForUser(userId), { type, chat, timestamp: new Date().toISOString() });
     }
   },
 

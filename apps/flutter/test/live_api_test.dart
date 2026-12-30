@@ -2,6 +2,8 @@
 /// flutter test test/live_api_test.dart --dart-define=DELTA_E2E_URL=http://127.0.0.1:3000
 library;
 
+import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:delta_flutter/core/api/api_client.dart';
@@ -28,6 +30,9 @@ Future<List<int>> _photo() async {
   final image = await recorder.endRecording().toImage(1000, 1000);
   return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
 }
+
+/// The start of a recording: enough for the API to know what it is.
+final _voice = latin1.encode('\x00\x00\x00\x18ftypM4A \x00\x00hdlr${'\x00' * 8}soun');
 
 class _Member {
   _Member(this.name, this.gender, this.wants);
@@ -94,7 +99,8 @@ void main() {
 
   test('mutual likes create a match and a chat', () async {
     final feed = await DiscoveryApi(ada.client).fetchFeed(limit: 50);
-    expect(feed.likes!.left, anyOf(20, 30));
+    // Not verified yet.
+    expect(feed.likes!.left, 5);
     expect(feed.cards.singleWhere((c) => c.userId == ben.id).languages, ['en', 'yo']);
     final liked = await DiscoveryApi(ada.client).swipe(ben.id, SwipeDirection.like);
     expect(liked.matched, isFalse);
@@ -105,8 +111,8 @@ void main() {
     final sent = await MatchesApi(ada.client, ada.id).sendMessage(chatId, 'hi ben');
     expect(sent.isMine, isTrue);
     final received = await MatchesApi(ben.client, ben.id).messages(chatId);
-    expect(received.single.text, 'hi ben');
-    expect(received.single.isMine, isFalse);
+    expect(received.messages.single.text, 'hi ben');
+    expect(received.messages.single.isMine, isFalse);
   }, skip: skip);
 
   test('a token refresh that was never saved does not sign anyone out', () async {
@@ -178,9 +184,70 @@ void main() {
 
     await benLive.leave(call.sessionId);
     expect((await benLive.checkIn(ready: false)).call, isNull);
-    final trace = (await MatchesApi(ada.client, ada.id).messages(chatId)).last;
+    final trace = (await MatchesApi(ada.client, ada.id).messages(chatId)).messages.last;
     expect(trace.isMine, isTrue);
     expect(trace.call, CallOutcome.missed);
+  }, skip: skip);
+
+  test('a chat has photos, voices, answers, reactions and unsending, all of them live', () async {
+    final (adas, bens) = (MatchesApi(ada.client, ada.id), MatchesApi(ben.client, ben.id));
+    final events = <Map<String, dynamic>>[];
+    final token = await ben.storage.getAccessToken();
+    final socket = await WebSocket.connect(
+      '${_url.replaceFirst('http', 'ws')}/live-match/events?token=$token',
+    );
+    addTearDown(socket.close);
+    socket.listen((event) => events.add(jsonDecode('$event') as Map<String, dynamic>));
+
+    await adas.showTyping(chatId, typing: true);
+    final photo = await adas.sendMessage(
+      chatId,
+      '',
+      mediaIds: [await adas.uploadPhoto(await _photo())],
+    );
+    expect(photo.preview, 'Photo');
+    final voice = await adas.sendMessage(
+      chatId,
+      '',
+      mediaIds: [await adas.uploadVoice(_voice, const Duration(milliseconds: 2500))],
+    );
+    expect(voice.media.single.duration, const Duration(milliseconds: 2500));
+    await expectLater(
+      adas.uploadVoice(utf8.encode('not a recording'), const Duration(seconds: 1)),
+      throwsA(isA<DioException>()),
+    );
+
+    // The other person can open both, without signing in to the storage.
+    final received = (await bens.messages(chatId)).messages;
+    for (final message in received.where((m) => m.media.isNotEmpty)) {
+      final file = await Dio().get<List<int>>(
+        message.media.single.url,
+        options: Options(responseType: ResponseType.bytes),
+      );
+      expect(file.data, isNotEmpty);
+    }
+
+    final answer = await bens.sendMessage(chatId, 'Nice!', replyToId: photo.id);
+    expect((answer.replyTo!.text, answer.replyTo!.isMine), ('Photo', false));
+    expect((await adas.react(answer, chatReactions.first)).reactions, {ada.id: '❤️'});
+    expect((await adas.react(answer, null)).reactions, isEmpty);
+
+    expect((await adas.unsend(photo)).deleted, isTrue);
+    final after = (await bens.messages(chatId)).messages;
+    expect(after.singleWhere((m) => m.id == photo.id).media, isEmpty);
+    expect(after.singleWhere((m) => m.id == answer.id).replyTo, isNull);
+
+    final latest = await bens.messages(chatId);
+    expect(latest.messages.where((m) => !m.isMine).last.read, isTrue);
+    await adas.markRead(chatId);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(
+      events.map((event) => event['type']).toList(),
+      [
+        'connected', 'typing', 'message', 'message',
+        'message_update', 'message_update', 'message_update', 'read',
+      ],
+    );
   }, skip: skip);
 
   test('an active member can still report, block and unmatch', () async {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:delta_flutter/core/api/api_client.dart';
 import 'package:delta_flutter/features/auth/auth_api.dart';
 import 'package:delta_flutter/features/auth/auth_provider.dart';
 import 'package:delta_flutter/features/matches_chat/matches_provider.dart';
@@ -11,6 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 
+import 'session_test.dart' show MemoryTokenStorage;
+
 class _SignedIn extends AuthNotifier {
   @override
   AuthState build() => const AuthState(
@@ -21,6 +24,23 @@ class _SignedIn extends AuthNotifier {
 
 class _FakeMatches implements MatchesApi {
   int fetched = 0;
+  int markedRead = 0;
+  Object? failure;
+
+  /// The answers to come, by the cursor they are asked for with.
+  final pages = <String?, ChatPage>{};
+
+  @override
+  String? get userId => 'me';
+
+  @override
+  Future<void> markRead(String conversationId) async => markedRead++;
+
+  @override
+  Future<ChatMessage> react(ChatMessage message, String? emoji) async {
+    if (failure != null) throw failure!;
+    return message.copyWith(reactions: {'me': ?emoji});
+  }
 
   @override
   Future<List<MatchSummary>> list() async => [
@@ -29,26 +49,34 @@ class _FakeMatches implements MatchesApi {
       ];
 
   @override
-  Future<List<ChatMessage>> messages(String conversationId) async {
+  Future<ChatPage> messages(String conversationId, {String? before}) async {
     fetched++;
-    return [parseMessage(_message('m0', conversationId, 'Hello'))];
+    return pages[before] ?? ChatPage([parseMessage(_message('m0', conversationId, 'Hello'))]);
   }
 
+  // The real one: what the API sends has to be understood.
   @override
-  ChatMessage parseMessage(Map<String, dynamic> m) => ChatMessage(
-        id: m['id'] as String,
-        matchId: m['conversationId'] as String,
-        isMine: false,
-        text: m['text'] as String,
-        sentAt: m['createdAt'] as String,
-      );
+  ChatMessage parseMessage(Map<String, dynamic> m) =>
+      MatchesApi(ApiClient(tokenStorage: MemoryTokenStorage()), 'me').parseMessage(m);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Map<String, dynamic> _message(String id, String chat, String text) =>
-    {'id': id, 'conversationId': chat, 'text': text, 'createdAt': '2026-12-23T10:00:00Z'};
+Map<String, dynamic> _message(
+  String id,
+  String chat,
+  String text, {
+  String at = '2026-12-23T10:00:00Z',
+  Map<String, dynamic> more = const {},
+}) =>
+    {'id': id, 'conversationId': chat, 'senderId': 'them', 'text': text, 'createdAt': at, ...more};
+
+Map<String, dynamic> _photo(String url) => {
+      'media': [
+        {'id': 'p1', 'url': url, 'mediaType': 'chat_image', 'width': 1200, 'height': 800},
+      ],
+    };
 
 class _FakeStore implements InAppPurchase {
   final purchases = StreamController<List<PurchaseDetails>>.broadcast();
@@ -176,9 +204,101 @@ void main() {
       expect(state().messagesByMatch['c1']!.map((m) => m.id), ['m0', 'm1']);
       expect(state().matches.first.unread, isFalse);
       expect(api.fetched, 1);
+      expect(api.markedRead, 0);
       chats().closeChat('c1');
-      expect(api.fetched, 2);
+      expect((api.fetched, api.markedRead), (1, 1));
       await pumpEventQueue();
+    });
+
+    test('that this version can show do not say to update', () {
+      final photo = api.parseMessage(_message('m1', 'c1', 'Photo. Update the app to open it.',
+          more: {..._photo('a'), 'textIsFallback': true}));
+      expect((photo.text, photo.preview), ('', 'Photo'));
+      expect(photo.media.single.aspectRatio, 1.5);
+      final voice = api.parseMessage(_message('m2', 'c1', 'x', more: {
+        'textIsFallback': true,
+        'media': [
+          {'id': 'v', 'url': 'v', 'mediaType': 'chat_audio', 'duration': 3.5},
+        ],
+        'replyTo': {'id': 'm1', 'senderId': 'me', 'type': 'media', 'mediaType': 'chat_image'},
+      }));
+      expect(voice.preview, 'Voice message');
+      expect(voice.media.single.duration, const Duration(milliseconds: 3500));
+      expect((voice.replyTo!.isMine, voice.replyTo!.text), (true, 'Photo'));
+    });
+
+    test('change when someone reacts or unsends, without counting as new', () async {
+      await chats().loadMessages('c1');
+      chats().receive(_message('m1', 'c1', 'Oops', at: '2026-12-23T10:01:00Z'));
+      chats().receive(_message('m2', 'c2', 'Later', at: '2026-12-23T10:02:00Z'));
+      chats().update(_message('m0', 'c1', 'Hello', more: {
+        'reactions': [
+          {'userId': 'me', 'emoji': '😂'},
+        ],
+      }));
+      expect(state().messagesByMatch['c1']!.first.reactions, {'me': '😂'});
+      expect(state().matches.map((m) => m.matchId), ['c2', 'c1']);
+      chats().update(_message('m1', 'c1', 'Message deleted',
+          at: '2026-12-23T10:01:00Z', more: {'deleted': true, 'textIsFallback': true}));
+      expect(state().messagesByMatch['c1']!.last.deleted, isTrue);
+      expect(state().matches.last.lastMessage, 'Message deleted');
+    });
+
+    test('keep what was scrolled back to, but leave no gap', () async {
+      ChatMessage at(int minute) => api.parseMessage(
+          _message('m$minute', 'c1', '$minute', at: '2026-12-23T10:${minute + 10}:00Z'));
+      List<String> shown() => [for (final m in state().messagesByMatch['c1']!) m.text];
+      api.pages[null] = ChatPage([at(3), at(4)], before: 'm3');
+      api.pages['m3'] = ChatPage([at(1), at(2)]);
+      await chats().loadMessages('c1');
+      await chats().loadOlder('c1');
+      expect(shown(), ['1', '2', '3', '4']);
+      expect(state().olderByMatch, isEmpty);
+      await chats().loadOlder('c1');
+      expect(api.fetched, 2);
+
+      api.pages[null] = ChatPage([at(4), at(5)], before: 'm4');
+      await chats().loadMessages('c1');
+      expect(shown(), ['1', '2', '3', '4', '5']);
+      expect(state().olderByMatch, isEmpty);
+
+      api.pages[null] = ChatPage([at(8), at(9)], before: 'm8');
+      await chats().loadMessages('c1');
+      expect(shown(), ['8', '9']);
+      expect(state().olderByMatch, {'c1': 'm8'});
+    });
+
+    test('keep a photo on screen when its link is renewed, but not when it is removed', () async {
+      String url() => state().messagesByMatch['c1']!.single.media.single.url;
+      for (final (sent, expected) in [('a', 'a'), ('b', 'a'), ('', '')]) {
+        api.pages[null] = ChatPage([api.parseMessage(_message('m1', 'c1', '', more: _photo(sent)))]);
+        await chats().loadMessages('c1');
+        expect(url(), expected);
+      }
+    });
+
+    test('show as read, and who is writing until they send it', () async {
+      api.pages[null] = ChatPage([
+        api.parseMessage(_message('m1', 'c1', 'Hi', more: {'senderId': 'me', 'readBy': ['me']})),
+      ]);
+      await chats().loadMessages('c1');
+      expect(state().messagesByMatch['c1']!.single.read, isFalse);
+      chats().chatEvent('read', {'conversationId': 'c1', 'userId': 'them'});
+      expect(state().messagesByMatch['c1']!.single.read, isTrue);
+      chats().chatEvent('typing', {'conversationId': 'c1', 'typing': true});
+      expect(state().typing, {'c1'});
+      chats().receive(_message('m2', 'c1', 'Hey'));
+      expect(state().typing, isEmpty);
+    });
+
+    test('lose a reaction that the server refused', () async {
+      await chats().loadMessages('c1');
+      final message = state().messagesByMatch['c1']!.single;
+      await chats().react(message, '❤️');
+      expect(state().messagesByMatch['c1']!.single.reactions, {'me': '❤️'});
+      api.failure = _answer(400);
+      await expectLater(chats().react(message, '😂'), throwsA(isA<DioException>()));
+      expect(state().messagesByMatch['c1']!.single.reactions, isEmpty);
     });
   });
 

@@ -170,6 +170,12 @@ export class AdminService {
                 .limit(20)
                 .toArray()
             : [];
+        const attached = await this.db
+          .collection<Media>(COLLECTIONS.MEDIA)
+          .find({ _id: { $in: messages.flatMap((message) => message.mediaIds ?? []) } })
+          .toArray();
+        const attachedTo = (message: any) =>
+          attached.filter((item) => (message.mediaIds ?? []).some((id: ObjectId) => id.equals(item._id)));
         return {
           id: report._id.toString(),
           reporterUserId: report.reporterUserId.toString(),
@@ -188,7 +194,14 @@ export class AdminService {
             conversationId: conversationId?.toString(),
             messages: messages.reverse().map((message) => ({
               author: nameOf(message.senderId),
-              body: message.text || "Sent a photo or video",
+              body: [
+                message.text || "Sent a photo, video or voice message",
+                message.deletedAt ? "(unsent later)" : "",
+              ].filter(Boolean).join(" "),
+              media: attachedTo(message).map((item) => ({
+                url: linksTo(item).url,
+                mediaType: item.mediaType,
+              })),
               createdAt: message.createdAt,
             })),
           },

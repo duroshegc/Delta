@@ -3,7 +3,7 @@
  *
  * The bucket is private. Photos and profile videos are reached through this API at
  * an address nobody can guess, which stays the same so that it can be cached.
- * Verification videos and evidence only get links that expire.
+ * Verification videos, evidence and what people send in chats only get links that expire.
  */
 
 import { randomUUID } from "node:crypto";
@@ -23,6 +23,7 @@ const VIDEO_TYPES: Record<string, string> = {
   "video/mp4": "mp4",
   "video/quicktime": "mov",
   "video/webm": "webm",
+  "audio/mp4": "m4a",
 };
 const PUBLIC_NAME = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}((-small)?\.jpg|\.(mp4|mov|webm))$/;
 
@@ -65,7 +66,10 @@ function getBucket(): Bucket {
 const base = () => `${env.API_PUBLIC_URL.replace(/\/+$/, "")}/media/files/`;
 const small = (key: string) => key.replace(/\.jpg$/, "-small.jpg");
 const isPrivate = (type: MediaType) =>
-  ["verification_selfie", "verification_video", "report_evidence"].includes(type);
+  ["verification_selfie", "verification_video", "report_evidence"].includes(type) || isChatMedia(type);
+
+/** Sent to one person, so nobody else looks at it unless it is reported. */
+export const isChatMedia = (type: string) => type.startsWith("chat_");
 
 export interface Picture {
   full: Buffer;
@@ -110,6 +114,13 @@ export function videoType(start: Uint8Array): string | null {
   return text.startsWith("\x1a\x45\xdf\xa3") ? "video/webm" : null;
 }
 
+/** A recording from the app. The same kind of file can hold a film, which this is not. */
+export function isVoice(file: Uint8Array): boolean {
+  const bytes = Buffer.from(file.buffer, file.byteOffset, file.byteLength);
+  const holds = (track: string) => bytes.includes(`hdlr\0\0\0\0\0\0\0\0${track}`, 0, "latin1");
+  return bytes.subarray(4, 8).toString("latin1") === "ftyp" && holds("soun") && !holds("vide");
+}
+
 type Stored = Pick<Media, "fileId" | "url" | "thumbnailUrl" | "mimeType" | "size">;
 
 async function store(
@@ -151,7 +162,7 @@ export const storePicture = (type: MediaType, picture: Picture) =>
 export const storeVideo = (type: MediaType, file: Blob, mimeType: string) =>
   store(type, VIDEO_TYPES[mimeType]!, [{ data: file }], mimeType, file.size);
 
-/** Where to see a file right now. Only give a private one to its owner or a moderator. */
+/** Where to see a file right now. Only give a private one to its owner, a moderator or whoever it was sent to. */
 export function linksTo(
   media: Pick<Media, "fileId" | "url" | "thumbnailUrl">,
 ): { url: string; thumbnailUrl: string } {

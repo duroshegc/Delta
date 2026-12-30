@@ -3,7 +3,7 @@ export const OPERATOR = "CrossWireX";
 /** The registered company CrossWireX belongs to. Named in the terms and privacy policy. */
 export const LEGAL_OWNER = "deeDOF LLC";
 export const EMAIL = "admin@crosswirex.com";
-export const POLICY_DATE = "December 29, 2026";
+export const POLICY_DATE = "December 30, 2026";
 
 export const SITE_URL = "https://delta.crosswirex.app";
 export const APP_STORE = process.env.NEXT_PUBLIC_APP_STORE_URL ?? "";

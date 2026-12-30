@@ -175,7 +175,9 @@ class _MatchesListScreenState extends ConsumerState<MatchesListScreen> {
                                             children: [
                                               Expanded(
                                                 child: Text(
-                                                  match.lastMessage ?? '',
+                                                  state.typing.contains(match.matchId)
+                                                      ? 'Writing…'
+                                                      : match.lastMessage ?? '',
                                                   maxLines: 1,
                                                   overflow: TextOverflow.ellipsis,
                                                   style: AppTypography.body.copyWith(

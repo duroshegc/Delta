@@ -3,11 +3,24 @@ import 'dart:ui';
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 
+import 'liquid_glass.dart';
+
+/// What surfaces are made of.
+enum AppLook {
+  solid,
+
+  /// Translucent surfaces over a colourful backdrop.
+  frosted,
+
+  /// Like [frosted], but clearer, with lit rims and controls that float.
+  liquid,
+}
+
 /// Every colour that changes with the theme. See [AppColors] for what they mean.
 class AppPalette {
   const AppPalette({
     required this.brightness,
-    this.glass = false,
+    this.look = AppLook.solid,
     required this.background,
     required this.sheet,
     required this.surface,
@@ -32,8 +45,9 @@ class AppPalette {
 
   final Brightness brightness;
 
-  /// Translucent surfaces over a colourful backdrop.
-  final bool glass;
+  final AppLook look;
+
+  bool get glass => look != AppLook.solid;
 
   final Color background;
   final Color sheet;
@@ -56,11 +70,45 @@ class AppPalette {
   final Color textSecondary;
   final Color textMuted;
 
-  static AppPalette pick({required Brightness brightness, required bool glass}) {
-    return brightness == Brightness.dark
-        ? (glass ? glassDark : dark)
-        : (glass ? glassLight : light);
+  static AppPalette pick({required Brightness brightness, required AppLook look}) {
+    final isDark = brightness == Brightness.dark;
+    return switch (look) {
+      AppLook.solid => isDark ? dark : light,
+      AppLook.frosted => isDark ? glassDark : glassLight,
+      AppLook.liquid => isDark ? liquidDark : liquidLight,
+    };
   }
+
+  /// The same colours in clearer glass.
+  AppPalette _clearer({required Color surface, required Color surface2}) => AppPalette(
+        brightness: brightness,
+        look: AppLook.liquid,
+        background: background,
+        sheet: sheet,
+        surface: surface,
+        surface2: surface2,
+        surface3: surface3,
+        primary: primary,
+        primaryAccent: primaryAccent,
+        primaryDim: primaryDim,
+        primaryGlow: primaryGlow,
+        live: live,
+        liveDim: liveDim,
+        liveGlow: liveGlow,
+        deltDim: deltDim,
+        deltGlow: deltGlow,
+        success: success,
+        danger: danger,
+        dangerBg: dangerBg,
+        textPrimary: textPrimary,
+        textSecondary: textSecondary,
+        textMuted: textMuted,
+      );
+
+  static final liquidLight =
+      glassLight._clearer(surface: const Color(0x59FFFFFF), surface2: const Color(0x4DFFFFFF));
+  static final liquidDark =
+      glassDark._clearer(surface: const Color(0x12FFFFFF), surface2: const Color(0x1CFFFFFF));
 
   static const light = AppPalette(
     brightness: Brightness.light,
@@ -112,7 +160,7 @@ class AppPalette {
 
   static const glassLight = AppPalette(
     brightness: Brightness.light,
-    glass: true,
+    look: AppLook.frosted,
     background: Color(0xFFF7EEF4),
     sheet: Color(0xFFFDF8FB),
     surface: Color(0x99FFFFFF),
@@ -137,7 +185,7 @@ class AppPalette {
 
   static const glassDark = AppPalette(
     brightness: Brightness.dark,
-    glass: true,
+    look: AppLook.frosted,
     background: Color(0xFF140C13),
     sheet: Color(0xFF2A1D26),
     surface: Color(0x1FFFFFFF),
@@ -181,6 +229,7 @@ class AppColors {
 
   static bool get isDark => palette.brightness == Brightness.dark;
   static bool get isGlass => palette.glass;
+  static bool get isLiquid => palette.look == AppLook.liquid;
 
   // Surfaces
   static Color get background => palette.background;
@@ -273,9 +322,15 @@ class AppShadows {
     BoxShadow(color: Color(0x1F241019), blurRadius: 30, offset: Offset(0, 12)),
   ];
 
-  static Border? get edge => AppColors.isGlass
-      ? Border.all(color: Color(AppColors.isDark ? 0x33FFFFFF : 0xCCFFFFFF))
-      : null;
+  static BoxBorder? get edge => switch (AppColors.palette.look) {
+        AppLook.solid => null,
+        AppLook.frosted =>
+          Border.all(color: Color(AppColors.isDark ? 0x33FFFFFF : 0xCCFFFFFF)),
+        AppLook.liquid => rim,
+      };
+
+  /// Makes a coloured button look like tinted glass.
+  static BoxBorder? get rim => AppColors.isLiquid ? LiquidEdge(dark: AppColors.isDark) : null;
 
   static ImageFilter get blur => ImageFilter.blur(sigmaX: 24, sigmaY: 24);
 }

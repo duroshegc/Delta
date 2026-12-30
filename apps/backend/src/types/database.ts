@@ -83,6 +83,7 @@ export type MediaType =
   | "verification_video"
   | "chat_image"
   | "chat_video"
+  | "chat_audio"
   | "report_evidence";
 
 // ============================================================================

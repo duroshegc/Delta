@@ -34,41 +34,48 @@ class PrimaryButton extends StatelessWidget {
 
     return Opacity(
       opacity: isDisabled ? 0.45 : 1,
-      child: Material(
-        color: background,
-        borderRadius: BorderRadius.circular(AppRadius.full),
-        child: InkWell(
-          onTap: isDisabled ? null : onPressed,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppRadius.full),
-          child: SizedBox(
-            height: 54,
-            width: double.infinity,
-            child: Center(
-              child: loading
-                  ? SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.4,
-                        valueColor: AlwaysStoppedAnimation(foreground),
-                      ),
-                    )
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (iconLeft != null) ...[
-                          Icon(iconLeft, size: 20, color: foreground),
-                          const SizedBox(width: AppSpacing.sm),
-                        ],
-                        Text(
-                          title,
-                          style: AppTypography.bodyMedium.copyWith(
-                            color: foreground,
-                            fontWeight: FontWeight.w700,
-                          ),
+          border: AppShadows.rim,
+        ),
+        child: Material(
+          color: background,
+          borderRadius: BorderRadius.circular(AppRadius.full),
+          child: InkWell(
+            onTap: isDisabled ? null : onPressed,
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            child: SizedBox(
+              height: 54,
+              width: double.infinity,
+              child: Center(
+                child: loading
+                    ? SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          valueColor: AlwaysStoppedAnimation(foreground),
                         ),
-                      ],
-                    ),
+                      )
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (iconLeft != null) ...[
+                            Icon(iconLeft, size: 20, color: foreground),
+                            const SizedBox(width: AppSpacing.sm),
+                          ],
+                          Text(
+                            title,
+                            style: AppTypography.bodyMedium.copyWith(
+                              color: foreground,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
             ),
           ),
         ),

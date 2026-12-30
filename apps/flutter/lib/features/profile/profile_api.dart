@@ -1,7 +1,5 @@
-import 'package:dio/dio.dart';
-
 import '../../core/api/api_client.dart';
-import '../../core/config/env.dart';
+import '../../core/api/media_upload.dart';
 import '../../core/location.dart';
 import 'profile_models.dart';
 import 'verification_camera.dart';
@@ -205,26 +203,15 @@ class ProfileApi {
     String mediaType, {
     String mimeType = 'image/jpeg',
     Map<String, Object> extra = const {},
-  }) async {
-    final res = await _client.dio.post<Map<String, dynamic>>(
-      '/media/upload',
-      data: FormData.fromMap({
-        'mediaType': mediaType,
-        ...extra,
-        'file': MultipartFile.fromBytes(
-          bytes,
-          filename: fileName,
-          contentType: DioMediaType.parse(mimeType),
-        ),
-      }),
-      options: Options(
-        contentType: Headers.multipartFormDataContentType,
-        sendTimeout: Env.uploadTimeout,
-        receiveTimeout: Env.uploadTimeout,
-      ),
-    );
-    return res.data!;
-  }
+  }) =>
+      uploadMedia(
+        _client,
+        bytes,
+        fileName: fileName,
+        mediaType: mediaType,
+        mimeType: mimeType,
+        extra: extra,
+      );
 
   Future<void> removePhoto(String photoId) async {
     await _client.dio.delete<dynamic>('/media/$photoId');

@@ -20,6 +20,8 @@ import {
 } from "./schemas";
 import {
   deleteFile,
+  isChatMedia,
+  isVoice,
   linksTo,
   openPublic,
   preparePicture,
@@ -102,7 +104,14 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
       const mediaType = body.mediaType as Media["mediaType"];
 
       // By what is in the file, not by what the sender calls it.
-      const film = videoType(new Uint8Array(await (file as unknown as BufferBlob).slice(0, 12).arrayBuffer()));
+      const bytes = file as unknown as BufferBlob;
+      const isAudio = mediaType === "chat_audio";
+      if (isAudio && file.size <= MEDIA_LIMITS.CHAT_AUDIO_MAX_SIZE && !isVoice(new Uint8Array(await bytes.arrayBuffer()))) {
+        throw new ValidationError("This recording could not be opened");
+      }
+      const film = isAudio
+        ? "audio/mp4"
+        : videoType(new Uint8Array(await bytes.slice(0, 12).arrayBuffer()));
       const check = (more: { width?: number; height?: number } = {}) => {
         const result = validateMediaConstraints({
           mediaType,
@@ -191,7 +200,8 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         ...(picture ? { width: picture.width, height: picture.height } : {}),
         ...(body.duration ? { duration: body.duration } : {}),
         ...(steps ? { steps } : {}),
-        moderationStatus: "pending",
+        // Private, so nobody reviews it unless the chat is reported.
+        moderationStatus: isChatMedia(mediaType) ? "approved" : "pending",
         createdAt: now,
         updatedAt: now,
       };
@@ -256,15 +266,19 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
           t.Literal("verification_video"),
           t.Literal("chat_image"),
           t.Literal("chat_video"),
+          t.Literal("chat_audio"),
           t.Literal("report_evidence"),
         ]),
         duration: t.Optional(t.Numeric({ minimum: 0 })),
         challengeId: t.Optional(t.String()),
       }),
-      beforeHandle: userRateLimit(RATE_LIMITS.MEDIA_UPLOAD),
+      beforeHandle: (context: any) =>
+        userRateLimit(
+          isChatMedia(context.body.mediaType) ? RATE_LIMITS.CHAT_MEDIA : RATE_LIMITS.MEDIA_UPLOAD,
+        )(context),
       detail: {
         tags: ["Media"],
-        summary: "Upload a photo or video",
+        summary: "Upload a photo, video or voice message",
         description: "Checks the file, makes photos smaller and keeps it",
       },
     },

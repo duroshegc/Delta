@@ -13,6 +13,7 @@ export const mediaTypeSchema = z.enum([
   "verification_video",
   "chat_image",
   "chat_video",
+  "chat_audio",
   "report_evidence",
 ]);
 
@@ -136,6 +137,21 @@ export function validateMediaConstraints(data: {
         return {
           valid: false,
           error: `Chat video must not exceed ${MEDIA_LIMITS.CHAT_VIDEO_MAX_DURATION} seconds`,
+        };
+      }
+      break;
+
+    case "chat_audio":
+      if (size > MEDIA_LIMITS.CHAT_AUDIO_MAX_SIZE) {
+        return {
+          valid: false,
+          error: `Voice message size exceeds ${MEDIA_LIMITS.CHAT_AUDIO_MAX_SIZE / 1024 / 1024}MB`,
+        };
+      }
+      if (!duration || duration > MEDIA_LIMITS.CHAT_AUDIO_MAX_DURATION) {
+        return {
+          valid: false,
+          error: `A voice message can last up to ${MEDIA_LIMITS.CHAT_AUDIO_MAX_DURATION} seconds`,
         };
       }
       break;

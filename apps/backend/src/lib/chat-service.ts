@@ -16,6 +16,7 @@ import type {
   MessageListItem,
   MessagesFeed,
   MessageType,
+  Reaction,
 } from "../types/chat";
 import type { LiveSession } from "../types/live-match";
 import type { Match } from "../types/matching";
@@ -28,14 +29,22 @@ import {
   NotFoundError,
   ValidationError,
 } from "../utils/errors";
+import { runEvery } from "./jobs";
 import { PushService } from "./push-service";
 import { SafetyService } from "./safety-service";
+import { deleteFile, isChatMedia, linksTo } from "./storage";
 
 interface SendMessageInput {
   text?: string;
   mediaIds: ObjectId[];
+  replyToId?: ObjectId;
   metadata?: Record<string, unknown>;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How long an unsent message can still be reported. The privacy policy says so too. */
+const KEEP_UNSENT_MS = 30 * DAY_MS;
 
 /** How long a call rings. The worker's JOIN_TIMEOUT_SECONDS ends it for good. */
 export const RING_MS = 45 * 1000;
@@ -45,6 +54,9 @@ const FLAGGED_TEXT_PATTERNS = [
   /\b(?:nude|nudes)\b/i,
   /\b(?:cashapp|wire transfer)\b/i,
 ];
+
+const UNSENT = "Message deleted";
+const BLOCKED_MEDIA: ModerationStatus[] = ["rejected", "flagged"];
 
 export class ChatService {
   private conversationsCollection: Collection<Conversation>;
@@ -173,7 +185,7 @@ export class ChatService {
       page.map((message) => this.messageToListItem(message)),
     );
 
-    await this.markConversationRead(conversation._id, userId);
+    await this.markConversationRead(conversation, userId);
 
     return {
       messages: items.reverse(),
@@ -203,7 +215,9 @@ export class ChatService {
         );
       }
     }
-    const mediaIds = await this.validateMessageMedia(senderId, input.mediaIds);
+    const media = await this.validateMessageMedia(senderId, input.mediaIds);
+    const mediaIds = input.mediaIds;
+    if (input.replyToId) await this.getMessage(conversation, input.replyToId);
     const moderation = moderateMessageText(input.text);
     const recipientIds = conversation.participants.filter(
       (participant) => !participant.equals(senderId),
@@ -217,6 +231,7 @@ export class ChatService {
       type: getMessageType(input.text, mediaIds),
       text: input.text,
       mediaIds,
+      ...(input.replyToId ? { replyToId: input.replyToId } : {}),
       metadata: input.metadata,
       moderationStatus: moderation.status,
       moderationReasons: moderation.reasons,
@@ -232,8 +247,7 @@ export class ChatService {
       result.insertedId,
       senderId,
       recipientIds,
-      input.text,
-      mediaIds.length,
+      input.text ?? describeMedia(media.map((item) => item.mediaType)),
       now,
     );
 
@@ -247,16 +261,109 @@ export class ChatService {
 
     const item = await this.messageToListItem(created);
     liveMatchEvents.publishMessage(item);
-    const sender = await this.db.collection(COLLECTIONS.PROFILES).findOne({ userId: senderId });
-    for (const recipient of recipientIds) {
-      new PushService(this.db).notify(recipient, {
-        kind: "messages",
-        title: sender?.displayName ?? "New message",
-        body: "Sent you a message",
-        route: `/matches/chat/${conversation.matchId.toString()}`,
-      });
+    const what = mediaIds.length ? describeMedia(media.map((entry) => entry.mediaType)) : "Message";
+    this.notifyOthers(conversation, senderId, own?.displayName, `Sent you a ${what.toLowerCase()}`);
+    return item;
+  }
+
+  /** Puts an emoji on a message, or takes it off again with null. */
+  async react(
+    userId: ObjectId,
+    conversationId: ObjectId,
+    messageId: ObjectId,
+    emoji: Reaction | null,
+  ): Promise<MessageListItem> {
+    const conversation = await this.requireOpenChat(userId, conversationId);
+    await new SafetyService(this.db).assertCanMessage(userId);
+    const message = await this.getMessage(conversation, messageId);
+    const field = `reactions.${userId.toString()}`;
+    const updated = await this.messagesCollection.findOneAndUpdate(
+      { _id: messageId, deletedAt: { $exists: false } },
+      emoji
+        ? { $set: { [field]: emoji, updatedAt: new Date() } }
+        : { $unset: { [field]: "" }, $set: { updatedAt: new Date() } },
+      { returnDocument: "after" },
+    );
+    if (!updated) throw new NotFoundError("Message");
+    const item = await this.messageToListItem(updated);
+    liveMatchEvents.publishMessageUpdate(item);
+
+    // Once per message: changing the emoji is no news.
+    if (emoji && !message.reactions?.[userId.toString()] && !message.senderId.equals(userId)) {
+      const own = await this.profilesCollection.findOne({ userId });
+      this.notifyOthers(conversation, userId, own?.displayName, `Reacted ${emoji} to your message`);
     }
     return item;
+  }
+
+  /** Takes back a message for both people. */
+  async unsend(
+    userId: ObjectId,
+    conversationId: ObjectId,
+    messageId: ObjectId,
+  ): Promise<MessageListItem> {
+    const conversation = await this.getConversationForParticipant(conversationId, userId);
+    const message = await this.getMessage(conversation, messageId);
+    if (!message.senderId.equals(userId)) {
+      throw new AuthorizationError("You can only unsend your own messages");
+    }
+    const now = new Date();
+    const updated = await this.messagesCollection.findOneAndUpdate(
+      { _id: messageId },
+      { $set: { deletedAt: now, updatedAt: now } },
+      { returnDocument: "after" },
+    );
+    if (!updated) throw new NotFoundError("Message");
+    await this.conversationsCollection.updateOne(
+      { _id: conversation._id, lastMessageId: messageId },
+      { $set: { lastMessagePreview: UNSENT } },
+    );
+    const item = await this.messageToListItem(updated);
+    liveMatchEvents.publishMessageUpdate(item);
+    return item;
+  }
+
+  async markRead(userId: ObjectId, conversationId: ObjectId): Promise<void> {
+    const conversation = await this.getConversationForParticipant(conversationId, userId);
+    await this.markConversationRead(conversation, userId);
+  }
+
+  async showTyping(userId: ObjectId, conversationId: ObjectId, typing: boolean): Promise<void> {
+    const conversation = await this.requireOpenChat(userId, conversationId);
+    liveMatchEvents.publishChat("typing", othersIn(conversation, userId), {
+      conversationId: conversation._id.toString(),
+      userId: userId.toString(),
+      typing,
+    });
+  }
+
+  private notifyOthers(
+    conversation: Conversation,
+    from: ObjectId,
+    name: string | undefined,
+    body: string,
+  ): void {
+    for (const recipient of othersIn(conversation, from)) {
+      new PushService(this.db).notify(recipient, {
+        kind: "messages",
+        title: name ?? "Delta",
+        body,
+        // The app finds a chat by its conversation.
+        route: `/matches/chat/${conversation._id.toString()}`,
+        thread: `chat-${conversation._id.toString()}`,
+      });
+    }
+  }
+
+  /** One that can still be answered, reacted to or unsent. */
+  private async getMessage(conversation: Conversation, messageId: ObjectId): Promise<Message> {
+    const message = await this.messagesCollection.findOne({
+      _id: messageId,
+      conversationId: conversation._id,
+      deletedAt: { $exists: false },
+    });
+    if (!message || message.type === "call") throw new NotFoundError("Message");
+    return message;
   }
 
   /** The conversation, when these two may still write to and call each other. */
@@ -315,7 +422,6 @@ export class ChatService {
       callerId,
       recipientIds,
       text,
-      0,
       now,
     );
   }
@@ -362,7 +468,7 @@ export class ChatService {
   private async validateMessageMedia(
     senderId: ObjectId,
     mediaIds: ObjectId[],
-  ): Promise<ObjectId[]> {
+  ): Promise<Media[]> {
     if (mediaIds.length === 0) {
       return [];
     }
@@ -380,16 +486,16 @@ export class ChatService {
         throw new AuthorizationError("You can only send media you uploaded");
       }
 
-      if (!["chat_image", "chat_video"].includes(item.mediaType)) {
+      if (!isChatMedia(item.mediaType)) {
         throw new ValidationError("Only chat media can be sent in messages");
       }
 
-      if (["rejected", "flagged"].includes(item.moderationStatus)) {
+      if (BLOCKED_MEDIA.includes(item.moderationStatus)) {
         throw new ValidationError("This media cannot be sent");
       }
     }
 
-    return mediaIds;
+    return media;
   }
 
   private async updateConversationAfterMessage(
@@ -397,8 +503,7 @@ export class ChatService {
     messageId: ObjectId,
     senderId: ObjectId,
     recipientIds: ObjectId[],
-    text: string | undefined,
-    mediaCount: number,
+    text: string,
     now: Date,
   ): Promise<void> {
     const unreadIncrements = Object.fromEntries(
@@ -414,7 +519,7 @@ export class ChatService {
         $set: {
           lastMessageId: messageId,
           lastMessageAt: now,
-          lastMessagePreview: createMessagePreview(text, mediaCount),
+          lastMessagePreview: createMessagePreview(text),
           updatedAt: now,
           [`unreadCounts.${senderId.toString()}`]: 0,
         },
@@ -428,11 +533,9 @@ export class ChatService {
     );
   }
 
-  private async markConversationRead(
-    conversationId: ObjectId,
-    userId: ObjectId,
-  ): Promise<void> {
-    await Promise.all([
+  private async markConversationRead(conversation: Conversation, userId: ObjectId): Promise<void> {
+    const conversationId = conversation._id;
+    const [, read] = await Promise.all([
       this.conversationsCollection.updateOne(
         { _id: conversationId },
         {
@@ -454,6 +557,12 @@ export class ChatService {
         },
       ),
     ]);
+    if (read.matchedCount) {
+      liveMatchEvents.publishChat("read", othersIn(conversation, userId), {
+        conversationId: conversationId.toString(),
+        userId: userId.toString(),
+      });
+    }
   }
 
   private async conversationToListItem(
@@ -480,12 +589,18 @@ export class ChatService {
   }
 
   private async messageToListItem(message: Message): Promise<MessageListItem> {
-    const media = message.mediaIds.length
+    const deleted = Boolean(message.deletedAt);
+    const media = message.mediaIds.length && !deleted
       ? await this.mediaCollection
           .find({ _id: { $in: message.mediaIds } })
           .toArray()
       : [];
     const mediaById = new Map(media.map((item) => [item._id.toString(), item]));
+    const fallback = deleted
+      ? UNSENT
+      : message.text || !message.mediaIds.length
+        ? undefined
+        : `${describeMedia(media.map((item) => item.mediaType))}. Update the app to open it.`;
 
     return {
       id: message._id.toString(),
@@ -493,16 +608,26 @@ export class ChatService {
       senderId: message.senderId.toString(),
       recipientIds: message.recipientIds.map((id) => id.toString()),
       type: message.type,
-      text: message.text,
+      text: fallback ?? message.text,
+      ...(fallback ? { textIsFallback: true } : {}),
+      ...(deleted ? { deleted } : {}),
+      ...(message.replyToId && !deleted ? { replyTo: await this.getQuote(message.replyToId) } : {}),
+      reactions: deleted
+        ? []
+        : Object.entries(message.reactions ?? {}).map(([userId, emoji]) => ({ userId, emoji })),
       media: message.mediaIds
         .map((id) => mediaById.get(id.toString()))
         .filter((item): item is Media => Boolean(item))
         .map((item) => ({
           id: item._id.toString(),
-          url: item.url,
-          thumbnailUrl: item.thumbnailUrl,
+          ...(BLOCKED_MEDIA.includes(item.moderationStatus)
+            ? { url: "", thumbnailUrl: "" }
+            : linksTo(item)),
           mediaType: item.mediaType,
           mimeType: item.mimeType,
+          width: item.width,
+          height: item.height,
+          duration: item.duration,
         })),
       ...(message.callSessionId ? { call: await this.getCall(message.callSessionId) } : {}),
       metadata: message.metadata,
@@ -510,6 +635,25 @@ export class ChatService {
       deliveryStatus: message.deliveryStatus,
       readBy: message.readBy.map((id) => id.toString()),
       createdAt: message.createdAt,
+    };
+  }
+
+  /** What an answer shows of the message it is about. Nothing once that was unsent. */
+  private async getQuote(messageId: ObjectId): Promise<MessageListItem["replyTo"]> {
+    const message = await this.messagesCollection.findOne({
+      _id: messageId,
+      deletedAt: { $exists: false },
+    });
+    if (!message) return undefined;
+    const media = message.mediaIds[0]
+      ? await this.mediaCollection.findOne({ _id: message.mediaIds[0] })
+      : null;
+    return {
+      id: message._id.toString(),
+      senderId: message.senderId.toString(),
+      type: message.type,
+      text: message.text && createMessagePreview(message.text),
+      mediaType: media?.mediaType,
     };
   }
 
@@ -547,14 +691,54 @@ function getMessageType(text: string | undefined, mediaIds: ObjectId[]): Message
   return mediaIds.length > 0 ? "media" : "text";
 }
 
-function createMessagePreview(
-  text: string | undefined,
-  mediaCount: number,
-): string {
-  if (text) {
-    return text.length > 120 ? `${text.slice(0, 117)}...` : text;
+function createMessagePreview(text: string): string {
+  return text.length > 120 ? `${text.slice(0, 117)}...` : text;
+}
+
+function describeMedia(types: string[]): string {
+  if (types.includes("chat_audio")) return "Voice message";
+  return types.includes("chat_video") ? "Video" : "Photo";
+}
+
+const othersIn = (conversation: Conversation, userId: ObjectId) =>
+  conversation.participants.filter((participant) => !participant.equals(userId));
+
+/**
+ * Deletes unsent messages for good, with what was attached. Chats that were
+ * reported keep theirs, as they do when an account is closed.
+ */
+export async function purgeUnsent(
+  db: Db,
+  now = new Date(),
+  removeFile: (fileId: string) => Promise<unknown> = deleteFile,
+): Promise<number> {
+  const messages = db.collection<Message>(COLLECTIONS.MESSAGES);
+  const media = db.collection<Media>(COLLECTIONS.MEDIA);
+  const old = await messages
+    .find({ deletedAt: { $lt: new Date(now.getTime() - KEEP_UNSENT_MS) } })
+    .toArray();
+  if (!old.length) return 0;
+  const reports = await db
+    .collection(COLLECTIONS.REPORTS)
+    .find({ "context.conversationId": { $in: old.map((message) => message.conversationId) } })
+    .toArray();
+  const reported = new Set(reports.map((report) => String(report.context?.conversationId)));
+  let purged = 0;
+  for (const message of old) {
+    if (reported.has(message.conversationId.toString())) continue;
+    for (const item of await media.find({ _id: { $in: message.mediaIds } }).toArray()) {
+      // Stops here if that fails, so that the record of the file stays for the next try.
+      await removeFile(item.fileId);
+      await media.deleteOne({ _id: item._id });
+    }
+    await messages.deleteOne({ _id: message._id });
+    purged += 1;
   }
-  return mediaCount === 1 ? "Sent media" : `Sent ${mediaCount} media items`;
+  return purged;
+}
+
+export function startUnsentPurge(db: Db): () => void {
+  return runEvery(db, "unsent-messages", DAY_MS / 4, () => purgeUnsent(db));
 }
 
 function moderateMessageText(text?: string): {

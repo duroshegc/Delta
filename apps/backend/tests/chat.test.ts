@@ -6,11 +6,13 @@ import { ObjectId } from "mongodb";
 import { InMemoryDb } from "./helpers/in-memory-db.ts";
 import { addOldMember } from "./helpers/old-member.ts";
 import { COLLECTIONS } from "../src/types/database.ts";
-import { ChatService } from "../src/lib/chat-service.ts";
+import { ChatService, purgeUnsent } from "../src/lib/chat-service.ts";
+import { AdminService } from "../src/lib/admin-service.ts";
+import { PushService } from "../src/lib/push-service.ts";
 import { liveMatchEvents } from "../src/lib/live-match-events.ts";
 import { SafetyService } from "../src/lib/safety-service.ts";
 import { UNVERIFIED_MESSAGES } from "../src/lib/verification-service.ts";
-import { AuthorizationError, ConflictError, ValidationError } from "../src/utils/errors.ts";
+import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from "../src/utils/errors.ts";
 
 describe("chat", () => {
   it("sends messages only inside active matched conversations and tracks unread state", async () => {
@@ -124,6 +126,172 @@ describe("chat", () => {
         }),
       ValidationError,
     );
+  });
+
+  /** What the other person's phone hears while `work` runs. */
+  async function heardBy(userId: ObjectId, work: () => Promise<unknown>) {
+    const events: any[] = [];
+    const stop = liveMatchEvents.subscribe(liveMatchEvents.topicForUser(userId), (event) => events.push(event));
+    await work();
+    stop();
+    return events;
+  }
+
+  /** The notifications that `work` sends, without Firebase. */
+  async function notified(work: () => Promise<unknown>) {
+    const sent: any[] = [];
+    const original = PushService.prototype.notify;
+    PushService.prototype.notify = (to, notification) => void sent.push({ to: String(to), ...notification });
+    try {
+      await work();
+      return sent;
+    } finally {
+      PushService.prototype.notify = original;
+    }
+  }
+
+  it("answers a message of the same chat, until that is unsent", async () => {
+    const { db, users, conversationId } = await seedChatDb();
+    const chat = new ChatService(db as any);
+    const question = await chat.sendMessage(users.alice, conversationId, { text: "Tea or coffee?", mediaIds: [] });
+    const replyToId = new ObjectId(question.id);
+    const answer = await chat.sendMessage(users.bob, conversationId, { text: "Tea", mediaIds: [], replyToId });
+    assert.equal(answer.replyTo?.text, "Tea or coffee?");
+    assert.equal(answer.replyTo?.senderId, String(users.alice));
+    await assert.rejects(
+      () => chat.sendMessage(users.bob, conversationId, { text: "Huh", mediaIds: [], replyToId: new ObjectId() }),
+      NotFoundError,
+    );
+
+    await chat.unsend(users.alice, conversationId, replyToId);
+    const { messages } = await chat.listMessages(users.bob, conversationId, 20);
+    assert.equal(messages[1]?.replyTo, undefined);
+  });
+
+  it("keeps one reaction per person, and notifies about the first", async () => {
+    const { db, users, conversationId } = await seedChatDb();
+    const chat = new ChatService(db as any);
+    const { id } = await chat.sendMessage(users.alice, conversationId, { text: "Hey", mediaIds: [] });
+    const messageId = new ObjectId(id);
+    const pushes = await notified(async () => {
+      const events = await heardBy(users.alice, () => chat.react(users.bob, conversationId, messageId, "❤️"));
+      assert.equal(events[0].type, "message_update");
+      // Apps from before reactions would show it as a new message.
+      assert.equal(events[0].message, undefined);
+      const changed = await chat.react(users.bob, conversationId, messageId, "😂");
+      assert.deepEqual(changed.reactions, [{ userId: String(users.bob), emoji: "😂" }]);
+      assert.deepEqual((await chat.react(users.bob, conversationId, messageId, null)).reactions, []);
+    });
+    assert.deepEqual(pushes.map((push) => [push.to, push.title, push.body]), [
+      [String(users.alice), "Bob", "Reacted ❤️ to your message"],
+    ]);
+    await assert.rejects(() => chat.react(users.mallory, conversationId, messageId, "❤️"), AuthorizationError);
+  });
+
+  it("notifies about messages without quoting them, and opens the right chat", async () => {
+    const { db, users, conversationId } = await seedChatDb();
+    const chat = new ChatService(db as any);
+    const [photo, voice] = [new ObjectId(), new ObjectId()];
+    await db.collection(COLLECTIONS.MEDIA).insertMany([
+      createMedia(photo, users.alice, "chat_image", new Date()),
+      createMedia(voice, users.alice, "chat_audio", new Date()),
+    ]);
+    const pushes = await notified(async () => {
+      await chat.sendMessage(users.alice, conversationId, { text: "A secret", mediaIds: [] });
+      await chat.sendMessage(users.alice, conversationId, { mediaIds: [photo] });
+      await chat.sendMessage(users.alice, conversationId, { mediaIds: [voice] });
+    });
+    assert.deepEqual(pushes.map((push) => push.body), [
+      "Sent you a message", "Sent you a photo", "Sent you a voice message",
+    ]);
+    for (const push of pushes) {
+      assert.equal(push.to, String(users.bob));
+      assert.equal(push.route, `/matches/chat/${conversationId}`);
+      assert.equal(push.thread, `chat-${conversationId}`);
+    }
+    const [chatItem] = (await chat.listConversations(users.bob, 10)).conversations;
+    assert.equal(chatItem?.lastMessagePreview, "Voice message");
+    const { messages } = await chat.listMessages(users.bob, conversationId, 20);
+    assert.match(messages[1]!.text!, /^Photo\. Update/);
+    assert.equal(messages[1]!.textIsFallback, true);
+  });
+
+  it("tells the sender once that messages were read, and who is writing", async () => {
+    const { db, users, conversationId } = await seedChatDb();
+    const chat = new ChatService(db as any);
+    await chat.sendMessage(users.alice, conversationId, { text: "Hey", mediaIds: [] });
+    const events = await heardBy(users.alice, async () => {
+      await chat.markRead(users.bob, conversationId);
+      await chat.markRead(users.bob, conversationId);
+      await chat.showTyping(users.bob, conversationId, true);
+    });
+    const about = { conversationId: String(conversationId), userId: String(users.bob) };
+    assert.deepEqual(events.map((event) => [event.type, event.chat]), [
+      ["read", about],
+      ["typing", { ...about, typing: true }],
+    ]);
+    assert.equal((await chat.listConversations(users.bob, 10)).conversations[0]?.unreadCount, 0);
+    await assert.rejects(() => chat.showTyping(users.mallory, conversationId, true), AuthorizationError);
+    await new SafetyService(db as any).blockUser({ blockerUserId: users.alice, blockedUserId: users.bob });
+    await assert.rejects(() => chat.showTyping(users.bob, conversationId, true), AuthorizationError);
+  });
+
+  it("unsends only your own, hides it at once and deletes it after 30 days", async () => {
+    const { db, users, conversationId } = await seedChatDb();
+    const chat = new ChatService(db as any);
+    const photo = new ObjectId();
+    await db.collection(COLLECTIONS.MEDIA).insertOne(createMedia(photo, users.alice, "chat_image", new Date()));
+    const { id } = await chat.sendMessage(users.alice, conversationId, { text: "Oops", mediaIds: [photo] });
+    const messageId = new ObjectId(id);
+    await assert.rejects(() => chat.unsend(users.bob, conversationId, messageId), AuthorizationError);
+
+    const [event] = await heardBy(users.bob, () => chat.unsend(users.alice, conversationId, messageId));
+    assert.equal(event.updated.deleted, true);
+    assert.equal(event.updated.media.length, 0);
+    assert.doesNotMatch(JSON.stringify(event), /Oops/);
+    const { messages } = await chat.listMessages(users.bob, conversationId, 20);
+    assert.doesNotMatch(JSON.stringify(messages), /Oops/);
+    assert.equal((await chat.listConversations(users.bob, 10)).conversations[0]?.lastMessagePreview, "Message deleted");
+    await assert.rejects(() => chat.react(users.bob, conversationId, messageId, "❤️"), NotFoundError);
+
+    const removed: string[] = [];
+    const purge = (days: number) =>
+      purgeUnsent(db as any, new Date(Date.now() + days * 86_400_000), async (file) => removed.push(file));
+    assert.equal(await purge(29), 0);
+    assert.equal(await purge(31), 1);
+    assert.deepEqual(removed, [String(photo)]);
+    assert.equal(await db.collection(COLLECTIONS.MEDIA).countDocuments(), 0);
+  });
+
+  it("shows moderators what was sent, even if unsent, once a chat is reported", async () => {
+    const { db, users, conversationId } = await seedChatDb();
+    const chat = new ChatService(db as any);
+    const photo = new ObjectId();
+    await db.collection(COLLECTIONS.MEDIA).insertOne(createMedia(photo, users.alice, "chat_image", new Date()));
+    const { id } = await chat.sendMessage(users.alice, conversationId, { mediaIds: [photo] });
+    await chat.unsend(users.alice, conversationId, new ObjectId(id));
+    const { report } = await new SafetyService(db as any).submitReport({
+      reporterUserId: users.bob, reportedUserId: users.alice, category: "harassment",
+      description: "Rude photo", evidenceMediaIds: [], context: { conversationId },
+    });
+    const media = await db.collection(COLLECTIONS.MEDIA).findOne({ _id: photo });
+    assert.equal(media?.moderationStatus, "under_review");
+    const [described] = await new AdminService(db as any).describeReports([report], true);
+    assert.match(described!.context.messages[0]!.body, /unsent later/);
+    assert.equal(described!.context.messages[0]!.media[0]?.mediaType, "chat_image");
+    const later = new Date(Date.now() + 40 * 86_400_000);
+    assert.equal(await purgeUnsent(db as any, later, async () => assert.fail("must stay")), 0);
+  });
+
+  it("no longer opens a photo that a moderator rejected", async () => {
+    const { db, users, conversationId } = await seedChatDb();
+    const chat = new ChatService(db as any);
+    const photo = new ObjectId();
+    await db.collection(COLLECTIONS.MEDIA).insertOne(createMedia(photo, users.alice, "chat_image", new Date()));
+    await chat.sendMessage(users.alice, conversationId, { mediaIds: [photo] });
+    await db.collection(COLLECTIONS.MEDIA).updateOne({ _id: photo }, { $set: { moderationStatus: "rejected" } });
+    const { messages } = await chat.listMessages(users.bob, conversationId, 20);
+    assert.equal(messages[0]?.media[0]?.url, "");
   });
 });
 

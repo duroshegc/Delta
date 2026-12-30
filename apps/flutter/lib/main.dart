@@ -68,7 +68,7 @@ class _DeltaAppState extends ConsumerState<DeltaApp> with WidgetsBindingObserver
   AppPalette _wanted() {
     final appearance = ref.read(appearanceProvider);
     final system = WidgetsBinding.instance.platformDispatcher.platformBrightness;
-    return AppPalette.pick(brightness: appearance.brightness(system), glass: appearance.glass);
+    return AppPalette.pick(brightness: appearance.brightness(system), look: appearance.look);
   }
 
   void _applyPalette() {
