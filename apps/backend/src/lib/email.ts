@@ -2,6 +2,7 @@ import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
 import { env } from "../config/env";
 import { logger } from "../config/logger";
+import { renderEmail, type EmailContent } from "./email-template";
 
 /**
  * Email service using Nodemailer with Zoho SMTP
@@ -90,317 +91,95 @@ export async function sendEmail(options: EmailOptions): Promise<boolean> {
   }
 }
 
-/**
- * Send email verification email
- * @param email - Recipient email address
- * @param verificationToken - Verification token
- * @param userName - User's name (optional)
- * @returns Promise resolving to true if email was sent
- */
-export async function sendVerificationEmail(
+/** Every email of ours: the shared design, with a plain text copy. */
+const sendDesigned = (to: string, subject: string, content: EmailContent) =>
+  sendEmail({ to, subject, ...renderEmail(content) });
+
+const hello = (name?: string) => (name?.trim() ? `Hi ${name.trim()},` : "Hi,");
+
+/** Asks a new member to confirm their address. */
+export function sendVerificationEmail(
   email: string,
-  verificationToken: string,
+  token: string,
   userName?: string,
 ): Promise<boolean> {
-  const verificationUrl = `${env.BETTER_AUTH_URL}/auth/verify-email?token=${verificationToken}`;
-
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Verify Your Email</title>
-    </head>
-    <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-      <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; text-align: center; border-radius: 10px 10px 0 0;">
-        <h1 style="color: white; margin: 0;">Welcome to Delta!</h1>
-      </div>
-      
-      <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
-        <p style="font-size: 16px;">Hi ${escapeHtml(userName || "there")},</p>
-        
-        <p style="font-size: 16px;">
-          Thank you for signing up! Please verify your email address to complete your registration and start connecting with others.
-        </p>
-        
-        <div style="text-align: center; margin: 30px 0;">
-          <a href="${verificationUrl}" 
-             style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
-                    color: white; 
-                    padding: 15px 40px; 
-                    text-decoration: none; 
-                    border-radius: 5px; 
-                    font-weight: bold;
-                    display: inline-block;">
-            Verify Email Address
-          </a>
-        </div>
-        
-        <p style="font-size: 14px; color: #666;">
-          Or copy and paste this link into your browser:<br>
-          <a href="${verificationUrl}" style="color: #667eea; word-break: break-all;">${verificationUrl}</a>
-        </p>
-        
-        <p style="font-size: 14px; color: #666; margin-top: 30px;">
-          This verification link will expire in 24 hours.
-        </p>
-        
-        <p style="font-size: 14px; color: #666;">
-          If you didn't create an account with Delta, you can safely ignore this email.
-        </p>
-      </div>
-      
-      <div style="text-align: center; margin-top: 20px; color: #999; font-size: 12px;">
-        <p>© ${new Date().getFullYear()} Delta. All rights reserved.</p>
-      </div>
-    </body>
-    </html>
-  `;
-
-  const text = `
-    Welcome to Delta!
-    
-    Hi ${userName || "there"},
-    
-    Thank you for signing up! Please verify your email address by clicking the link below:
-    
-    ${verificationUrl}
-    
-    This verification link will expire in 24 hours.
-    
-    If you didn't create an account with Delta, you can safely ignore this email.
-    
-    © ${new Date().getFullYear()} Delta. All rights reserved.
-  `;
-
-  return sendEmail({
-    to: email,
-    subject: "Verify Your Email - Delta",
-    html,
-    text,
+  return sendDesigned(email, "Confirm your email for Delta", {
+    title: "Confirm your email",
+    preview: "One tap, and your account is ready.",
+    greeting: hello(userName),
+    paragraphs: ["Welcome to Delta. Confirm that this is your email address to finish your account."],
+    action: { label: "Confirm email", url: `${env.BETTER_AUTH_URL}/auth/verify-email?token=${token}` },
+    notes: [
+      "The link works for 24 hours.",
+      "Did you not sign up for Delta? Ignore this email.",
+    ],
   });
 }
 
-/**
- * Send password reset email
- * @param email - Recipient email address
- * @param resetToken - Password reset token
- * @param userName - User's name (optional)
- * @returns Promise resolving to true if email was sent
- */
-export async function sendPasswordResetEmail(
+export function sendPasswordResetEmail(
   email: string,
-  resetToken: string,
+  token: string,
   userName?: string,
 ): Promise<boolean> {
-  const resetUrl = `${env.BETTER_AUTH_URL}/auth/reset-password?token=${resetToken}`;
-
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Reset Your Password</title>
-    </head>
-    <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-      <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; text-align: center; border-radius: 10px 10px 0 0;">
-        <h1 style="color: white; margin: 0;">Password Reset Request</h1>
-      </div>
-      
-      <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
-        <p style="font-size: 16px;">Hi ${escapeHtml(userName || "there")},</p>
-        
-        <p style="font-size: 16px;">
-          We received a request to reset your password. Click the button below to create a new password:
-        </p>
-        
-        <div style="text-align: center; margin: 30px 0;">
-          <a href="${resetUrl}" 
-             style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
-                    color: white; 
-                    padding: 15px 40px; 
-                    text-decoration: none; 
-                    border-radius: 5px; 
-                    font-weight: bold;
-                    display: inline-block;">
-            Reset Password
-          </a>
-        </div>
-        
-        <p style="font-size: 14px; color: #666;">
-          Or copy and paste this link into your browser:<br>
-          <a href="${resetUrl}" style="color: #667eea; word-break: break-all;">${resetUrl}</a>
-        </p>
-        
-        <p style="font-size: 14px; color: #666; margin-top: 30px;">
-          This password reset link will expire in 1 hour.
-        </p>
-        
-        <p style="font-size: 14px; color: #666;">
-          If you didn't request a password reset, you can safely ignore this email. Your password will remain unchanged.
-        </p>
-      </div>
-      
-      <div style="text-align: center; margin-top: 20px; color: #999; font-size: 12px;">
-        <p>© ${new Date().getFullYear()} Delta. All rights reserved.</p>
-      </div>
-    </body>
-    </html>
-  `;
-
-  const text = `
-    Password Reset Request
-    
-    Hi ${userName || "there"},
-    
-    We received a request to reset your password. Click the link below to create a new password:
-    
-    ${resetUrl}
-    
-    This password reset link will expire in 1 hour.
-    
-    If you didn't request a password reset, you can safely ignore this email. Your password will remain unchanged.
-    
-    © ${new Date().getFullYear()} Delta. All rights reserved.
-  `;
-
-  return sendEmail({
-    to: email,
-    subject: "Reset Your Password - Delta",
-    html,
-    text,
+  return sendDesigned(email, "Choose a new Delta password", {
+    title: "Choose a new password",
+    preview: "The link works for 1 hour.",
+    greeting: hello(userName),
+    paragraphs: ["Someone asked for a new password for your Delta account. If that was you, choose one here."],
+    action: { label: "Choose a password", url: `${env.BETTER_AUTH_URL}/auth/reset-password?token=${token}` },
+    notes: [
+      "The link works for 1 hour.",
+      "Was this not you? Ignore this email. Your password stays the same.",
+    ],
   });
 }
 
-/**
- * Send welcome email after successful verification
- * @param email - Recipient email address
- * @param userName - User's name
- * @returns Promise resolving to true if email was sent
- */
-export async function sendWelcomeEmail(
-  email: string,
-  userName: string,
-): Promise<boolean> {
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Welcome to Delta</title>
-    </head>
-    <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-      <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; text-align: center; border-radius: 10px 10px 0 0;">
-        <h1 style="color: white; margin: 0;">Welcome to Delta! 🎉</h1>
-      </div>
-      
-      <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
-        <p style="font-size: 16px;">Hi ${userName},</p>
-        
-        <p style="font-size: 16px;">
-          Your email has been verified successfully! You're all set to start your journey with Delta.
-        </p>
-        
-        <p style="font-size: 16px;">
-          Here's what you can do next:
-        </p>
-        
-        <ul style="font-size: 16px; line-height: 2;">
-          <li>Complete your profile</li>
-          <li>Upload your photos</li>
-          <li>Set your preferences</li>
-          <li>Start discovering matches</li>
-        </ul>
-        
-        <div style="text-align: center; margin: 30px 0;">
-          <a href="${env.BETTER_AUTH_URL}" 
-             style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
-                    color: white; 
-                    padding: 15px 40px; 
-                    text-decoration: none; 
-                    border-radius: 5px; 
-                    font-weight: bold;
-                    display: inline-block;">
-            Get Started
-          </a>
-        </div>
-        
-        <p style="font-size: 14px; color: #666; margin-top: 30px;">
-          If you have any questions, feel free to reach out to our support team.
-        </p>
-      </div>
-      
-      <div style="text-align: center; margin-top: 20px; color: #999; font-size: 12px;">
-        <p>© ${new Date().getFullYear()} Delta. All rights reserved.</p>
-      </div>
-    </body>
-    </html>
-  `;
-
-  const text = `
-    Welcome to Delta! 🎉
-    
-    Hi ${userName},
-    
-    Your email has been verified successfully! You're all set to start your journey with Delta.
-    
-    Here's what you can do next:
-    - Complete your profile
-    - Upload your photos
-    - Set your preferences
-    - Start discovering matches
-    
-    Visit ${env.BETTER_AUTH_URL} to get started.
-    
-    If you have any questions, feel free to reach out to our support team.
-    
-    © ${new Date().getFullYear()} Delta. All rights reserved.
-  `;
-
-  return sendEmail({
-    to: email,
-    subject: "Welcome to Delta! 🎉",
-    html,
-    text,
+/** After someone confirmed their address. */
+export function sendWelcomeEmail(email: string, userName: string): Promise<boolean> {
+  return sendDesigned(email, "Welcome to Delta", {
+    title: "You're in",
+    preview: "Three things to do first in the app.",
+    greeting: hello(userName),
+    paragraphs: ["Your email is confirmed. Open Delta on your phone and start with these:"],
+    steps: [
+      { title: "Add your photos", text: "We check each one before other people see it." },
+      { title: "Verify your profile", text: "A short video shows you are real, and gives you more likes and messages." },
+      { title: "Say who you want to meet", text: "Your preferences decide who you see." },
+    ],
   });
 }
 
 /** Asks someone to prove that their new address is theirs. */
 export function sendEmailChangeEmail(email: string, token: string): Promise<boolean> {
-  const url = `${env.BETTER_AUTH_URL}/auth/verify-email?token=${token}`;
-  return sendEmail({
-    to: email,
-    subject: "Confirm your new email - Delta",
-    text: `Open this link to use this address for your Delta account:\n\n${url}\n\nIt works for 24 hours. If this was not you, ignore this email and nothing changes.`,
-    html: `<p>Open this link to use this address for your Delta account:</p><p><a href="${url}">Confirm this address</a></p><p>It works for 24 hours. If this was not you, ignore this email and nothing changes.</p>`,
+  return sendDesigned(email, "Confirm your new email for Delta", {
+    title: "Confirm your new email",
+    preview: "One tap, and your Delta account uses this address.",
+    paragraphs: ["You asked to use this address for your Delta account. Confirm that it is yours."],
+    action: { label: "Confirm email", url: `${env.BETTER_AUTH_URL}/auth/verify-email?token=${token}` },
+    notes: [
+      "The link works for 24 hours.",
+      "Was this not you? Ignore this email and nothing changes.",
+    ],
   });
 }
 
 /** Tells the old address, in case someone else made the change. */
 export function sendEmailChangedEmail(oldEmail: string): Promise<boolean> {
-  const text =
-    "The email address of your Delta account was changed, so this one no longer works. If this was not you, contact support right away.";
-  return sendEmail({
-    to: oldEmail,
-    subject: "Your email address was changed - Delta",
-    text,
-    html: `<p>${text}</p>`,
+  return sendDesigned(oldEmail, "Your Delta email address was changed", {
+    title: "Your email address was changed",
+    preview: "If this was not you, tell us right away.",
+    paragraphs: [
+      "Your Delta account now uses another email address, so you can't sign in with this one any more.",
+      "Was this not you? Reply to this email right away, so we can help you get your account back.",
+    ],
   });
 }
 
 /** What the team writes to a member. */
 export function sendTeamEmail(email: string, subject: string, message: string): Promise<boolean> {
-  return sendEmail({
-    to: email,
-    subject: `${subject} - Delta`,
-    text: `${message}\n\nThe Delta team`,
-    html: `<p>${escapeHtml(message).replace(/\n/g, "<br>")}</p><p>The Delta team</p>`,
+  return sendDesigned(email, `${subject} - Delta`, {
+    title: subject,
+    preview: "A message from the Delta team.",
+    paragraphs: [message, "The Delta team"],
   });
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
