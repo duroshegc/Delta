@@ -10,7 +10,7 @@ import 'package:delta_flutter/features/profile/profile_models.dart';
 import 'package:delta_flutter/features/profile/profile_provider.dart';
 import 'package:delta_flutter/features/profile/screens/profile_view_screen.dart';
 import 'package:delta_flutter/navigation/app_router.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

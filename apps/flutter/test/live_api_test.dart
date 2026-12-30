@@ -84,6 +84,8 @@ class _Member {
 }
 
 void main() {
+  // These talk to a real server, which the test binding blocks.
+  setUpAll(() => HttpOverrides.global = null);
   final ada = _Member('ada', 'female', 'male');
   final ben = _Member('ben', 'male', 'female');
   late String chatId;

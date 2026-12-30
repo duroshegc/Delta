@@ -7,7 +7,7 @@ import 'package:delta_flutter/features/discovery/discovery_provider.dart';
 import 'package:delta_flutter/features/matches_chat/matches_provider.dart';
 import 'package:delta_flutter/features/matches_chat/screens/chat_screen.dart';
 import 'package:delta_flutter/features/matches_chat/voice.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

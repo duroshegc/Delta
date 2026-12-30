@@ -35,6 +35,8 @@ class MemoryTokenStorage extends TokenStorage {
 typedef Reply = (int, Object?);
 
 void main() {
+  // These talk to a real server, which the test binding blocks.
+  setUpAll(() => HttpOverrides.global = null);
   late HttpServer server;
   late MemoryTokenStorage storage;
   late ProviderContainer container;

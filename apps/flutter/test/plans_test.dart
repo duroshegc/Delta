@@ -10,7 +10,7 @@ import 'package:delta_flutter/features/wallet/screens/wallet_home_screen.dart';
 import 'package:delta_flutter/features/wallet/store.dart';
 import 'package:delta_flutter/features/wallet/wallet_provider.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';

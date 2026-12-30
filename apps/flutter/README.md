@@ -44,7 +44,8 @@ flutter test test/live_api_test.dart --dart-define=DELTA_E2E_URL=http://127.0.0.
 
 ## Release builds
 
-`API_BASE_URL` is required in release builds. The app ID is `app.crosswirex.delta` on both platforms.
+Release builds use the live API, `https://delta-api.crosswirex.app`, unless `API_BASE_URL` says otherwise. They need
+Flutter 3.50.4 or later on the computer that builds them. The app ID is `app.crosswirex.delta` on both platforms.
 
 ### Android
 
@@ -64,7 +65,7 @@ keyPassword=...
 ```
 
 ```bash
-flutter build appbundle --release --dart-define=API_BASE_URL=https://api.example.com
+flutter build appbundle --release --dart-define-from-file=firebase/android.json
 ```
 
 On Codemagic, upload `upload.jks` under Android code signing instead. The build reads it from there.
@@ -76,7 +77,7 @@ Without either the build is signed with the debug key and Google Play will rejec
 Needs a Mac with Xcode and an Apple Developer team selected in `ios/Runner.xcworkspace`:
 
 ```bash
-flutter build ipa --release --dart-define=API_BASE_URL=https://api.example.com
+flutter build ipa --release --dart-define-from-file=firebase/ios.json
 ```
 
 ## Website links
@@ -89,9 +90,7 @@ The support address is in `lib/core/config/env.dart`.
 The Firebase project is `delta-video-dating`. Build with its settings, which are not secret:
 
 ```bash
-flutter build appbundle --release \
-  --dart-define=API_BASE_URL=https://api.example.com \
-  --dart-define-from-file=firebase/android.json   # firebase/ios.json for iOS
+flutter build appbundle --release --dart-define-from-file=firebase/android.json   # firebase/ios.json for iOS
 ```
 
 Without them the build has no push notifications. The API sends with the key of the service account

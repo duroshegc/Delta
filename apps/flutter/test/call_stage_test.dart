@@ -2,7 +2,7 @@ import 'package:delta_flutter/features/discovery/discovery_provider.dart';
 import 'package:delta_flutter/features/live_match/call_stage.dart';
 import 'package:delta_flutter/features/profile/profile_models.dart';
 import 'package:delta_flutter/features/profile/profile_provider.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';

@@ -2,7 +2,7 @@ import 'package:delta_flutter/features/auth/auth_provider.dart';
 import 'package:delta_flutter/features/live_match/call_allowance.dart';
 import 'package:delta_flutter/features/live_match/power_hour_alert.dart';
 import 'package:delta_flutter/navigation/app_router.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';

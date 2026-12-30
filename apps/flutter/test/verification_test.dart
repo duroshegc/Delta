@@ -8,7 +8,7 @@ import 'package:delta_flutter/features/profile/verification_camera.dart';
 import 'package:delta_flutter/features/profile/widgets/move_guide.dart';
 import 'package:delta_flutter/features/profile/widgets/verification_card.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

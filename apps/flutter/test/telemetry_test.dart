@@ -1,6 +1,6 @@
 import 'package:delta_flutter/core/telemetry.dart';
 import 'package:delta_flutter/features/settings/usage_prompt.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';

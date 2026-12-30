@@ -4,7 +4,7 @@ import 'package:delta_flutter/features/auth/screens/sign_in_screen.dart';
 import 'package:delta_flutter/features/settings/screens/settings_screen.dart';
 import 'package:delta_flutter/features/settings/settings_api.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

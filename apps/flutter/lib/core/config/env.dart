@@ -38,6 +38,9 @@ class Env {
 
   static bool get isProd => environment == 'production';
 
+  /// For store builds that name no server, which would otherwise open to a blank screen.
+  static const String _liveApiBaseUrl = 'https://delta-api.crosswirex.app';
+
   static String get _defaultDevApiBaseUrl {
     if (kIsWeb) return 'http://127.0.0.1:3000';
     return defaultTargetPlatform == TargetPlatform.android
@@ -50,10 +53,8 @@ class Env {
 
   static String get apiBaseUrl {
     final trimmed = _configuredApiBaseUrl.trim();
-    if (trimmed.isEmpty && isProd && kReleaseMode) {
-      throw StateError('API_BASE_URL is required for production builds (--dart-define=API_BASE_URL=...)');
-    }
-    return _trimSlash(trimmed.isEmpty ? _defaultDevApiBaseUrl : trimmed);
+    if (trimmed.isNotEmpty) return _trimSlash(trimmed);
+    return kReleaseMode ? _liveApiBaseUrl : _defaultDevApiBaseUrl;
   }
 
   static String get websocketUrl {
