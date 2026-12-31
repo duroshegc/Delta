@@ -52,22 +52,26 @@ class DeltaLogo extends StatelessWidget {
   }
 }
 
+/// The middle of the line that draws the mark, in a square of [size]. The line
+/// itself is [deltaMarkStroke] of that wide, with round corners.
+Path deltaMarkPath(double size) => Path()
+  ..moveTo(size * 0.5, size * 0.08)
+  ..lineTo(size * 0.92, size * 0.88)
+  ..lineTo(size * 0.08, size * 0.88)
+  ..close();
+
+const deltaMarkStroke = 0.16;
+
 class _DeltaTrianglePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..moveTo(size.width * 0.5, size.height * 0.08)
-      ..lineTo(size.width * 0.92, size.height * 0.88)
-      ..lineTo(size.width * 0.08, size.height * 0.88)
-      ..close();
-
     final paint = Paint()
       ..color = AppColors.white
       ..style = PaintingStyle.stroke
-      ..strokeWidth = size.width * 0.16
+      ..strokeWidth = size.width * deltaMarkStroke
       ..strokeJoin = StrokeJoin.round;
 
-    canvas.drawPath(path, paint);
+    canvas.drawPath(deltaMarkPath(size.width), paint);
   }
 
   @override

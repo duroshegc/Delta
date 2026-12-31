@@ -11,6 +11,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/glass_pane.dart';
+import '../../live_match/ongoing_call.dart';
 import '../matches_provider.dart';
 import '../voice.dart';
 import 'message_bubble.dart';
@@ -137,7 +138,8 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
         ),
       ),
     );
-    if (source == null) return;
+    if (source == null || !mounted) return;
+    if (source == ImageSource.camera && busyWithCall(context, ref)) return;
     try {
       final picked = await ref.read(imagePickerProvider).pickImage(
             source: source,
@@ -159,6 +161,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
   }
 
   Future<void> _record() async {
+    if (busyWithCall(context, ref)) return;
     ref.read(voicePlayerProvider.notifier).stop();
     FocusScope.of(context).unfocus();
     try {

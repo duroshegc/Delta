@@ -29,7 +29,7 @@ void main() {
     AuthStatus status = AuthStatus.authenticated,
   }) async {
     router = GoRouter(initialLocation: at, routes: [
-      for (final path in ['/discover', '/live', '/call'])
+      for (final path in ['/discover', '/live', '/live/room'])
         GoRoute(path: path, builder: (_, _) => Scaffold(body: Text('at $path'))),
     ]);
     addTearDown(router.dispose);
@@ -99,7 +99,7 @@ void main() {
   });
 
   testWidgets('waits until a call is over', (tester) async {
-    await open(tester, _in(const Duration(minutes: -5)), at: '/call');
+    await open(tester, _in(const Duration(minutes: -5)), at: '/live/room');
     await tester.pump(const Duration(seconds: 40));
     expect(on, findsNothing);
     router.go('/discover');

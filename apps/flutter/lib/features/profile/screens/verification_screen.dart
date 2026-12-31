@@ -13,6 +13,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/screen_backdrop.dart';
+import '../../live_match/ongoing_call.dart';
 import '../move_reader.dart';
 import '../profile_models.dart';
 import '../profile_provider.dart';
@@ -106,6 +107,7 @@ class _VerificationScreenState extends ConsumerState<VerificationScreen> {
   }
 
   Future<void> _open() async {
+    if (busyWithCall(context, ref)) return;
     final attempt = ++_attempt;
     final camera = ref.read(verificationCameraProvider)();
     setState(() {

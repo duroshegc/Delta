@@ -123,6 +123,14 @@ See [TODO.md](../../TODO.md).
 realistic members, matches and chats for that account. The photos are stock pictures, so do not use
 them on a live service or in store screenshots.
 
+## Opening animation
+
+The phone shows a still launch picture until Flutter draws, made by `dart run flutter_native_splash:create`
+from the settings in `pubspec.yaml`. `opening_layer.dart` starts as that same picture and animates on
+from there, until the app knows who is signed in. If you change the picture, change the sizes in
+`OpeningPainter` too, or the mark jumps. Android 12 and later show their picture larger, which is why
+they have their own, `splash-icon-android12.png`.
+
 ## Call screen
 
 `call_stage.dart` lays out a call. The person, the Add button and the controls fade out after five
@@ -131,6 +139,16 @@ while a screen reader is on. Flutter reports one as soon as anything reads the a
 automation included, so expect them to stay in such tests. A surprise call shows age, place, interests
 and languages before it is answered, but no name or photo. Tapping the small picture swaps it with the
 full-screen one.
+
+A call with a match can shrink into a corner of the app, with the arrow at the top or the Back button, so
+that people can answer messages meanwhile. `call_layer.dart` shows it above all screens, and
+`ongoing_call.dart` holds it: it is not a route. Voice messages, the camera and other calls have to wait
+until it is over (`busyWithCall`). Random and surprise calls stay on the whole screen.
+
+During any call, leaving the app keeps the other person in a small window over other apps. On Android the Back
+button does the same in random and surprise calls. Closing that window ends the call. See `call_pip.dart`, `CallPip.kt` and
+`CallPip.swift`. On iPhones before iOS 18 your own camera pauses meanwhile, and the other person sees that it
+is off. The `voip` background mode is there for the camera: tell App Review that it is for video calls.
 
 ## Power Hour alerts
 

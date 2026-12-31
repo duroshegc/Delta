@@ -10,6 +10,7 @@ import '../../core/theme/app_typography.dart';
 import '../../navigation/app_router.dart';
 import '../auth/auth_provider.dart';
 import 'call_allowance.dart';
+import 'ongoing_call.dart';
 
 enum PowerHourStage {
   early,
@@ -88,6 +89,7 @@ class _PowerHourAlertLayerState extends ConsumerState<PowerHourAlertLayer> {
       _shown.add((hour.startsAt, stage));
       return;
     }
+    if (ref.read(ongoingCallProvider) != null) return;
     // Not over a call, or while signing up: it comes up afterwards.
     if (!const ['/discover', '/matches', '/wallet', '/profile'].any(path.startsWith)) return;
     if (!_shown.add((hour.startsAt, stage))) return;

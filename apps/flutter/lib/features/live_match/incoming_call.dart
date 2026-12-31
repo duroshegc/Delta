@@ -18,6 +18,7 @@ import '../matches_chat/matches_provider.dart';
 import '../profile/shared_interests.dart';
 import 'call_stage.dart';
 import 'live_match_api.dart';
+import 'ongoing_call.dart';
 import 'ringtone.dart';
 import 'surprise_calls.dart';
 
@@ -168,7 +169,7 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
   /// Already talking to someone, or about to.
   bool get _busy {
     final path = ref.read(appRouterProvider).routerDelegate.currentConfiguration.uri.path;
-    return path == '/call' || path.startsWith('/live/');
+    return ref.read(ongoingCallProvider) != null || path.startsWith('/live/');
   }
 
   void _show(IncomingCall? call) {
@@ -202,9 +203,8 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
       final token = await ref.read(liveMatchApiProvider).createLiveKitToken(call.sessionId);
       if (!mounted) return;
       _close(call);
-      ref.read(appRouterProvider).push(
-            '/call',
-            extra: DirectCall(
+      ref.read(ongoingCallProvider.notifier).start(
+            DirectCall(
               sessionId: call.sessionId,
               conversationId: call.conversationId,
               partnerId: call.callerId,

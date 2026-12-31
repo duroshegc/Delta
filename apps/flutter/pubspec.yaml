@@ -135,4 +135,5 @@ flutter_native_splash:
   image: assets/splash-icon.png
   android_12:
     color: "#D42F5A"
-    image: assets/splash-icon.png
+    # Android 12 shows this one larger, so its canvas is wider to match.
+    image: assets/splash-icon-android12.png

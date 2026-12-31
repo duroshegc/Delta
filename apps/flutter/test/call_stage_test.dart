@@ -43,6 +43,7 @@ void main() {
     bool canHide = true,
     Size size = const Size(400, 800),
     bool reader = false,
+    bool bare = false,
   }) async {
     muted = swaps = 0;
     tester.view.physicalSize = size;
@@ -57,6 +58,7 @@ void main() {
             body: CallStage(
               video: const ColoredBox(color: Colors.green, key: Key('video')),
               canHide: canHide,
+              bare: bare,
               person: const CallPerson(name: 'Marcus', card: _marcus),
               inset: CallInset(
                 muted: true,
@@ -138,6 +140,60 @@ void main() {
     await tester.pumpAndSettle();
     expect((swaps, visible(tester)), (2, false));
     expect(find.bySemanticsLabel(RegExp('Show yourself full screen')), findsOneWidget);
+  });
+
+  testWidgets('the small picture can be dragged to any corner', (tester) async {
+    await show(tester);
+    await tester.pump();
+    Rect picture() => tester.getRect(find.byType(CallInset));
+    expect(picture().topRight, const Offset(384, 16));
+    await tester.drag(find.byType(CallInset), const Offset(-200, 40));
+    await tester.pumpAndSettle();
+    expect(picture().topLeft, const Offset(16, 16));
+    // Whoever it is stays readable next to it.
+    expect(tester.getRect(find.text('Marcus, 31')).left, greaterThan(picture().right));
+    await tester.drag(find.byType(CallInset), const Offset(180, 450));
+    await tester.pumpAndSettle();
+    expect(picture().right, 384);
+    expect(picture().bottom, lessThan(tester.getRect(find.byType(CallControls)).top));
+    expect(swaps, 0);
+    // Down into the corner once the controls are gone.
+    await tester.pump(CallStage.hideAfter + const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(picture().bottomRight, const Offset(384, 784));
+    // The small window over other apps has only their video, and coming back
+    // finds everything where it was.
+    await show(tester, bare: true);
+    expect(find.byKey(const Key('video')), findsOneWidget);
+    expect(find.byType(CallInset), findsNothing);
+    expect(find.byType(CallControls), findsNothing);
+    await show(tester);
+    expect(picture().bottomRight, const Offset(384, 784));
+  });
+
+  testWidgets('swiping the small picture off the side hides it until it is wanted', (tester) async {
+    await show(tester);
+    expect(find.byIcon(Icons.swap_horiz_rounded), findsNothing);
+    final tab = find.bySemanticsLabel('Show the small picture');
+    await tester.fling(find.byType(CallInset), const Offset(60, 5), 1000);
+    await tester.pumpAndSettle();
+    expect(find.byType(CallInset).hitTestable(), findsNothing);
+    await tester.tap(tab);
+    await tester.pumpAndSettle();
+    expect(tester.getTopRight(find.byType(CallInset)), const Offset(384, 16));
+    expect(tab, findsNothing);
+    // A fast swipe across the screen moves it, and a slow drag past the edge hides it.
+    await tester.fling(find.byType(CallInset), const Offset(-200, 5), 2500);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.byType(CallInset)), const Offset(16, 16));
+    await tester.timedDrag(
+        find.byType(CallInset), const Offset(-90, 0), const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(tab).dx, 0);
+    await tester.tap(tab);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(CallInset));
+    expect(swaps, 1);
   });
 
   testWidgets('they stay without video, and with a screen reader', (tester) async {

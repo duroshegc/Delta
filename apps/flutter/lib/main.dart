@@ -10,7 +10,10 @@ import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/appearance.dart';
 import 'features/auth/auth_provider.dart';
+import 'features/auth/opening_layer.dart';
+import 'features/live_match/call_layer.dart';
 import 'features/live_match/incoming_call.dart';
+import 'features/live_match/ongoing_call.dart';
 import 'features/live_match/power_hour_alert.dart';
 import 'features/settings/usage_prompt.dart';
 import 'features/wallet/store.dart';
@@ -87,7 +90,11 @@ class _DeltaAppState extends ConsumerState<DeltaApp> with WidgetsBindingObserver
 
   Future<void> _afterSignIn() async {
     final router = ref.read(appRouterProvider);
-    await ref.read(pushProvider).start(router.go);
+    await ref.read(pushProvider).start((path) {
+      // Or it would open behind the call.
+      ref.read(ongoingCallProvider.notifier).shrink();
+      router.go(path);
+    });
     if (!mounted || !ref.read(telemetryProvider).available) return;
     if (ref.read(usageChoiceProvider).analytics != null) return;
     // Not over a call or a chat. Asked at the next start instead.
@@ -110,7 +117,10 @@ class _DeltaAppState extends ConsumerState<DeltaApp> with WidgetsBindingObserver
       theme: buildDeltaTheme(),
       themeAnimationDuration: Duration.zero,
       routerConfig: ref.watch(appRouterProvider),
-      builder: (_, child) => IncomingCallLayer(child: PowerHourAlertLayer(child: child!)),
+      // Calls go above the opening animation. Everything else waits under it.
+      builder: (_, child) => IncomingCallLayer(
+        child: OpeningLayer(child: CallLayer(child: PowerHourAlertLayer(child: child!))),
+      ),
     );
   }
 }

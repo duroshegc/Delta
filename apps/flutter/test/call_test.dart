@@ -1,5 +1,6 @@
 import 'package:delta_flutter/core/utils/formatters.dart';
 import 'package:delta_flutter/features/auth/auth_provider.dart';
+import 'package:delta_flutter/features/live_match/call_layer.dart';
 import 'package:delta_flutter/features/live_match/incoming_call.dart';
 import 'package:delta_flutter/features/live_match/live_match_api.dart';
 import 'package:delta_flutter/features/live_match/ringtone.dart';
@@ -118,13 +119,6 @@ void main() {
           },
         ),
         GoRoute(path: '/card', builder: (_, _) => const Scaffold(body: SurpriseCallsCard())),
-        GoRoute(
-          path: '/call',
-          builder: (_, state) {
-            opened.add(state.extra);
-            return const Scaffold(body: Text('in the call'));
-          },
-        ),
       ],
     );
     await tester.pumpWidget(
@@ -137,7 +131,15 @@ void main() {
         ],
         child: MaterialApp.router(
           routerConfig: router,
-          builder: (_, child) => IncomingCallLayer(child: child!),
+          builder: (_, child) => IncomingCallLayer(
+            child: CallLayer(
+              screen: (call) {
+                opened.add(call);
+                return const Scaffold(body: Text('in the call'));
+              },
+              child: child!,
+            ),
+          ),
         ),
       ),
     );

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,13 +15,16 @@ import '../profile/profile_models.dart';
 import '../profile/shared_interests.dart';
 
 /// Lays out a call: the video, and over it who you are talking to, the
-/// smaller picture and the controls. Everything but the small picture fades away after a moment, so the
-/// other person has the screen. A tap on the video brings it back.
+/// smaller picture and the controls. Everything but the small picture fades away
+/// after a moment, so the other person has the screen. A tap on the video brings
+/// it back. The small picture can be dragged to any corner, or swiped off the side.
 class CallStage extends StatefulWidget {
   const CallStage({
     super.key,
     required this.video,
     required this.canHide,
+    this.bare = false,
+    this.onShrink,
     this.person,
     this.inset,
     this.notice,
@@ -31,6 +35,11 @@ class CallStage extends StatefulWidget {
 
   /// Only while there is something to look at.
   final bool canHide;
+
+  /// Only the video, for a small window.
+  final bool bare;
+  /// Puts the call in a corner of the app. Null where it has to stay full.
+  final VoidCallback? onShrink;
   final Widget? person;
   final Widget? inset;
 
@@ -49,6 +58,17 @@ class _CallStageState extends State<CallStage> {
 
   bool _shown = true;
   Timer? _timer;
+
+  /// Which corner the small picture is in, and how far a finger moved it.
+  Alignment _corner = Alignment.topRight;
+  Offset? _drag;
+
+  /// Swiped off the side. A tab at the edge brings it back.
+  bool _away = false;
+
+  /// The small picture stays above the controls while they show.
+  final _bottom = GlobalKey();
+  double _bottomHeight = 0;
 
   @override
   void didChangeDependencies() {
@@ -91,6 +111,105 @@ class _CallStageState extends State<CallStage> {
     _wait();
   }
 
+  void _measure() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final height = _bottom.currentContext?.size?.height;
+      if (mounted && height != null && height != _bottomHeight) {
+        setState(() => _bottomHeight = height);
+      }
+    });
+  }
+
+  Widget _smallPicture(Widget inset) {
+    const gap = AppSpacing.base;
+    final Size(width: w, height: h) = CallInset.size;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final right = box.maxWidth - w - gap;
+        final lowest = max(gap, box.maxHeight - h - gap);
+        final bottom = max(gap, lowest - (_shown ? _bottomHeight + gap : 0));
+        final onLeft = _corner.x < 0;
+        final top = _corner.y < 0 ? gap : bottom;
+        final home = Offset(_away ? (onLeft ? -w : box.maxWidth) : (onLeft ? gap : right), top);
+        final at = home + (_drag ?? Offset.zero);
+        return Stack(
+          children: [
+            AnimatedPositioned(
+              duration: _drag == null ? _fade : Duration.zero,
+              curve: Curves.easeOutCubic,
+              left: at.dx,
+              top: at.dy.clamp(gap, lowest),
+              child: IgnorePointer(
+                ignoring: _away,
+                child: ExcludeSemantics(
+                  excluding: _away,
+                  child: GestureDetector(
+                    onPanStart: (_) => setState(() => _drag = Offset.zero),
+                    onPanUpdate: (move) =>
+                        setState(() => _drag = (_drag ?? Offset.zero) + move.delta),
+                    onPanCancel: () => setState(() => _drag = null),
+                    onPanEnd: (end) => _drop(
+                      home + (_drag ?? Offset.zero),
+                      end.velocity.pixelsPerSecond,
+                      right: right,
+                      middle: lowest / 2,
+                    ),
+                    child: inset,
+                  ),
+                ),
+              ),
+            ),
+            if (_away)
+              Positioned(
+                left: onLeft ? 0 : null,
+                right: onLeft ? null : 0,
+                top: top + (h - _EdgeTab.size.height) / 2,
+                child: _EdgeTab(onLeft: onLeft, onOpen: () => setState(() => _away = false)),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Let go at [at]: off the side it was swiped to, or in the nearest corner.
+  void _drop(Offset at, Offset speed, {required double right, required double middle}) {
+    final past = at.dx < 0 ? -at.dx : at.dx - right - AppSpacing.base;
+    // Outwards from the side it is on. Across the screen it only changes corner.
+    final flicked = speed.dx * _corner.x > 400 && speed.dx.abs() > speed.dy.abs();
+    // A flick carries it further than the finger went.
+    final to = at + speed * 0.15;
+    setState(() {
+      _drag = null;
+      _away = flicked || past > CallInset.size.width / 4;
+      _corner = _away
+          ? Alignment(at.dx < right / 2 ? -1 : 1, _corner.y)
+          : Alignment(to.dx < right / 2 ? -1 : 1, to.dy < middle ? -1 : 1);
+    });
+  }
+
+  Widget _top() {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.onShrink != null)
+          Semantics(
+            button: true,
+            label: 'Make the call small',
+            child: InkResponse(
+              onTap: widget.onShrink,
+              radius: 26,
+              child: const SizedBox.square(
+                dimension: 48,
+                child: Icon(Icons.keyboard_arrow_down_rounded, size: 34, color: AppColors.white),
+              ),
+            ),
+          ),
+        if (widget.person != null) Expanded(child: widget.person!),
+      ],
+    );
+  }
+
   Widget _fading(Widget child, {required Offset away}) {
     return IgnorePointer(
       ignoring: !_shown,
@@ -108,6 +227,10 @@ class _CallStageState extends State<CallStage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.bare) return SizedBox.expand(child: widget.video);
+    _measure();
+    // Who it is moves over for the small picture.
+    final beside = widget.inset == null || _away || _corner.y > 0 ? 0.0 : CallInset.size.width + AppSpacing.md;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -147,42 +270,95 @@ class _CallStageState extends State<CallStage> {
           behavior: HitTestBehavior.deferToChild,
           onPointerDown: (_) => _wait(),
           child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.base),
-              child: Column(
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: AppSpacing.md,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(AppSpacing.base),
+                  child: Column(
                     children: [
-                      Expanded(
-                        child: widget.person == null
-                            ? const SizedBox.shrink()
-                            : _fading(widget.person!, away: const Offset(0, -0.2)),
+                      if (widget.person != null || widget.onShrink != null)
+                        AnimatedPadding(
+                          duration: _fade,
+                          padding: EdgeInsets.only(
+                            left: _corner.x < 0 ? beside : 0,
+                            right: _corner.x > 0 ? beside : 0,
+                          ),
+                          child: Align(
+                            alignment: Alignment.topLeft,
+                            heightFactor: 1,
+                            child: _fading(_top(), away: const Offset(0, -0.2)),
+                          ),
+                        ),
+                      const Spacer(),
+                      _fading(
+                        away: const Offset(0, 0.15),
+                        Column(
+                          key: _bottom,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.notice != null) ...[
+                              widget.notice!,
+                              const SizedBox(height: AppSpacing.lg),
+                            ],
+                            widget.controls,
+                          ],
+                        ),
                       ),
-                      ?widget.inset,
                     ],
                   ),
-                  const Spacer(),
-                  _fading(
-                    away: const Offset(0, 0.15),
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (widget.notice != null) ...[
-                          widget.notice!,
-                          const SizedBox(height: AppSpacing.lg),
-                        ],
-                        widget.controls,
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                if (widget.inset != null) _smallPicture(widget.inset!),
+              ],
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+/// What is left of the small picture after swiping it away.
+class _EdgeTab extends StatelessWidget {
+  const _EdgeTab({required this.onLeft, required this.onOpen});
+
+  static const size = Size(48, 72);
+
+  final bool onLeft;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    const round = Radius.circular(AppRadius.md);
+    return Semantics(
+      button: true,
+      label: 'Show the small picture',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onOpen,
+        onHorizontalDragEnd: (_) => onOpen(),
+        // Easier to hit than it looks.
+        child: SizedBox.fromSize(
+          size: size,
+          child: Align(
+            alignment: onLeft ? Alignment.centerLeft : Alignment.centerRight,
+            child: Container(
+              width: 28,
+              decoration: BoxDecoration(
+                color: const Color(0x99241019),
+                borderRadius: onLeft
+                    ? const BorderRadius.horizontal(right: round)
+                    : const BorderRadius.horizontal(left: round),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                onLeft ? Icons.chevron_right_rounded : Icons.chevron_left_rounded,
+                color: AppColors.white,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -361,6 +537,8 @@ class CallInset extends StatelessWidget {
     this.onSwap,
   });
 
+  static const size = Size(96, 136);
+
   /// Null while that camera is off.
   final Widget? video;
 
@@ -388,8 +566,8 @@ class CallInset extends StatelessWidget {
 
   Widget _picture(BorderRadius radius) {
     return Container(
-      width: 96,
-      height: 136,
+      width: size.width,
+      height: size.height,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(color: const Color(0xFF3A2430), borderRadius: radius),
       foregroundDecoration: BoxDecoration(
@@ -418,18 +596,6 @@ class CallInset extends StatelessWidget {
                   size: 16,
                   color: AppColors.ink,
                   semanticLabel: 'You are muted',
-                ),
-              ),
-            ),
-          if (onSwap != null)
-            const Positioned(
-              right: 8,
-              bottom: 8,
-              child: ExcludeSemantics(
-                child: CircleAvatar(
-                  radius: 13,
-                  backgroundColor: Color(0x8C241019),
-                  child: Icon(Icons.swap_horiz_rounded, size: 18, color: AppColors.white),
                 ),
               ),
             ),

@@ -29,6 +29,9 @@
       stay in the test for 14 days in a row. Then apply for production access.
 - [ ] **Reviewer accounts.** "Store Review", "Alex (Delta team)" and "Sam (Delta team)" are on the live app for
       the store reviewers, and members can see them. Remove them when both stores have approved the app.
+- [ ] **Calls in a small window** tested on a real iPhone: leave the app during a call, come back by tapping the
+      window, and close it. Also shrink a call with a match, answer a message, and look at the opening
+      animation. Works on an Android emulator.
 - [ ] **Chat photos and voice messages** tested on real phones: camera, microphone, and playing between an
       iPhone and an Android phone.
 - [ ] **Photo upload** tested on real phones, and the verification video: filmed on a real

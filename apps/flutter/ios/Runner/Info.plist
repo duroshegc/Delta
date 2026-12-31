@@ -44,6 +44,12 @@
 		<false/>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
+		<!-- A call goes on in a small window. "voip" is what lets the camera go on too. -->
+		<key>UIBackgroundModes</key>
+		<array>
+			<string>audio</string>
+			<string>voip</string>
+		</array>
 		<key>UIApplicationSceneManifest</key>
 		<dict>
 			<key>UIApplicationSupportsMultipleScenes</key>

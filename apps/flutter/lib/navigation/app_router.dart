@@ -86,20 +86,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       _Screen(path: '/onboarding/name', builder: (_, _) => const OnboardingNameScreen()),
       _Screen(path: '/onboarding/birth-date', builder: (_, _) => const OnboardingBirthDateScreen()),
       _Screen(path: '/onboarding/identity', builder: (_, _) => const OnboardingIdentityScreen()),
-      // With one of your matches. Outside the tabs, since it can start anywhere.
-      _Screen(
-        path: '/call',
-        builder: (_, state) {
-          final call = state.extra! as DirectCall;
-          return LiveRoomScreen(
-            sessionId: call.sessionId,
-            token: call.token.token,
-            serverUrl: call.token.url,
-            partnerId: call.partnerId,
-            direct: call,
-          );
-        },
-      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) =>
             _DeltaTabScaffold(shell: shell, path: state.uri.path),

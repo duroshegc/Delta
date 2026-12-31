@@ -15,6 +15,7 @@ import '../../../shared/widgets/select_chip.dart';
 import '../../discovery/discovery_provider.dart';
 import '../../discovery/widgets/member_profile_sheet.dart';
 import '../../live_match/live_match_api.dart';
+import '../../live_match/ongoing_call.dart';
 import '../../profile/shared_interests.dart';
 import '../matches_provider.dart';
 import '../voice.dart';
@@ -155,6 +156,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Future<void> _call(MatchSummary them) async {
     if (_calling) return;
+    final ongoing = ref.read(ongoingCallProvider);
+    if (ongoing?.call.conversationId == widget.matchId) {
+      return ref.read(ongoingCallProvider.notifier).open();
+    }
+    if (busyWithCall(context, ref)) return;
     HapticFeedback.lightImpact();
     FocusScope.of(context).unfocus();
     ref.read(voicePlayerProvider.notifier).stop();
@@ -165,7 +171,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             partnerId: them.userId,
             partnerName: them.displayName,
           );
-      if (mounted) context.push('/call', extra: call);
+      if (mounted) ref.read(ongoingCallProvider.notifier).start(call);
     } catch (err) {
       if (mounted) _showError(err, 'Could not call ${them.displayName}');
     } finally {

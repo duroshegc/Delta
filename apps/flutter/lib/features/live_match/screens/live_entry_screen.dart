@@ -22,6 +22,7 @@ import '../../wallet/wallet_provider.dart';
 import '../call_allowance.dart';
 import '../call_permissions.dart';
 import '../live_match_api.dart';
+import '../ongoing_call.dart';
 import '../surprise_calls.dart';
 
 class LiveEntryScreen extends ConsumerStatefulWidget {
@@ -79,7 +80,7 @@ class _LiveEntryScreenState extends ConsumerState<LiveEntryScreen> {
   }
 
   Future<void> _search(LiveSearch search) async {
-    if (_starting) return;
+    if (_starting || busyWithCall(context, ref)) return;
     setState(() => _starting = true);
     await askForCallPermissions();
     if (!mounted) return;

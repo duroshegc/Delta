@@ -21,8 +21,10 @@ import '../../matches_chat/matches_provider.dart';
 import '../../safety/safety_api.dart';
 import '../../wallet/wallet_provider.dart';
 import '../call_allowance.dart';
+import '../call_pip.dart';
 import '../call_stage.dart';
 import '../live_match_api.dart';
+import '../ongoing_call.dart';
 
 class LiveRoomScreen extends ConsumerStatefulWidget {
   const LiveRoomScreen({
@@ -84,10 +86,22 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
   Timer? _ringing;
   late final LiveMatchApi _api;
 
+  /// The call in a small window over other apps.
+  late final CallPip _pip;
+  bool _small = false;
+  bool _cameraPaused = false;
+  (bool, String?, String)? _pipTold;
+
   @override
   void initState() {
     super.initState();
     _api = ref.read(liveMatchApiProvider);
+    _pip = ref.read(callPipProvider)
+      ..onChanged = _onPip
+      // Like hanging up: nobody is looking at the call any more.
+      ..onClosed = () {
+        if (mounted && !_ended && !_leaving) _end();
+      };
     if (widget.direct != null) {
       _knewEachOther = true;
       _ringing = Timer(const Duration(seconds: 50), () {
@@ -99,6 +113,10 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
 
   @override
   void dispose() {
+    _pip
+      ..onChanged = null
+      ..onClosed = null
+      ..allow(false);
     _ringing?.cancel();
     _connectionPoll?.cancel();
     _listener?.dispose();
@@ -160,6 +178,63 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
       _cameraEnabled = cameraOn;
       _micEnabled = micOn;
     });
+  }
+
+  Future<void> _onPip(bool on, bool camera) async {
+    if (!mounted) return;
+    if (CallPip.showsOurScreen) {
+      // An open menu or profile would fill the small window.
+      final here = ModalRoute.of(context);
+      if (on && here != null && !here.isCurrent) {
+        Navigator.of(context).popUntil((route) => route == here);
+      }
+      setState(() => _small = on);
+      if (widget.direct != null) ref.read(ongoingCallProvider.notifier).overApps(on);
+    }
+    // Rather no picture for them than one that is stuck.
+    if (on && !camera && _cameraEnabled) {
+      _cameraPaused = true;
+      await _tryEnable(() => _room?.localParticipant?.setCameraEnabled(false));
+    } else if (!on && _cameraPaused) {
+      _cameraPaused = false;
+      final works = await _tryEnable(() => _room?.localParticipant?.setCameraEnabled(true));
+      if (mounted && !works) setState(() => _cameraEnabled = false);
+    }
+  }
+
+  /// Tells the phone what the small window would show if they left now.
+  void _tellPip() {
+    final live = !_connecting && !_leaving && !_ended && _error == null;
+    final partner = live ? _room?.remoteParticipants.values.firstOrNull : null;
+    final track = partner == null ? null : _track(partner);
+    final name = _name ?? 'Your call';
+    final now = (
+      live,
+      track?.mediaStreamTrack.id,
+      partner == null ? 'Waiting for ${_name ?? 'them'}…' : '$name\nCamera is off',
+    );
+    if (now == _pipTold) return;
+    _pipTold = now;
+    _pip.allow(now.$1, trackId: now.$2, label: now.$3);
+  }
+
+  /// Back leaves the call open: with a match in a corner of the app, and otherwise
+  /// in the small window over other apps where there is one.
+  Future<void> _back() async {
+    if (_ended || _error != null) return _close();
+    if (widget.direct != null) return _shrink();
+    if (!await _pip.open() && mounted) await _end();
+  }
+
+  void _shrink() {
+    HapticFeedback.selectionClick();
+    ref.read(ongoingCallProvider.notifier).shrink();
+  }
+
+  /// In a corner of the app, or on the way back from there.
+  bool get _inCorner {
+    final view = ref.read(ongoingCallProvider)?.view;
+    return widget.direct != null && view != null && view != CallView.full;
   }
 
   Future<bool> _tryEnable(Future<Object?>? Function() enable) async {
@@ -240,7 +315,13 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     final chat = ref.read(matchesProvider.notifier);
     chat.loadMessages(call.conversationId).ignore();
     chat.load();
-    context.go('/matches/chat/${call.conversationId}');
+    // From the corner it only disappears: they are in the middle of something else.
+    if (_inCorner) {
+      if (!gaveUp) _say('Your call with ${call.partnerName} has ended');
+    } else {
+      context.go('/matches/chat/${call.conversationId}');
+    }
+    ref.read(ongoingCallProvider.notifier).close();
   }
 
   /// Leaves this screen for where the call came from.
@@ -351,7 +432,8 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     if (!mounted) return;
     final call = widget.direct;
     if (call != null) {
-      return context.go('/matches/report/${call.partnerId}?matchId=${call.conversationId}');
+      context.go('/matches/report/${call.partnerId}?matchId=${call.conversationId}');
+      return ref.read(ongoingCallProvider.notifier).close();
     }
     context.pushReplacement('/live/report/${widget.partnerId}?sessionId=${widget.sessionId}');
   }
@@ -384,6 +466,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
       _say('You blocked $name.');
       if (widget.direct != null) ref.read(matchesProvider.notifier).load();
       context.go(widget.direct != null ? '/matches' : '/live');
+      if (widget.direct != null) ref.read(ongoingCallProvider.notifier).close();
     } catch (err) {
       _say(getApiErrorMessage(err, 'Could not block $name'));
     }
@@ -405,11 +488,12 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
   Widget build(BuildContext context) {
     final id = widget.partnerId;
     if (id != null) ref.watch(memberProvider(id));
+    if (widget.direct != null) ref.watch(ongoingCallProvider);
+    _tellPip();
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        _ended || _error != null ? _close() : _end();
+        if (!didPop) _back();
       },
       child: _ended ? _afterCall() : _call(),
     );
@@ -425,6 +509,8 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     final mine = live && me != null ? _video(me) : null;
     final video = swapped ? mine : theirs;
 
+    final theirsOff =
+        _CallMessage(title: _name == null ? 'Their camera is off' : "$_name's camera is off");
     final Widget scene;
     if (_connecting) {
       scene = const _CallMessage(title: 'Connecting…', busy: true);
@@ -444,16 +530,22 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     } else if (swapped) {
       scene = video ?? const _CallMessage(title: 'Your camera is off');
     } else {
-      scene = video ??
-          _CallMessage(title: _name == null ? 'Their camera is off' : "$_name's camera is off");
+      scene = video ?? theirsOff;
     }
+
+    // A small window shows only them.
+    final bare = _small || _inCorner;
+    final small = theirs ??
+        FittedBox(child: SizedBox(width: 300, child: swapped ? theirsOff : scene));
 
     return Scaffold(
       backgroundColor: AppColors.ink,
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
         child: CallStage(
-          video: scene,
+          video: bare ? small : scene,
+          bare: bare,
+          onShrink: widget.direct != null && live ? _shrink : null,
           canHide: video != null,
           person: live && _met && widget.partnerId != null
               ? CallPerson(
@@ -678,12 +770,14 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     );
   }
 
-  /// Their video, or null while their camera is off.
+  /// Null while their camera is off.
+  VideoTrack? _track(Participant participant) => participant.videoTrackPublications
+      .where((p) => p.track is VideoTrack && !p.muted)
+      .firstOrNull
+      ?.track as VideoTrack?;
+
   Widget? _video(Participant participant) {
-    final track = participant.videoTrackPublications
-        .where((p) => p.track is VideoTrack && !p.muted)
-        .firstOrNull
-        ?.track as VideoTrack?;
+    final track = _track(participant);
     return track == null
         ? null
         // The renderer takes taps on your own camera, to focus it. Here they
@@ -691,8 +785,9 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
         : IgnorePointer(
             child: VideoTrackRenderer(
               track,
-              // A new picture, not the old one with another track in it.
-              key: ValueKey(track),
+              // The same picture wherever it moves to: starting it again would
+              // show black for a moment.
+              key: GlobalObjectKey(track),
               fit: VideoViewFit.cover,
             ),
           );

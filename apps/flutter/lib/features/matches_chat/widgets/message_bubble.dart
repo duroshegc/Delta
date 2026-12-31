@@ -9,6 +9,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/network_photo.dart';
+import '../../live_match/ongoing_call.dart';
 import '../matches_provider.dart';
 import '../voice.dart';
 
@@ -308,6 +309,8 @@ class VoiceNote extends ConsumerWidget {
           IconButton(
             tooltip: playing ? 'Pause' : 'Play voice message',
             onPressed: () async {
+              // On an iPhone it would take the sound away from the call.
+              if (busyWithCall(context, ref)) return;
               try {
                 await ref.read(voicePlayerProvider.notifier).toggle(media);
               } catch (_) {
