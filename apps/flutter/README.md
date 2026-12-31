@@ -105,6 +105,23 @@ make a new key. Never commit it. Xcode swaps `aps-environment` for the productio
 
 On Android the channels are made in `MainActivity.kt`. Calls and messages pop up, reminders are silent.
 
+### Calls while Delta is closed
+
+A call from a match rings like a phone call, also when Delta is closed or the phone is locked. Older versions of the
+app, and surprise calls, do not do this.
+
+- **iPhone:** `CallRing.swift` shows the iPhone's own call screen. Firebase cannot send the push for it, so the API
+  sends it to Apple itself (`apns.ts`), with the same "Delta push" key in `APNS_KEY`, `APNS_KEY_ID` and
+  `APNS_TEAM_ID`. Without them iPhones get an ordinary notification. It only reaches builds from TestFlight and the
+  App Store, not ones run from Xcode, and never a simulator. Apple allows no other ringing for such a push, so the
+  iPhone's screen also appears while Delta is open, instead of our own.
+- **Android:** `CallRing.kt` shows a notification that keeps ringing, and `RingActivity` over the lock screen. Google
+  Play lets only calling apps open that by themselves: say so under "Full-screen intent" in App content. Without it
+  the call still rings and pops up.
+
+Both only ring. Answering opens Delta, which connects the call (`call_ring.dart`). Declining works without opening
+it, through a link that is good for that one call.
+
 ## Analytics and crash reports
 
 `lib/core/telemetry.dart` sends them to Google Analytics and Crashlytics, in builds with the Firebase

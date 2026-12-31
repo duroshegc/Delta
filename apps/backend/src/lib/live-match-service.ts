@@ -20,6 +20,7 @@ import { env } from "../config/env";
 import { powerHourAt, type PowerHour } from "./power-hour";
 import { LiveKitService } from "./livekit-service";
 import { liveMatchEvents } from "./live-match-events";
+import { logger } from "../config/logger";
 import { PushService } from "./push-service";
 import { SafetyService } from "./safety-service";
 import { ChatService, RING_MS } from "./chat-service";
@@ -656,13 +657,21 @@ export class LiveMatchService {
     const created = (await this.sessionsCollection.findOne({ sessionId }))!;
     liveMatchEvents.publishSession(created);
     const caller = await this.db.collection(COLLECTIONS.PROFILES).findOne({ userId });
-    new PushService(this.db).notify(calleeId, {
-      kind: "liveMatch",
-      title: `${caller?.displayName ?? "Your match"} is calling`,
-      body: "Open Delta to answer",
-      route: "/matches",
-      ttlSeconds: RING_MS / 1000,
-    });
+    const callerName = caller?.displayName ?? "Your match";
+    // Nobody waits for it, and the call goes on without.
+    void new PushService(this.db)
+      .ring(
+        calleeId,
+        { sessionId, callerName, until: new Date(now.getTime() + RING_MS) },
+        {
+          kind: "liveMatch",
+          title: `${callerName} is calling`,
+          body: "Open Delta to answer",
+          route: "/matches",
+          ttlSeconds: RING_MS / 1000,
+        },
+      )
+      .catch((error) => logger.warn({ error }, "Could not ring anyone"));
     return created;
   }
 
@@ -868,6 +877,13 @@ export class LiveMatchService {
     return { session, otherUserId };
   }
 
+  /** From the ringing phone itself. Too late once the call was answered. */
+  async decline(userId: ObjectId, sessionId: string): Promise<void> {
+    const { session } = await this.requireCall(userId, sessionId);
+    if (session.joinedParticipants.some((id) => id.equals(userId))) return;
+    await this.leave(userId, sessionId);
+  }
+
   /** Turns down a call before joining it, or leaves it. */
   async leave(userId: ObjectId, sessionId: string): Promise<LiveSession> {
     const session = await this.sessionsCollection.findOne({ sessionId });
@@ -926,6 +942,18 @@ export class LiveMatchService {
 
     const updated = (await this.sessionsCollection.findOne({ _id: session._id }))!;
     liveMatchEvents.publishSession(updated);
+
+    // The caller hung up before it was answered: silence the other phone.
+    const [caller, callee] = session.participants;
+    if (
+      session.mode === "direct" &&
+      caller!.equals(input.userId) &&
+      !session.joinedParticipants.some((id) => id.equals(callee!))
+    ) {
+      void new PushService(this.db)
+        .stopRinging(callee!, session.sessionId)
+        .catch((error) => logger.warn({ error }, "Could not stop a phone ringing"));
+    }
     return updated;
   }
 

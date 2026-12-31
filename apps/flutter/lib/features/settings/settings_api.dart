@@ -57,7 +57,7 @@ class SettingsApi {
     await _client.dio.post<dynamic>('/users/me/email/confirmation');
   }
 
-  Future<void> registerDevice(String token, {required bool ios}) async {
+  Future<void> registerDevice(String token, {required bool ios, String? voipToken}) async {
     await _client.dio.put<dynamic>(
       '/users/me/devices',
       data: {
@@ -65,6 +65,9 @@ class SettingsApi {
         'platform': ios ? 'ios' : 'android',
         // For reminders, which stay away at night.
         'utcOffset': DateTime.now().timeZoneOffset.inMinutes,
+        // Calls ring like on the phone while Delta is closed. See call_ring.dart.
+        'voipToken': ?voipToken,
+        if (!ios) 'rings': true,
       },
     );
   }

@@ -87,6 +87,11 @@ flutter {
 }
 
 dependencies {
+    // Rings for calls, see CallRing.kt. The plugins bring these too: keep the first in step
+    // with FirebaseSDKVersion in firebase_core.
+    implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
+    implementation("com.google.firebase:firebase-messaging")
+    implementation("androidx.core:core:1.18.0")
     // Sees the moves in the verification video. See MoveReader.kt.
     implementation("com.google.mediapipe:tasks-vision:0.10.35")
 }

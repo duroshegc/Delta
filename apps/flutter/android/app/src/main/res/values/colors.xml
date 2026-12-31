@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#D42F5A</color>
+    <!-- The ringing screen, the same as in app_colors.dart -->
+    <color name="ring_background">#241019</color>
+    <color name="ring_answer">#6B42D3</color>
+    <color name="ring_decline">#B3261E</color>
 </resources>

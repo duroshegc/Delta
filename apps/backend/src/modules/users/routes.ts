@@ -226,6 +226,7 @@ export const userRoutes = new Elysia({ prefix: "/users" })
         body.token,
         body.platform,
         body.utcOffset,
+        { voipToken: body.voipToken, rings: body.rings },
       );
       return { success: true };
     },
@@ -236,6 +237,9 @@ export const userRoutes = new Elysia({ prefix: "/users" })
         platform: t.Union([t.Literal("ios"), t.Literal("android")]),
         // Minutes ahead of UTC, so that reminders come at a decent hour
         utcOffset: t.Optional(t.Integer({ minimum: -840, maximum: 840 })),
+        // For calls while the app is closed: iPhones send a token, Android says it can
+        voipToken: t.Optional(t.String({ pattern: "^[0-9a-f]{32,400}$" })),
+        rings: t.Optional(t.Boolean()),
       }),
       detail: { tags: ["Users"], summary: "Get push notifications on this phone" },
     },

@@ -76,6 +76,11 @@ const envSchema = z.object({
   /** JSON of a Firebase service account. Without it nothing is pushed. */
   FCM_SERVICE_ACCOUNT_JSON: z.string().optional().or(z.literal("")),
 
+  /** Apple's push key, to ring iPhones. FCM cannot do that. Line breaks may be written as \n. */
+  APNS_KEY: z.string().optional().or(z.literal("")),
+  APNS_KEY_ID: z.string().optional().or(z.literal("")),
+  APNS_TEAM_ID: z.string().optional().or(z.literal("")),
+
   // Power Hour
   /** When live calls cost no delts, every day, such as "21:00-22:00". "off" turns it off. */
   POWER_HOUR: z

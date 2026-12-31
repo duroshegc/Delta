@@ -138,6 +138,26 @@ export function verifyAccessToken(token: string): DecodedToken {
   }
 }
 
+/** Turns down one call, and nothing else. It travels in the push that rings a phone. */
+export function generateDeclineToken(call: { userId: string; sessionId: string }): string {
+  return jwt.sign(call, ACCESS_TOKEN_SECRET, {
+    expiresIn: "5m",
+    issuer: "delta-api",
+    audience: "delta-decline",
+  });
+}
+
+export function verifyDeclineToken(token: string): { userId: string; sessionId: string } {
+  try {
+    return jwt.verify(token, ACCESS_TOKEN_SECRET, {
+      issuer: "delta-api",
+      audience: "delta-decline",
+    }) as unknown as { userId: string; sessionId: string };
+  } catch {
+    throw new AuthenticationError("This call can no longer be turned down");
+  }
+}
+
 /**
  * Verify and decode a refresh token
  * @param token - JWT refresh token to verify
