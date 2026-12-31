@@ -27,6 +27,7 @@ class ChatComposer extends ConsumerStatefulWidget {
     required this.theirName,
     required this.onSent,
     this.replyTo,
+    this.starterId,
     required this.onCancelReply,
   });
 
@@ -34,6 +35,9 @@ class ChatComposer extends ConsumerStatefulWidget {
   final TextEditingController draft;
   final String theirName;
   final ChatMessage? replyTo;
+
+  /// The suggestion that [draft] began with.
+  final String? starterId;
   final VoidCallback onCancelReply;
   final VoidCallback onSent;
 
@@ -97,12 +101,14 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
     if ((text.isEmpty && photo == null) || _sending) return;
     HapticFeedback.lightImpact();
     final replyTo = widget.replyTo?.id;
+    final starter = widget.starterId;
     setState(() => _sending = true);
     // The server takes a new message as the end of the typing.
     _saidTyping = null;
     widget.draft.clear();
     try {
-      await _matches.sendMessage(widget.matchId, text, photo: photo, replyToId: replyTo);
+      await _matches.sendMessage(widget.matchId, text,
+          photo: photo, replyToId: replyTo, starterId: starter);
       if (!mounted) return;
       _photo = null;
       widget.onSent();

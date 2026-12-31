@@ -139,6 +139,18 @@ In simulations members get 5 to 20% more likes after 100 decisions, and 13 to 33
 - One card in ten keeps the member's own order, and the dashboard compares likes and chats.
 - Members can switch it off: `preferences.privacy.bestPhotoFirst`.
 
+### Chat starters
+
+`GET /conversations/:id/starters` offers three first messages for an empty chat, and `lib/chat-starters.ts` learns which
+ones get an answer. They are general questions, and ones about an interest both have or a prompt of the other person.
+
+- A suggestion counts as answered when it was sent first and the other person wrote back within three days. The app
+  sends its id along (`starterId`). What people write is never read for this.
+- Suggestions about which little is known still get turns, and the order on screen is random, as the top one is
+  picked more often. The offers are kept for 60 days (`chat_starters`), by id and without their text.
+- One chat in ten gets the usual three. The dashboard compares in how many chats both wrote, and the learning is
+  switched off when members do worse with it.
+
 ### Comments on photos
 
 `POST /likes/` takes an optional `comment: { photoId, text }` of up to 150 characters about an approved photo of the

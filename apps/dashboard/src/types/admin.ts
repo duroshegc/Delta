@@ -81,6 +81,7 @@ export type Analytics = {
     calls: Ranking;
     relatedInterests?: { profiles: number; strongest: [string, string][] };
     taste?: { accuracy: Known; members: number; likes: number };
+    chatStarters?: SignalTrial & { offers: number; best: { id: string; rate: number }[] };
   };
   liveMatchFunnel: {
     sessions: number;

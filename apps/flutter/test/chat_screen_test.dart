@@ -32,6 +32,12 @@ class _Api extends MatchesApi {
         MatchSummary(matchId: 'c1', userId: 'them', displayName: 'Ada', matchedAt: '2026-01-01'),
       ];
 
+  /// Null fails, as an older server does.
+  List<ChatStarter>? suggestions;
+
+  @override
+  Future<List<ChatStarter>> starters(String conversationId) async => suggestions!;
+
   @override
   Future<ChatPage> messages(String conversationId, {String? before}) async => ChatPage(chat);
 
@@ -65,8 +71,9 @@ class _Api extends MatchesApi {
     String text, {
     List<String> mediaIds = const [],
     String? replyToId,
+    String? starterId,
   }) async {
-    done.add('send "$text" $mediaIds $replyToId');
+    done.add('send "$text" $mediaIds $replyToId${starterId == null ? '' : ' $starterId'}');
     return ChatMessage(
       id: 'new', matchId: 'c1', isMine: true, text: text, sentAt: '2026-12-23T11:00:00Z',
     );
@@ -114,12 +121,12 @@ void main() {
   late _Api api;
   late _Recorder recorder;
 
-  Future<void> open(WidgetTester tester, List<ChatMessage> chat) async {
+  Future<void> open(WidgetTester tester, List<ChatMessage> chat, {List<ChatStarter>? starters}) async {
     tester.view
       ..physicalSize = const Size(390, 844)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    api = _Api(chat);
+    api = _Api(chat)..suggestions = starters;
     recorder = _Recorder();
     await tester.pumpWidget(
       ProviderScope(
@@ -134,6 +141,33 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('suggests what the server says, and tells it what was sent', (tester) async {
+    await open(tester, [], starters: [(id: 'owl', text: 'Early bird or night owl?')]);
+    expect(find.textContaining('ideal Sunday'), findsNothing);
+    await tester.tap(find.text('Early bird or night owl?'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(api.done.last, 'send "Early bird or night owl?" [] null owl');
+  });
+
+  testWidgets('something of their own is not taken for a suggestion', (tester) async {
+    await open(tester, [], starters: [(id: 'owl', text: 'Early bird or night owl?')]);
+    await tester.tap(find.text('Early bird or night owl?'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '');
+    await tester.enterText(find.byType(TextField), 'Hey!');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(api.done.last, 'send "Hey!" [] null');
+  });
+
+  testWidgets('has suggestions of its own when the server has none', (tester) async {
+    await open(tester, []);
+    expect(find.text('What does your ideal Sunday look like?'), findsOneWidget);
+  });
 
   testWidgets('a comment on a photo says which photo it is about', (tester) async {
     await open(tester, [

@@ -39,6 +39,7 @@ export const COLLECTIONS = {
   MEMBER_PHONES: "member_phones",
   SHOWN_CARDS: "shown_cards",
   RANKING_MODELS: "ranking_models",
+  CHAT_STARTERS: "chat_starters",
   POWER_HOUR_REMINDERS: "power_hour_reminders",
   DAILY_ACTIVITY: "daily_activity",
   STAFF_NOTES: "staff_notes",

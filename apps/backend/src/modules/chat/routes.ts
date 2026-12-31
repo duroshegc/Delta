@@ -123,6 +123,25 @@ export const chatRoutes = new Elysia()
       },
     },
   )
+  .get(
+    "/conversations/:conversationId/starters",
+    async (context) => {
+      const { user, params } = context as any;
+      const starters = await new ChatService(getDatabase()).starters(
+        new ObjectId(user.userId), idsIn(params).conversationId,
+      );
+      return { success: true, data: { starters } };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.API),
+      params: t.Object({ conversationId: t.String() }),
+      detail: {
+        tags: ["Chat"],
+        summary: "Suggest first messages",
+        description: "Up to three, for a chat without messages. Send the id along as starterId when one is used.",
+      },
+    },
+  )
   .post(
     "/conversations/:conversationId/messages",
     async (context) => {
@@ -142,6 +161,7 @@ export const chatRoutes = new Elysia()
           mediaIds: validatedBody.mediaIds.map((id) => new ObjectId(id)),
           replyToId: validatedBody.replyToId ? new ObjectId(validatedBody.replyToId) : undefined,
           metadata: validatedBody.metadata,
+          starterId: validatedBody.starterId,
         },
       );
 
@@ -171,6 +191,7 @@ export const chatRoutes = new Elysia()
         mediaIds: t.Optional(t.Array(t.String())),
         replyToId: t.Optional(t.String()),
         metadata: t.Optional(t.Record(t.String(), t.Unknown())),
+        starterId: t.Optional(t.String()),
       }),
       detail: {
         tags: ["Chat"],

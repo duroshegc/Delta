@@ -369,7 +369,7 @@ function tally(
 type Window = { $gte: Date; $lte: Date };
 
 /** Pairs of members where one blocked or reported the other, whoever it was. */
-async function brokenPairs(db: Db, recent: Window): Promise<Set<string>> {
+export async function brokenPairs(db: Db, recent: Window): Promise<Set<string>> {
   const load = (name: string, from: string, to: string) =>
     db.collection(name).find({ createdAt: recent }).sort({ createdAt: -1 }).limit(MAX_EXAMPLES)
       .project({ [from]: 1, [to]: 1 }).toArray()

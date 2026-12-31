@@ -1517,6 +1517,15 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
             trials={[["Discovery", "Swipes that lead to a real chat", ranking.discovery.bestPhoto]]}
           />
         )}
+        {ranking.chatStarters && (
+          <TrialPanel
+            title="Chat starters"
+            subtitle="Learns which suggested first messages get an answer"
+            before={[["Suggestions offered in chats", formatNumber(ranking.chatStarters.offers)]]}
+            trials={[["Chats", "Chats in which both wrote", ranking.chatStarters]]}
+            after={[["Answered most", ranking.chatStarters.best.map(({ id, rate }) => `${id.replaceAll("-", " ")} (${percent(rate)})`).join(", ") || "–"]]}
+          />
+        )}
         {ranking.taste && (
           <TrialPanel
             title="Taste groups"

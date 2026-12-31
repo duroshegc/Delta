@@ -13,6 +13,7 @@ import { RATE_LIMITS } from "../config/rate-limits";
 import { WELCOME_DELTS } from "../types/wallet";
 import { env } from "../config/env";
 import { currentModel, type Trial } from "./ranking-model";
+import { learnStarters } from "./chat-starters";
 import { currentTaste } from "./taste-groups";
 import { relatedInterests } from "./related-interests";
 import { PLANS, type Subscription, type SubscriptionPayment } from "../types/subscription";
@@ -86,7 +87,9 @@ export class InsightsService {
 
   /** What discovery and live calls learned, and whether it helps those who get it. */
   private async ranking() {
-    const [links, taste] = await Promise.all([relatedInterests(this.db), currentTaste(this.db)]);
+    const [links, taste, starters] = await Promise.all([
+      relatedInterests(this.db), currentTaste(this.db), learnStarters(this.db, this.now),
+    ]);
     const [discovery, calls] = await Promise.all(
       (["discovery", "calls"] as const).map(async (id) => {
         const model = await currentModel(this.db, id);
@@ -117,10 +120,22 @@ export class InsightsService {
         };
       }),
     );
+    const chats = (arm: { total: number; good: number; bad: number }) =>
+      ({ goodRate: share(arm.good, arm.total), badRate: share(arm.bad, arm.total), returnRate: null });
     return {
       discovery: discovery!, calls: calls!,
       relatedInterests: { profiles: links.profiles, strongest: links.strongest(8) },
       taste: { accuracy: taste?.accuracy ?? null, members: taste?.members ?? 0, likes: taste?.likes ?? 0 },
+      chatStarters: {
+        offers: starters.offers,
+        best: [...starters.counts]
+          .filter(([, { shown }]) => shown >= 50)
+          .map(([id, { shown, answered }]) => ({ id, rate: answered / shown }))
+          .sort((a, b) => b.rate - a.rate).slice(0, 3),
+        status: starters.stopped ? "stopped" : "on",
+        used: chats(starters.arms.used),
+        control: chats(starters.arms.control),
+      },
     };
   }
 

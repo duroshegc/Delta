@@ -1,4 +1,5 @@
 import { CARD_TTL_SECONDS } from "./ranking-model";
+import { OFFER_TTL_SECONDS } from "./chat-starters";
 import { Db } from "mongodb";
 import type { IndexSpecification } from "mongodb";
 import { logger } from "../config";
@@ -319,6 +320,15 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { shownAt: 1 }, expireAfterSeconds: CARD_TTL_SECONDS },
     ]);
     await ensureCollection(db, COLLECTIONS.RANKING_MODELS);
+
+    // Suggested first messages, and whether they were sent and answered
+    await ensureCollection(db, COLLECTIONS.CHAT_STARTERS);
+    await createIndexes(db, COLLECTIONS.CHAT_STARTERS, [
+      { key: { conversationId: 1, viewer: 1 }, unique: true },
+      { key: { viewer: 1 } },
+      { key: { other: 1 } },
+      { key: { shownAt: 1 }, expireAfterSeconds: OFFER_TTL_SECONDS },
+    ]);
 
     // Which Power Hour reminders went out
     await ensureCollection(db, COLLECTIONS.POWER_HOUR_REMINDERS);

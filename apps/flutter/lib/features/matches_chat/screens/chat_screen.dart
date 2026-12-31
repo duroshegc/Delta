@@ -41,6 +41,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _draftCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   ChatMessage? _replyTo;
+
+  /// The suggestion that is being sent, until they start over.
+  String? _starterId;
   bool _loaded = false;
   bool _calling = false;
   Timer? _refreshTimer;
@@ -50,6 +53,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void initState() {
     super.initState();
     _matches = ref.read(matchesProvider.notifier);
+    _draftCtrl.addListener(() {
+      if (_draftCtrl.text.isEmpty && _starterId != null) setState(() => _starterId = null);
+    });
     Future.microtask(() {
       if (!mounted) return;
       if (ref.read(matchesProvider).headerFor(widget.matchId) == null) {
@@ -305,6 +311,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             draft: _draftCtrl,
             theirName: name,
             replyTo: _replyTo,
+            starterId: _starterId,
             onCancelReply: () => setState(() => _replyTo = null),
             onSent: _sent,
           ),
@@ -327,6 +334,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   Widget _starters(String name, MatchSummary? header) {
+    final fromServer = ref.watch(chatStartersProvider(widget.matchId));
+    // Its own only once the server cannot say, so that they do not change on screen.
+    final starters = switch (fromServer) {
+      AsyncLoading() => const <ChatStarter>[],
+      AsyncValue(value: final List<ChatStarter> known) when known.isNotEmpty => known,
+      _ => [for (final text in _iceBreakersFor(header)) (id: null, text: text)],
+    };
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.xl),
@@ -342,13 +356,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               style: AppTypography.body.copyWith(color: AppColors.textSecondary),
             ),
             const SizedBox(height: AppSpacing.lg),
-            for (final starter in _iceBreakersFor(header))
+            for (final starter in starters)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                 child: SelectChip(
-                  label: starter,
+                  label: starter.text,
                   selected: false,
-                  onTap: () => _draftCtrl.text = starter,
+                  onTap: () {
+                    _draftCtrl.text = starter.text;
+                    setState(() => _starterId = starter.id);
+                  },
                 ),
               ),
           ],

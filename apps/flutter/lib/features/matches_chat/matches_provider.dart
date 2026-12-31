@@ -181,6 +181,20 @@ class ChatMessage {
       );
 }
 
+/// A first message to suggest. Without an [id] it is one the app came up with.
+typedef ChatStarter = ({String? id, String text});
+
+/// Null when the server could not say.
+final chatStartersProvider = FutureProvider.autoDispose.family<List<ChatStarter>?, String>(
+  (ref, conversationId) async {
+    try {
+      return await ref.watch(matchesApiProvider).starters(conversationId);
+    } catch (_) {
+      return null;
+    }
+  },
+);
+
 class MatchesApi {
   MatchesApi(this._client, this._currentUserId);
 
@@ -301,11 +315,20 @@ class MatchesApi {
   Future<void> showTyping(String conversationId, {required bool typing}) => _client.dio
       .post<dynamic>('/conversations/$conversationId/typing', data: {'typing': typing});
 
+  Future<List<ChatStarter>> starters(String conversationId) async {
+    final res = await _client.dio.get<Map<String, dynamic>>('/conversations/$conversationId/starters');
+    return [
+      for (final item in ((res.data?['starters'] as List?) ?? const []).whereType<Map<String, dynamic>>())
+        (id: item['id'] as String?, text: (item['text'] ?? '').toString()),
+    ];
+  }
+
   Future<ChatMessage> sendMessage(
     String conversationId,
     String text, {
     List<String> mediaIds = const [],
     String? replyToId,
+    String? starterId,
   }) async {
     final res = await _client.dio.post<Map<String, dynamic>>(
       '/conversations/$conversationId/messages',
@@ -313,6 +336,7 @@ class MatchesApi {
         if (text.isNotEmpty) 'text': text,
         'mediaIds': mediaIds,
         'replyToId': ?replyToId,
+        'starterId': ?starterId,
       },
     );
     return parseMessage(res.data ?? const <String, dynamic>{});
@@ -488,6 +512,7 @@ class MatchesNotifier extends Notifier<MatchesState> {
     List<int>? photo,
     ({List<int> bytes, Duration length})? voice,
     String? replyToId,
+    String? starterId,
   }) async {
     final api = ref.read(matchesApiProvider);
     final msg = await api.sendMessage(
@@ -498,6 +523,7 @@ class MatchesNotifier extends Notifier<MatchesState> {
         if (voice != null) await api.uploadVoice(voice.bytes, voice.length),
       ],
       replyToId: replyToId,
+      starterId: starterId,
     );
     _add(msg, unread: false);
   }

@@ -3,7 +3,9 @@
  * Business logic for conversations, messages, and media authorization.
  */
 
+import { noteWritten, startersFor, type Starter } from "./chat-starters";
 import { connectionScores } from "./recommendations";
+import { logger } from "../config/logger";
 import { liveMatchEvents } from "./live-match-events";
 import { ObjectId, type Collection, type Db } from "mongodb";
 import { COLLECTIONS, type ModerationStatus } from "../types/database";
@@ -39,6 +41,8 @@ interface SendMessageInput {
   mediaIds: ObjectId[];
   replyToId?: ObjectId;
   metadata?: Record<string, unknown>;
+  /** The suggested first message it began with */
+  starterId?: string;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -298,6 +302,9 @@ export class ChatService {
       now,
     );
 
+    await noteWritten(this.db, conversation, senderId, input.starterId, now).catch((error) =>
+      logger.warn({ error }, "Could not note a chat starter"));
+
     const created = await this.messagesCollection.findOne({
       _id: result.insertedId,
     });
@@ -311,6 +318,11 @@ export class ChatService {
     const what = mediaIds.length ? describeMedia(media.map((entry) => entry.mediaType)) : "Message";
     this.notifyOthers(conversation, senderId, own?.displayName, `Sent you a ${what.toLowerCase()}`);
     return item;
+  }
+
+  /** Suggestions for the first message of a chat. */
+  async starters(userId: ObjectId, conversationId: ObjectId): Promise<Starter[]> {
+    return startersFor(this.db, userId, await this.requireOpenChat(userId, conversationId));
   }
 
   /** Puts an emoji on a message, or takes it off again with null. */

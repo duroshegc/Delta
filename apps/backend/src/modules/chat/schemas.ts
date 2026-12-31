@@ -49,6 +49,7 @@ export const sendMessageSchema = z
       .refine((val) => ObjectId.isValid(val), { message: "Invalid message ID" })
       .optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
+    starterId: z.string().max(40).optional(),
   })
   .refine((data) => data.text || data.mediaIds.length > 0, {
     message: "Message must include text or media",
