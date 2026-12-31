@@ -1199,7 +1199,7 @@ function MediaView({
   );
 }
 
-/** People who behave like scammers. Nothing happens to them until someone decides here. */
+/** People who behave like scammers, or very differently from everyone else. Nothing happens to them until someone decides here. */
 function ScamView({ risks, onDecide, onOpenMember }: { risks: ScamRisk[]; onDecide: (id: string, isScam: boolean) => void; onOpenMember: (id: string) => void }) {
   const [selectedId, setSelectedId] = useState("");
   const selected = risks.find((risk) => risk.userId === selectedId) ?? risks[0];

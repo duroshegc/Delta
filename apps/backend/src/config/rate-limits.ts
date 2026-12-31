@@ -55,6 +55,18 @@ export const RATE_LIMITS = {
     message: "We already sent it a few times. Check your spam folder, or try again in an hour",
   },
 
+  // Everything we email to one address, whoever caused it
+  EMAIL_TO_ADDRESS: {
+    max: 6,
+    window: 3600, // 1 hour
+  },
+
+  // All our email together. A flood stops here before our mail provider blocks us
+  EMAIL_TOTAL: {
+    max: env.EMAIL_HOURLY_LIMIT,
+    window: 3600, // 1 hour
+  },
+
   // Standard API endpoints (per user)
   API: {
     max: 100,
@@ -106,6 +118,13 @@ export const RATE_LIMITS = {
     max: 40,
     window: 3600, // 1 hour
     message: "Too many calls, please try again later",
+  },
+
+  // Calling the same match again and again
+  CALL_SAME_MATCH: {
+    max: 5,
+    window: 900, // 15 minutes
+    message: "You called a few times already. Give them a moment to call back",
   },
 
   // Messaging endpoints

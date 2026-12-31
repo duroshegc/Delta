@@ -11,6 +11,7 @@ import type { Conversation } from "../types/chat";
 import type { Media } from "../types/media";
 import type { Report } from "../types/safety";
 import { ConflictError, NotFoundError } from "../utils/errors";
+import { requireRealEmail } from "./email-guard";
 
 const CONFIRM_EMAIL_MS = 24 * 60 * 60 * 1000;
 
@@ -43,6 +44,7 @@ export class AccountService {
     if (await this.db.collection(COLLECTIONS.USERS).findOne({ email })) {
       throw new ConflictError("Email already in use");
     }
+    await requireRealEmail(email);
     const tokens = this.db.collection(COLLECTIONS.VERIFICATION_TOKENS);
     // Only the last request counts.
     await tokens.deleteMany({ userId, type: "email_change" });

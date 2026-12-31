@@ -253,6 +253,13 @@ that is also on another account. From 50 points someone is listed for moderators
 The score never limits or closes an account.
 
 - `scam-signs.ts` recognises asking for money and moving to another app. Mostly English for now.
+- `unusual-behaviour.ts` finds members who behave very differently from everyone else. Every hour it learns what
+  is normal from what members did in the last day: people liked, swipes in ten minutes, people written to, people
+  who never answered, and hours of the day they were busy in. It does not read messages. Being far above normal
+  in one way (swiping, writing or always being there) gives 25 points, in two or more 50, which is enough to be
+  listed. It stays for a week. Under 100 active members it goes by a cautious guess, and there is a number for each
+  below which nobody is unusual. In simulations it finds obvious robots until they are about 15% of active
+  members, after which they start to look normal.
 - `photo-match.ts` compares pictures, not faces. It finds copies that were resized, recoloured,
   mirrored or trimmed by up to 30%, and needs the photo storage to be set up. Run `bun run db:init` once for its
   index. Photos from before are compared by themselves, 100 at a time.

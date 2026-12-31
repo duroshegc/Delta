@@ -21,6 +21,7 @@ import { runEvery } from "./jobs";
 import { byPerson } from "./safety-service";
 import { matchNewPhotos, matchPhoto, type FetchPhoto } from "./photo-match";
 import { asksForMoney, asksToLeave, templateOf } from "./scam-signs";
+import { behaviourOf, currentNormal, findUnusual, unusualSign } from "./unusual-behaviour";
 
 /** From here a moderator should look. No single report or message gets this far. */
 export const SCAM_REVIEW = 50;
@@ -32,6 +33,8 @@ const REPORTS_COUNT = 90 * DAY_MS;
 const EARLY_MESSAGES = 10;
 const MAX_MESSAGES = 3000;
 const CHECK_EVERY = 2 * 60_000;
+const CHECK_BEHAVIOUR_EVERY = 60 * 60_000;
+const KEEP_UNUSUAL = 7 * DAY_MS;
 const AT_ONCE = 10;
 
 const steps = (count: number, ...table: Array<[from: number, points: number]>) =>
@@ -46,6 +49,8 @@ const REPORT_POINTS: Partial<Record<Report["category"], number>> = {
 export class ScamRiskService {
   constructor(private db: Db) {}
 
+  private normal?: ReturnType<typeof currentNormal>;
+
   private get risks() {
     return this.db.collection<ScamRisk>(COLLECTIONS.SCAM_RISKS);
   }
@@ -57,12 +62,15 @@ export class ScamRiskService {
     ]);
     if (!user || user.status === "deleted" || (user.role && user.role !== "user")) return null;
 
+    const before = await this.risks.findOne({ userId });
+    const unusual = await this.fromBehaviour(userId, before, now);
     const { signs: written, messageIds } = await this.fromMessages(userId, now);
     const signs = [
       ...written,
       ...(await this.fromOthers(userId, now)),
       ...(await this.fromPhotos(userId, profile)),
       ...(await this.fromCalls(userId, now)),
+      ...(unusual ? [unusual.sign] : []),
     ].filter((sign) => sign.points > 0);
     const isNew = now.getTime() - new Date(user.createdAt).getTime() < 7 * DAY_MS;
     if (signs.length && isNew && profile?.verificationStatus !== "verified") {
@@ -71,7 +79,6 @@ export class ScamRiskService {
     signs.sort((a, b) => b.points - a.points);
     const score = signs.reduce((sum, sign) => sum + sign.points, 0);
 
-    const before = await this.risks.findOne({ userId });
     // Nothing to keep about the many people with no signs at all.
     if (!before && !score) return null;
     const active = user.status === "active" || user.status === "verified";
@@ -80,11 +87,22 @@ export class ScamRiskService {
     return this.risks.findOneAndUpdate(
       { userId },
       {
-        $set: { score, signs, messageIds, open, updatedAt: now },
+        $set: { score, signs, messageIds, open, updatedAt: now, ...(unusual ? { unusual } : {}) },
+        ...(unusual ? {} : { $unset: { unusual: "" } }),
         $setOnInsert: { createdAt: now },
       },
       { upsert: true, returnDocument: "after" },
     );
+  }
+
+  /** The most unusual day of the last week. */
+  private async fromBehaviour(userId: ObjectId, before: ScamRisk | null, now: Date): Promise<ScamRisk["unusual"]> {
+    this.normal ??= currentNormal(this.db);
+    const [normal, behaviour] = await Promise.all([this.normal, behaviourOf(this.db, [userId], now)]);
+    const sign = unusualSign(behaviour.get(String(userId))!, normal);
+    const known = before?.unusual && now.getTime() - before.unusual.at.getTime() < KEEP_UNUSUAL
+      ? before.unusual : undefined;
+    return sign && sign.points >= (known?.sign.points ?? 0) ? { sign, at: now } : known;
   }
 
   private async fromMessages(userId: ObjectId, now: Date) {
@@ -349,6 +367,20 @@ export async function checkNewPhoto(db: Db, photo: Media, fetchPhoto?: FetchPhot
   for (const id of unique([photo.userId, ...others])) await service.score(id);
 }
 
+async function scoreAll(db: Db, userIds: ObjectId[], now: Date) {
+  const service = new ScamRiskService(db);
+  for (let i = 0; i < userIds.length; i += AT_ONCE) {
+    await Promise.all(userIds.slice(i, i + AT_ONCE).map((id) => service.score(id, now)));
+  }
+}
+
+/** Also finds those who never write to anyone, which the check below does not look at. */
+export async function checkBehaviour(db: Db, now = new Date()) {
+  const userIds = await findUnusual(db, now);
+  await scoreAll(db, userIds, now);
+  return userIds.length;
+}
+
 /** Whoever wrote, was reported or blocked, or has a photo in common since the last time. */
 export async function checkForScams(db: Db, now = new Date(), photoOwners?: ObjectId[]) {
   const jobs = db.collection<{ _id: string; doneAt?: Date }>(COLLECTIONS.JOBS);
@@ -370,14 +402,15 @@ export async function checkForScams(db: Db, now = new Date(), photoOwners?: Obje
     ...blocks.map((block) => block.blockedUserId),
     ...(photoOwners ?? (await matchNewPhotos(db))),
   ]);
-  const service = new ScamRiskService(db);
-  for (let i = 0; i < userIds.length; i += AT_ONCE) {
-    await Promise.all(userIds.slice(i, i + AT_ONCE).map((id) => service.score(id, now)));
-  }
+  await scoreAll(db, userIds, now);
   await jobs.updateOne({ _id: "scam-risk" }, { $set: { doneAt: now } }, { upsert: true });
   return userIds.length;
 }
 
 export function startScamChecks(db: Db): () => void {
-  return runEvery(db, "scam-risk", CHECK_EVERY, () => checkForScams(db));
+  const stops = [
+    runEvery(db, "scam-risk", CHECK_EVERY, () => checkForScams(db)),
+    runEvery(db, "unusual-behaviour", CHECK_BEHAVIOUR_EVERY, () => checkBehaviour(db)),
+  ];
+  return () => stops.forEach((stop) => stop());
 }
