@@ -4,18 +4,20 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/live_match/call_ring.dart';
 import '../features/settings/settings_api.dart';
 import 'config/env.dart';
 import 'firebase.dart';
 
-final pushProvider = Provider<Push>((ref) => Push(ref.watch(settingsApiProvider)));
+final pushProvider = Provider<Push>((ref) => Push(ref.watch(settingsApiProvider), ref.watch(callRingProvider)));
 
 /// Notifications for when the app is closed. Does nothing in builds without the
 /// Firebase settings; see "Push notifications" in README.md.
 class Push {
-  Push(this._api);
+  Push(this._api, this._ring);
 
   final SettingsApi _api;
+  final CallRing _ring;
   final _listeners = <StreamSubscription<dynamic>>[];
   String? _token;
 
@@ -45,7 +47,12 @@ class Push {
       await messaging.setAutoInitEnabled(true);
       // ignore: deprecated_member_use
       final token = await messaging.getToken();
-      if (token != null) await _register(token);
+      if (token == null) return;
+      // Apple's address for calls can come a moment later than this.
+      _ring.onToken = () {
+        if (_token case final token?) _register(token);
+      };
+      await _register(token);
     } catch (error) {
       // Offline, or a phone without Google services. Tried again at the next start.
       debugPrint('Push notifications are off: $error');
@@ -54,7 +61,7 @@ class Push {
 
   Future<void> _register(String token) async {
     try {
-      await _api.registerDevice(token, ios: _ios);
+      await _api.registerDevice(token, ios: _ios, voipToken: await _ring.token());
       _token = token;
     } catch (error) {
       debugPrint('Could not register for push notifications: $error');
@@ -67,6 +74,7 @@ class Push {
       await listener.cancel();
     }
     _listeners.clear();
+    _ring.onToken = null;
     final token = _token;
     _token = null;
     if (token == null) return;

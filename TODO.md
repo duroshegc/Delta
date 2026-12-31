@@ -17,6 +17,9 @@
 - [ ] **Push notifications.** The Firebase project exists, Android works on an emulator, and the production API
       has its key. The APNs key for iPhones is in Firebase too. Now try calls, messages and reactions on real
       phones, with the app open, in the background and closed. The API logs why Firebase refuses a notification.
+- [ ] **Calls while Delta is closed** tested on real phones: closed, locked and open; answer, decline, and the caller
+      giving up. On an iPhone also check the sound after answering. The API needs the `APNS_` settings, see
+      "Calls while Delta is closed" in `apps/flutter/README.md`.
 - [ ] **Privacy policy and terms.** On the website, with child safety standards and account deletion, but not
       yet checked by a lawyer. The operator, contact address and date are in `apps/marketing/src/lib/site.ts`.
       Someone must read that mailbox and answer child safety reports, and we must register

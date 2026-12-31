@@ -828,6 +828,20 @@ describe("calling a match from the chat", () => {
     );
   });
 
+  it("can be turned down from the notification, but not after answering", async () => {
+    const { db, users, service, conversationId } = await seedMatchedPair();
+    const session = await service.call(users.alice, conversationId);
+    await assert.rejects(service.decline(new ObjectId(), session.sessionId), /not your call/);
+    await service.decline(users.bob, session.sessionId);
+    assert.equal((await findSession(db, session.sessionId))?.status, "completed");
+
+    const answered = await service.call(users.alice, conversationId);
+    await join(service, answered.roomName, users.alice);
+    await join(service, answered.roomName, users.bob);
+    await service.decline(users.bob, answered.sessionId);
+    assert.equal((await findSession(db, answered.sessionId))?.status, "active");
+  });
+
   it("refuses strangers, blocked people and someone who is on another call", async () => {
     const { db, users, service, conversationId } = await seedMatchedPair();
     await assert.rejects(service.call(new ObjectId(), conversationId), /only access your/);

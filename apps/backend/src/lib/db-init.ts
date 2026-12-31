@@ -300,6 +300,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
     await createIndexes(db, COLLECTIONS.DEVICES, [
       { key: { token: 1 }, unique: true },
       { key: { userId: 1, updatedAt: -1 } },
+      { key: { voipToken: 1 }, sparse: true },
     ]);
 
     // Which accounts share a phone, for a year after it was last used

@@ -14,6 +14,9 @@ import { startEventRelay, type RelayRedis } from "../src/lib/event-relay.ts";
 import { InsightsService } from "../src/lib/insights-service.ts";
 import { liveMatchEvents } from "../src/lib/live-match-events.ts";
 import { MemberCareService } from "../src/lib/member-care-service.ts";
+import jwt from "jsonwebtoken";
+import { apnsToken } from "../src/lib/apns.ts";
+import { verifyAccessToken, verifyDeclineToken } from "../src/lib/jwt.ts";
 import { PushService } from "../src/lib/push-service.ts";
 import { dueReminder, sendPowerHourReminders } from "../src/lib/power-hour-reminders.ts";
 import { randomSteps, VerificationService } from "../src/lib/verification-service.ts";
@@ -233,6 +236,90 @@ describe("push notifications", () => {
       assert.equal(await sendPowerHourReminders(all.db as any, all.push, hour, at(-180)), 0);
       await member(all, "wants-to-know", newYork, { liveMatch: false });
       assert.equal(await sendPowerHourReminders(all.db as any, all.push, hour, at(0)), 1);
+    });
+  });
+
+  describe("about a call", () => {
+    const notification = { ...message, kind: "liveMatch" as const, title: "Theo is calling" };
+    const call = { sessionId: "s1", callerName: "Theo", until: new Date(Date.now() + 45_000) };
+    const voip = "ab".repeat(32);
+
+    function phones(status = 200, reason?: string) {
+      const { db, sent } = setup();
+      const rung: any[] = [];
+      const fakeFetch = async (url: string, init?: RequestInit) => {
+        if (url.includes("oauth2")) return Response.json({ access_token: "token" });
+        sent.push(JSON.parse(String(init?.body)).message);
+        return new Response("{}");
+      };
+      const push = new PushService(db as any, account, fakeFetch, async (token, payload) => {
+        rung.push({ token, ...payload });
+        return { status, reason };
+      });
+      return { db, sent, rung, push };
+    }
+
+    it("ring the phones that can, and tell the others", async () => {
+      const { sent, rung, push } = phones();
+      const ada = new ObjectId();
+      await push.registerDevice(ada, "new-iphone-token", "ios", 0, { voipToken: voip });
+      await push.registerDevice(ada, "new-android-token", "android", 0, { rings: true });
+      await push.registerDevice(ada, "old-iphone-token", "ios", 0);
+      assert.equal(await push.ring(ada, call, notification), 3);
+
+      assert.equal(rung.length, 1);
+      assert.equal(rung[0].token, voip);
+      assert.equal(rung[0].callerName, "Theo");
+      const android = sent.find((item) => item.token === "new-android-token");
+      assert.equal(android.notification, undefined, "Android would show it by itself");
+      assert.equal(android.data.type, "call");
+      assert.equal(android.android.priority, "HIGH");
+      const old = sent.find((item) => item.token === "old-iphone-token");
+      assert.equal(old.notification.title, "Theo is calling");
+
+      const token = new URL(android.data.declineUrl).searchParams.get("token")!;
+      assert.equal(verifyDeclineToken(token).sessionId, "s1");
+      assert.throws(() => verifyAccessToken(token), "it must not sign anyone in");
+
+      sent.length = 0;
+      await push.stopRinging(ada, "s1");
+      assert.deepEqual(rung[1], { token: voip, type: "call_ended", sessionId: "s1" });
+      assert.deepEqual(sent.map((item) => item.data.type), ["call_ended"]);
+    });
+
+    it("fall back to a notification, and forget a token that is gone", async () => {
+      const { db, sent, push } = phones(410, "Unregistered");
+      const ada = new ObjectId();
+      await push.registerDevice(ada, "iphone-token", "ios", 0, { voipToken: voip });
+      assert.equal(await push.ring(ada, call, notification), 1);
+      assert.equal(sent[0].notification.title, "Theo is calling");
+      const device = await db.collection(COLLECTIONS.DEVICES).findOne({ token: "iphone-token" });
+      assert.equal(device!.voipToken, undefined);
+    });
+
+    it("stay away when switched off, and follow a reinstalled phone", async () => {
+      const { db, sent, rung, push } = phones();
+      const [ada, ben] = [new ObjectId(), new ObjectId()];
+      await db.collection(COLLECTIONS.USERS)
+        .insertOne({ _id: ada, preferences: { notifications: { liveMatch: false } } });
+      await push.registerDevice(ada, "first-install", "ios", 0, { voipToken: voip });
+      assert.equal(await push.ring(ada, call, notification), 0);
+      await push.registerDevice(ben, "second-install", "ios", 0, { voipToken: voip });
+      assert.equal(await db.collection(COLLECTIONS.DEVICES).countDocuments(), 1);
+      assert.deepEqual([sent.length, rung.length], [0, 0]);
+    });
+
+    it("are signed the way Apple wants", () => {
+      const pair = generateKeyPairSync("ec", {
+        namedCurve: "P-256",
+        privateKeyEncoding: { type: "pkcs8", format: "pem" },
+        publicKeyEncoding: { type: "spki", format: "pem" },
+      });
+      const key = pair.privateKey.replaceAll("\n", "\\n");
+      const token = apnsToken({ key, keyId: "KEY", teamId: "TEAM" });
+      const read = jwt.verify(token, pair.publicKey, { algorithms: ["ES256"], complete: true });
+      assert.equal(read.header.kid, "KEY");
+      assert.equal((read.payload as any).iss, "TEAM");
     });
   });
 

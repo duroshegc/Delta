@@ -16,6 +16,7 @@ import '../auth/auth_provider.dart';
 import '../discovery/discovery_provider.dart';
 import '../matches_chat/matches_provider.dart';
 import '../profile/shared_interests.dart';
+import 'call_ring.dart';
 import 'call_stage.dart';
 import 'live_match_api.dart';
 import 'ongoing_call.dart';
@@ -52,6 +53,12 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
 
   /// Declined or answered here. The server may still list it for a moment.
   final _handled = <String>{};
+
+  /// The phone itself rings for these, so Delta stays quiet.
+  final _ringOutside = <String>{};
+
+  /// Answered on the phone's own call screen, and to be connected here.
+  String? _answered;
   bool _listening = false;
   bool _answering = false;
   String? _error;
@@ -61,6 +68,17 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _ringtone = ref.read(ringtoneProvider);
+    ref.read(callRingProvider).start(
+      onAnswered: (sessionId) {
+        _ringOutside.remove(sessionId);
+        _answered = sessionId;
+        if (_listening) _look();
+      },
+      onRinging: (sessionId, ringing) {
+        ringing ? _ringOutside.add(sessionId) : _ringOutside.remove(sessionId);
+        if (ringing && _call?.sessionId == sessionId && !_answering) _show(null);
+      },
+    );
     _update();
   }
 
@@ -175,7 +193,24 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
   void _show(IncomingCall? call) {
     // Once answered it no longer rings, but it is still being connected.
     if (_answering) return;
-    final next = call == null || _busy || _handled.contains(call.sessionId) ? null : call;
+    final next = call == null ||
+            _busy ||
+            _handled.contains(call.sessionId) ||
+            _ringOutside.contains(call.sessionId)
+        ? null
+        : call;
+    final answered = next != null && next.sessionId == _answered;
+    _answered = null;
+    if (answered) {
+      _ringtone.stop();
+      setState(() {
+        _call = next;
+        _error = null;
+      });
+      FocusManager.instance.primaryFocus?.unfocus();
+      _answer(next);
+      return;
+    }
     if (next?.sessionId == _call?.sessionId) {
       if (next != null) HapticFeedback.vibrate();
       return;
@@ -264,6 +299,7 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
   void _close(IncomingCall call) {
     _ringtone.stop();
     _handled.add(call.sessionId);
+    if (!call.surprise) ref.read(callRingProvider).end(call.sessionId);
     setState(() {
       _call = null;
       _answering = false;

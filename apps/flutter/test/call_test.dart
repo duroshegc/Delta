@@ -241,6 +241,67 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  group('a call the phone itself rings for', () {
+    const channel = MethodChannel('delta/call_ring');
+    final toPhone = <MethodCall>[];
+
+    setUp(() {
+      toPhone.clear();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        toPhone.add(call);
+        return null;
+      });
+    });
+    tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+
+    Future<void> fromPhone(WidgetTester tester, String method) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall(method, 's1')),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('connects at once when it was answered there', (tester) async {
+      final opened = <Object?>[];
+      final live = _FakeLive()..ringing = null;
+      await ring(tester, opened, fake: live);
+      expect(toPhone.single.method, 'start');
+      live.ringing = _FakeLive().ringing;
+      await fromPhone(tester, 'answered');
+      expect(find.text('in the call'), findsOneWidget);
+      expect((opened.first! as DirectCall).sessionId, 's1');
+      expect(ringtone.playing, isFalse);
+      expect((toPhone.last.method, toPhone.last.arguments), ('end', 's1'));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('does nothing when the caller gave up just before', (tester) async {
+      final opened = <Object?>[];
+      await ring(tester, opened, fake: _FakeLive()..ringing = null);
+      await fromPhone(tester, 'answered');
+      expect(find.text('home'), findsOneWidget);
+      expect(opened, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('is not rung for twice, unless the phone stays silent', (tester) async {
+      await ring(tester, []);
+      expect(ringtone.playing, isTrue);
+      await fromPhone(tester, 'ringing');
+      expect(ringtone.playing, isFalse);
+      expect(find.text('is calling you'), findsNothing);
+      await fromPhone(tester, 'silent');
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pump();
+      expect(find.text('is calling you'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   testWidgets('it stops ringing when the caller gives up', (tester) async {
     final live = await ring(tester, []);
     expect(find.text('is calling you'), findsOneWidget);

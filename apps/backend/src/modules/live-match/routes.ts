@@ -16,7 +16,7 @@ import {
   serializeSession as serializeSessionEvent,
   serializeTicket as serializeTicketEvent,
 } from "../../lib/live-match-events";
-import { verifyAccessToken } from "../../lib/jwt";
+import { verifyAccessToken, verifyDeclineToken } from "../../lib/jwt";
 import {
   liveKitTokenSchema,
   liveMatchCancelSchema,
@@ -327,6 +327,21 @@ export const liveKitRoutes = new Elysia({ prefix: "/livekit" })
         summary: "LiveKit webhook",
         description: "Handle signed LiveKit participant events",
       },
+    },
+  )
+  // A phone that rings while Delta is closed is not signed in. The token only
+  // turns down that one call.
+  .post(
+    "/decline",
+    async ({ query }) => {
+      const { userId, sessionId } = verifyDeclineToken(query.token);
+      const service = new LiveMatchService(getDatabase());
+      await service.decline(new ObjectId(userId), sessionId);
+      return { success: true };
+    },
+    {
+      query: t.Object({ token: t.String() }),
+      detail: { tags: ["Live Match"], summary: "Turn down a ringing call from its notification" },
     },
   )
   .use(requireAuth)
