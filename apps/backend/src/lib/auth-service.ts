@@ -12,6 +12,7 @@ import {
   type TokenPair,
 } from "./jwt";
 import { hashPassword, verifyPassword } from "./password";
+import { requireRealEmail } from "./email-guard";
 import {
   sendEmailChangedEmail,
   sendVerificationEmail,
@@ -81,6 +82,7 @@ export async function signup(data: SignupData): Promise<AuthResult> {
   if (existingUser) {
     throw new ConflictError("Email already registered");
   }
+  await requireRealEmail(data.email);
 
   // Hash password
   const passwordHash = await hashPassword(data.password);

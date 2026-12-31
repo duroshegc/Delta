@@ -9,7 +9,7 @@ import { getDatabase } from "../../config/database";
 import { logger } from "../../config/logger";
 import { RATE_LIMITS } from "../../config/rate-limits";
 import { requireAuth } from "../../middleware/auth";
-import { userRateLimit } from "../../middleware/rate-limit";
+import { rateLimit, userRateLimit } from "../../middleware/rate-limit";
 import { ChatService } from "../../lib/chat-service";
 import { serializeSession } from "../../lib/live-match-events";
 import { LiveMatchService } from "../../lib/live-match-service";
@@ -291,7 +291,13 @@ export const chatRoutes = new Elysia()
       return { success: true, data: serializeSession(session) };
     },
     {
-      beforeHandle: userRateLimit(RATE_LIMITS.DIRECT_CALL),
+      beforeHandle: [
+        userRateLimit(RATE_LIMITS.DIRECT_CALL),
+        rateLimit({
+          config: RATE_LIMITS.CALL_SAME_MATCH,
+          keyGenerator: ({ user, params }) => `call:${user.userId}:${params.conversationId}`,
+        }),
+      ],
       params: t.Object({ conversationId: t.String() }),
       detail: {
         tags: ["Chat"],
