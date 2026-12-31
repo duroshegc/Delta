@@ -31,7 +31,7 @@ function dice(seed: number) {
 
 const randomSignals = (roll: () => number): Signals => ({
   distance: roll(), interests: roll(), completion: 0.3 + 0.7 * roll(), verification: roll() < 0.4 ? 1 : 0,
-  activity: roll(), affinity: 0.4 * roll(), collaborative: 0.4 * roll(), avoid: 0.3 * roll(), language: 0.5, related: 0,
+  activity: roll(), affinity: 0.4 * roll(), collaborative: 0.4 * roll(), avoid: 0.3 * roll(), language: 0.5, related: 0, taste: 0.5,
 });
 
 /** Members who care about interests and hardly about distance, or about nothing at all. */

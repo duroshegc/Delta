@@ -140,15 +140,15 @@ describe("related interests", () => {
     const reports = (every: number) => cards.filter((card, i) => card.related === "used" && i % every === 1)
       .map((card) => ({ blockerUserId: card.viewer, blockedUserId: card.candidate, createdAt: now }));
     const fine = await trainRanking(db as any, now);
-    assert.equal(fine.relatedStopped, null);
-    assert.equal(fine.relatedArms!.learned.total, 500);
-    assert.equal(fine.relatedArms!.holdout.total, 500);
+    assert.equal(fine.trials!.related!.stopped, null);
+    assert.equal(fine.trials!.related!.arms.learned.total, 500);
+    assert.equal(fine.trials!.related!.arms.holdout.total, 500);
     let { ranking } = await new InsightsService(db as any).getAnalytics();
     assert.equal(ranking.discovery.related.status, "on");
     assert.equal(ranking.discovery.related.used.badRate, 0);
     assert.equal(ranking.relatedInterests.strongest.length, 8);
     await db.collection(COLLECTIONS.BLOCKS).insertMany(reports(20));
-    assert.equal((await trainRanking(db as any, now)).relatedStopped, "reports");
+    assert.equal((await trainRanking(db as any, now)).trials!.related!.stopped, "reports");
     ({ ranking } = await new InsightsService(db as any).getAnalytics());
     assert.equal(ranking.discovery.related.status, "stopped");
   });

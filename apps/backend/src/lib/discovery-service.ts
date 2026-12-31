@@ -19,6 +19,7 @@ import { collaborativeScores, diverseTop, reciprocalScores } from "./recommendat
 import { STANDARD_WEIGHTS, recordDecision, recordShown, scoreOf, weightsFor, type Signals } from "./ranking-model";
 import { relatedInterests } from "./related-interests";
 import { topicAffinity } from "./topic-affinity";
+import { NEUTRAL_TASTE, tasteGraph } from "./taste-groups";
 import { interestKey, interestSimilarities } from "./interest-model";
 import { languageSignal } from "./languages";
 import { trip } from "./travel";
@@ -108,12 +109,13 @@ export class DiscoveryService {
 
       // Fetch media only for finalists.
       const userIds = profiles.map((p) => p.userId);
-      const [hidingDistance, signals, affinity, links, { weights, arm, related }, incoming] = await Promise.all([
+      const graph = this.db ? await tasteGraph(this.db) : null;
+      const [hidingDistance, signals, affinity, links, { weights, arm, trials }, incoming] = await Promise.all([
         this.getUsersHidingDistance(userIds),
         this.rankInterests(currentUserId, profiles, history, passes, blockedUserIds),
         this.db ? topicAffinity(this.db) : undefined,
         this.db ? relatedInterests(this.db) : undefined,
-        weightsFor(this.db, "discovery", currentUserId),
+        weightsFor(this.db, "discovery", currentUserId, graph ? [] : ["taste"]),
         this.likesCollection
           .find({
             fromUserId: { $in: userIds },
@@ -125,6 +127,9 @@ export class DiscoveryService {
       ]);
 
       const likedViewer = new Set(incoming.map((like) => String(like.fromUserId)));
+      const taste = graph?.score(
+        String(currentUserId), signals.liked.map(String), userIds.map(String),
+      );
       const ranked = profiles.map((profile, index) => {
         const id = String(profile.userId);
         const distance = this.visibleDistance(profile, filters, hidingDistance.has(id));
@@ -135,11 +140,14 @@ export class DiscoveryService {
           avoid: signals.avoid?.[index] ?? 0,
           language: languageSignal(signals.languages, profile.languages),
           related: links?.score(signals.own, profile.interests) ?? 0,
+          taste: taste?.get(id) ?? NEUTRAL_TASTE,
         };
         // Everyone sees the same compatibility score. What is learned, and
         // private feedback, affect the order only.
         const matchScore = Math.round(
-          scoreOf({ ...values, affinity: 0, collaborative: 0, avoid: 0, language: 0, related: 0 }, STANDARD_WEIGHTS),
+          scoreOf(
+            { ...values, affinity: 0, collaborative: 0, avoid: 0, language: 0, related: 0, taste: 0 }, STANDARD_WEIGHTS,
+          ),
         );
         const { min, max } = profile.ageRange ?? {};
         const outsideTheirRange = filters.viewerAge !== undefined &&
@@ -162,7 +170,7 @@ export class DiscoveryService {
         refresh && this.db && !filters.likedYou
           ? recordShown(this.db, currentUserId, arm, selected.map((item) => ({
               candidate: item.profile.userId, signals: item.values,
-            })), related)
+            })), trials)
           : undefined,
       ]);
       const candidates = selected.map(({ profile, distance, matchScore }) =>
@@ -358,6 +366,7 @@ export class DiscoveryService {
     ]);
     return {
       own,
+      liked: liked.map((p) => p.userId),
       languages: active.get(String(viewer))?.languages,
       similarity: interestSimilarities(own, topics, liked),
       avoid: negatives.length >= 3 ? interestSimilarities([], topics, negatives) : undefined,

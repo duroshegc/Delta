@@ -64,7 +64,6 @@ import type {
   AdminReport,
   AdminRole,
   AdminUser,
-  Analytics,
   Appeal,
   AuditLog,
   HistoryEntry,
@@ -1498,7 +1497,29 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
         </div>
         <RankingPanel title="Discovery ranking" ranking={ranking.discovery} good="Swipes that lead to a real chat" returns />
         <RankingPanel title="Call matching" ranking={ranking.calls} good="Calls that go well" />
-        {ranking.relatedInterests && <RelatedInterestsPanel ranking={ranking} known={ranking.relatedInterests} />}
+        {ranking.relatedInterests && (
+          <TrialPanel
+            title="Related interests"
+            subtitle="Starts from the groups in the app, then learns what people choose together"
+            before={[["Learned from profiles", formatNumber(ranking.relatedInterests.profiles)]]}
+            trials={[
+              ["Discovery", "Swipes that lead to a real chat", ranking.discovery.related],
+              ["Calls", "Calls that go well", ranking.calls.related],
+            ]}
+            after={[["Closest", ranking.relatedInterests.strongest.map((pair) => pair.join(" + ")).join(", ") || "–"]]}
+          />
+        )}
+        {ranking.taste && (
+          <TrialPanel
+            title="Taste groups"
+            subtitle="Suggests people whom members with the same taste liked"
+            before={[
+              ["Learned from likes", formatNumber(ranking.taste.likes)],
+              ["Picks the one who was liked (a coin toss is 50%)", percent(ranking.taste.accuracy)],
+            ]}
+            trials={[["Discovery", "Swipes that lead to a real chat", ranking.discovery.taste]]}
+          />
+        )}
       </section>
       <section className="three-column-grid">
         <BreakdownPanel title="Members by country" icon={MapPin} items={growth.regions} />
@@ -1843,28 +1864,25 @@ function RankingPanel({ title, ranking, good, returns = false }: { title: string
   );
 }
 
-function RelatedInterestsPanel({ ranking, known }: {
-  ranking: Analytics["ranking"]; known: NonNullable<Analytics["ranking"]["relatedInterests"]>;
+/** A signal that has to show that it helps, for those with it and those without. */
+function TrialPanel({ title, subtitle, trials, before = [], after = [] }: {
+  title: string; subtitle: string; before?: Array<[string, string]>; after?: Array<[string, string]>;
+  trials: Array<[name: string, good: string, trial: Ranking["related"]]>;
 }) {
-  const rows = ([["Discovery", ranking.discovery, "Swipes that lead to a real chat"], ["Calls", ranking.calls, "Calls that go well"]] as const)
-    .flatMap(([name, { related }, good]): Array<[string, string]> => {
-      if (!related) return [];
-      const { status, used, control } = related;
-      const versus = (a: number | null, b: number | null) => `${percent(a)} / ${percent(b)}`;
-      return [
-        [name, { on: "On", stopped: "Off: members did worse with it" }[status]],
-        [`${good}: with / without`, versus(used.goodRate, control.goodRate)],
-        [`${name}, blocked or reported: with / without`, versus(used.badRate, control.badRate)],
-      ];
-    });
+  const versus = (a: number | null, b: number | null) => `${percent(a)} / ${percent(b)}`;
+  const rows = trials.flatMap(([name, good, trial]): Array<[string, string]> => {
+    if (!trial) return [];
+    const { status, used, control } = trial;
+    return [
+      [name, { waiting: "Off until it predicts better than chance", on: "On", stopped: "Off: members did worse with it" }[status]],
+      [`${good}: with / without`, versus(used.goodRate, control.goodRate)],
+      [`${name}, blocked or reported: with / without`, versus(used.badRate, control.badRate)],
+    ];
+  });
   return (
     <div className="panel">
-      <PanelHeader title="Related interests" subtitle="Starts from the groups in the app, then learns what people choose together" icon={Heart} />
-      <InfoList rows={[
-        ["Learned from profiles", formatNumber(known.profiles)],
-        ...rows,
-        ["Closest", known.strongest.map((pair) => pair.join(" + ")).join(", ") || "–"],
-      ]} />
+      <PanelHeader title={title} subtitle={subtitle} icon={Heart} />
+      <InfoList rows={[...before, ...rows, ...after]} />
     </div>
   );
 }

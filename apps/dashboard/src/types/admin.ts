@@ -32,6 +32,8 @@ type RankingResult = {
   returnRate: Known;
 };
 
+type SignalTrial = { status: "waiting" | "on" | "stopped"; used: RankingResult; control: RankingResult };
+
 export type Ranking = {
   /** "stopped": the learned one did worse for members, so it is held back */
   status: "standard" | "learned" | "stopped";
@@ -42,7 +44,9 @@ export type Ranking = {
   learned: RankingResult;
   control: RankingResult;
   /** Missing from an older API */
-  related?: { status: "on" | "stopped"; used: RankingResult; control: RankingResult };
+  related?: SignalTrial;
+  /** Only for discovery. Waits until it predicts better than chance. */
+  taste?: SignalTrial;
 };
 
 export type Analytics = {
@@ -73,6 +77,7 @@ export type Analytics = {
     discovery: Ranking;
     calls: Ranking;
     relatedInterests?: { profiles: number; strongest: [string, string][] };
+    taste?: { accuracy: Known; members: number; likes: number };
   };
   liveMatchFunnel: {
     sessions: number;

@@ -115,6 +115,19 @@ list count once 10 people have them.
   group below. The dashboard compares the two, and it is switched off when members do worse with it.
 - It never adds an interest to a profile, changes a filter, or changes the compatibility score members see.
 
+### Taste groups
+
+`lib/taste-groups.ts` finds members with the same taste from likes alone, and suggests whom they liked. It walks
+from the people someone liked to others who liked them, and on, three times. That reaches further than the
+collaborative ranking above, which needs members who liked two of the same people. Up to 50,000 likes of the last
+60 days are used. It counts for up to 10 points in Discovery and is not used in live calls.
+
+- **Gate.** Every six hours it is judged on later likes and passes that it did not learn from. It stays off until
+  it picks the one who was liked more often than chance explains, over at least 30 members.
+- Another one in ten goes without it, like for related interests, and it is switched off when members do worse.
+- People with fewer than three likes get the same middle score, and being popular is no advantage.
+- In simulations it picks right 52 to 59% of the time, where the collaborative ranking gets 50 to 58%.
+
 ### Learning the weights
 
 `lib/ranking-model.ts` learns how much each signal counts. Cards served to the mobile deck are kept in
