@@ -98,11 +98,10 @@ Without them the build has no push notifications. The API sends with the key of 
 repository. It can send notifications and nothing else.
 
 For iOS, Push Notifications is on for the app ID, and the Apple Developer account has an APNs key named
-"Delta push" (sandbox and production, all topics). Still to do: upload its `.p8` file in Firebase, under Project
-settings, Cloud Messaging, for `app.crosswirex.delta` (not the old `com.delta.mobile`), as both the development
-and the production key. It asks for the key ID and the team ID. Apple lets the file be downloaded only once, so
-if it is lost, make a new key. Never commit it. Xcode swaps `aps-environment` for the production value in store
-builds.
+"Delta push" (sandbox and production, all topics). Its `.p8` file is in Firebase, under Project settings, Cloud
+Messaging, for `app.crosswirex.delta` (not the old `com.delta.mobile`), as both the development and the
+production key. Not yet tried on a real iPhone. Apple lets the file be downloaded only once, so if it is lost,
+make a new key. Never commit it. Xcode swaps `aps-environment` for the production value in store builds.
 
 On Android the channels are made in `MainActivity.kt`. Calls and messages pop up, reminders are silent.
 
