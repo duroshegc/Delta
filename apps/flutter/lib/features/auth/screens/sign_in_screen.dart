@@ -25,6 +25,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final _nameFocus = FocusNode();
+  final _emailFocus = FocusNode();
+  final _passwordFocus = FocusNode();
 
   late bool _isSignUp = widget.startWithSignUp;
   bool _submitting = false;
@@ -38,7 +41,33 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     _nameCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
+    _nameFocus.dispose();
+    _emailFocus.dispose();
+    _passwordFocus.dispose();
     super.dispose();
+  }
+
+  void _switchTo({required bool signUp}) {
+    if (signUp == _isSignUp) return;
+    setState(() {
+      _isSignUp = signUp;
+      _error = null;
+    });
+    // The name field only exists once this has been drawn.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) (signUp ? _nameFocus : _emailFocus).requestFocus();
+    });
+  }
+
+  bool get _hasEmail => _emailCtrl.text.trim().contains('@');
+
+  /// The keyboard's Done key: sends the form, or goes to what is missing.
+  void _done() {
+    if (_canSubmit) {
+      _submit();
+    } else {
+      (_hasEmail ? _passwordFocus : _emailFocus).requestFocus();
+    }
   }
 
   bool _isValidSignupPassword(String value) =>
@@ -49,15 +78,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       RegExp(r'[!@#$%^&*()_+\-=\[\]{};:"\\|,.<>/?]').hasMatch(value);
 
   bool get _canSubmit {
-    final hasEmail = _emailCtrl.text.trim().contains('@');
     final pw = _passwordCtrl.text;
-    return hasEmail && (_isSignUp ? _isValidSignupPassword(pw) : pw.isNotEmpty);
+    return _hasEmail && (_isSignUp ? _isValidSignupPassword(pw) : pw.isNotEmpty);
   }
 
   Future<void> _submit() async {
     final email = _emailCtrl.text.trim().toLowerCase();
     final password = _passwordCtrl.text;
-    if (!_canSubmit) return;
+    if (!_canSubmit || _submitting) return;
 
     setState(() {
       _error = null;
@@ -104,7 +132,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   AppSpacing.xl,
                   AppSpacing.xl,
                 ),
-                child: Column(
+                child: AutofillGroup(child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const DeltaLogo(size: 28),
@@ -134,18 +162,12 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           _ModeTab(
                             label: 'Sign in',
                             active: !_isSignUp,
-                            onTap: () => setState(() {
-                              _isSignUp = false;
-                              _error = null;
-                            }),
+                            onTap: () => _switchTo(signUp: false),
                           ),
                           _ModeTab(
                             label: 'Create account',
                             active: _isSignUp,
-                            onTap: () => setState(() {
-                              _isSignUp = true;
-                              _error = null;
-                            }),
+                            onTap: () => _switchTo(signUp: true),
                           ),
                         ],
                       ),
@@ -153,7 +175,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     const SizedBox(height: AppSpacing.lg),
                     if (_isSignUp)
                       DeltaTextField(
+                        key: const ValueKey('name'),
                         controller: _nameCtrl,
+                        focusNode: _nameFocus,
+                        autofocus: true,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.givenName],
+                        onSubmitted: (_) => _emailFocus.requestFocus(),
                         label: 'Name',
                         placeholder: 'Your name',
                         iconLeft: Icons.person_outline,
@@ -161,16 +189,28 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         onChanged: (_) => setState(() {}),
                       ),
                     DeltaTextField(
+                      key: const ValueKey('email'),
                       controller: _emailCtrl,
+                      focusNode: _emailFocus,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.username, AutofillHints.email],
+                      onSubmitted: (_) => _passwordFocus.requestFocus(),
                       label: 'Email',
                       placeholder: 'you@example.com',
                       iconLeft: Icons.mail_outline,
                       keyboardType: TextInputType.emailAddress,
-                      autofocus: true,
+                      autofocus: !_isSignUp,
                       onChanged: (_) => setState(() {}),
                     ),
                     DeltaTextField(
+                      key: const ValueKey('password'),
                       controller: _passwordCtrl,
+                      focusNode: _passwordFocus,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: [
+                        _isSignUp ? AutofillHints.newPassword : AutofillHints.password,
+                      ],
+                      onSubmitted: (_) => _done(),
                       label: 'Password',
                       placeholder: _isSignUp ? '8+ chars, Aa, 1, symbol' : 'Your password',
                       hint: _isSignUp
@@ -218,7 +258,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       ),
                     ],
                   ],
-                ),
+                )),
               ),
             ),
             Padding(
