@@ -25,11 +25,12 @@ import {
   NotFoundError,
   ValidationError,
 } from "../utils/errors";
-import { ChatService } from "./chat-service";
+import { ChatService, moderateMessageText } from "./chat-service";
 import { getLikeAllowance, type LikeAllowance } from "./like-allowance";
 import { recordDecision } from "./ranking-model";
 import { PushService } from "./push-service";
 import { SafetyService } from "./safety-service";
+import { asksForMoney, asksToLeave } from "./scam-signs";
 
 export interface SendLikeResult {
   like: {
@@ -63,6 +64,7 @@ export class MatchingService {
     type: LikeType,
     now = new Date(),
     agreedCost?: number,
+    comment?: Like["comment"],
   ): Promise<SendLikeResult> {
     if (fromUserId.equals(toUserId)) {
       throw new ValidationError("You cannot like your own profile");
@@ -104,6 +106,8 @@ export class MatchingService {
       throw new ConflictError("You have already liked this profile");
     }
 
+    if (comment) await this.assertCanComment(fromUserId, toUserId, comment);
+
     if (type === "super_like") {
       if (agreedCost !== 3) throw new ConflictError("Confirm 3 delts for a Super Like.");
       await new WalletService(this.db).ensureWallet(fromUserId);
@@ -116,7 +120,7 @@ export class MatchingService {
       const { used, ...before } = await getLikeAllowance(this.likesCollection, fromUserId, profile, now, session);
       if (!before.left) throw new LikeLimitError(before);
       const like: Like = { _id: new ObjectId(), fromUserId, toUserId, type,
-        status: "active", createdAt: now, updatedAt: now };
+        status: "active", ...(comment ? { comment } : {}), createdAt: now, updatedAt: now };
       const likeResult = await this.likesCollection.insertOne(like, { session });
       if (type === "super_like") await spend(this.db, session, fromUserId, type, `super:${like._id}`, now);
       return { likeResult, likes: { ...before, left: before.left - 1 } };
@@ -140,7 +144,8 @@ export class MatchingService {
         [likeResult.insertedId, reverseLike._id],
         now,
       );
-      await new ChatService(this.db).ensureConversationForMatch(match);
+      const chat = new ChatService(this.db);
+      await chat.deliverComments(await chat.ensureConversationForMatch(match), now);
 
       matched = true;
       matchItem = await this.matchToListItem(match, fromUserId);
@@ -191,13 +196,29 @@ export class MatchingService {
         { returnDocument: "after" },
       ))!;
     }
-    const conversation = await new ChatService(this.db).ensureConversationForMatch(match);
+    const chat = new ChatService(this.db);
+    const conversation = await chat.ensureConversationForMatch(match);
     if (conversation.status !== "active") {
       await this.db
         .collection<Conversation>(COLLECTIONS.CONVERSATIONS)
         .updateOne({ _id: conversation._id }, { $set: { status: "active", updatedAt: now } });
     }
+    await chat.deliverComments(conversation, now);
     return match;
+  }
+
+  /** Stricter than a chat: the other person has not agreed to hear from them yet. */
+  private async assertCanComment(from: ObjectId, to: ObjectId, { photoId, text }: NonNullable<Like["comment"]>) {
+    await new SafetyService(this.db).assertCanMessage(from);
+    const photo = await this.mediaCollection.findOne({
+      _id: photoId, userId: to, mediaType: "profile_image", moderationStatus: "approved",
+    });
+    if (!photo) throw new NotFoundError("Photo");
+    if (moderateMessageText(text).status !== "approved" || asksToLeave(text) || asksForMoney(text)) {
+      throw new ValidationError(
+        "This comment cannot be sent. Leave out contact details, money and anything sexual or hurtful.",
+      );
+    }
   }
 
   async listMatches(

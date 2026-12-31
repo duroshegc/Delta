@@ -117,6 +117,7 @@ class ChatMessage {
     this.call,
     this.callDuration,
     this.replyTo,
+    this.aboutPhotoUrl,
     this.media = const [],
     this.reactions = const {},
     this.read = false,
@@ -133,6 +134,9 @@ class ChatMessage {
   final CallOutcome? call;
   final Duration? callDuration;
   final ChatQuote? replyTo;
+
+  /// The profile photo this was written about, with a like, before they matched.
+  final String? aboutPhotoUrl;
   final List<ChatMedia> media;
 
   /// One emoji per person, by their id.
@@ -169,6 +173,7 @@ class ChatMessage {
         call: call,
         callDuration: callDuration,
         replyTo: replyTo,
+        aboutPhotoUrl: aboutPhotoUrl,
         media: media ?? this.media,
         reactions: reactions ?? this.reactions,
         read: read ?? this.read,
@@ -221,6 +226,7 @@ class MatchesApi {
                       (quote['mediaType'] == 'chat_audio' ? 'Voice message' : 'Photo'))
                   .toString(),
             ),
+      aboutPhotoUrl: (m['aboutPhoto'] as Map<String, dynamic>?)?['url'] as String?,
       media: maps('media').map(ChatMedia.fromJson).toList(),
       reactions: {
         for (final item in maps('reactions')) item['userId'].toString(): item['emoji'].toString(),

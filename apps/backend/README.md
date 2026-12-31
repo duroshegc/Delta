@@ -128,6 +128,29 @@ collaborative ranking above, which needs members who liked two of the same peopl
 - People with fewer than three likes get the same middle score, and being popular is no advantage.
 - In simulations it picks right 52 to 59% of the time, where the collaborative ranking gets 50 to 58%.
 
+### Best photo first
+
+`lib/best-photo.ts` learns which photo of someone works best as the first one on their card. Each photo counts how
+often it came first and was liked (`timesFirst`, `likesFirst`). Photos about which little is known still get turns.
+In simulations members get 5 to 20% more likes after 100 decisions, and 13 to 33% more after 1,000.
+
+- Only on the cards of the deck. The oldest photo stays the cover in chats, on profiles and in "likes you".
+- Whoever sees a card again before deciding sees the same photo first. An undone pass does not count.
+- One card in ten keeps the member's own order, and the dashboard compares likes and chats.
+- Members can switch it off: `preferences.privacy.bestPhotoFirst`.
+
+### Comments on photos
+
+`POST /likes/` takes an optional `comment: { photoId, text }` of up to 150 characters about an approved photo of the
+person. Comments are private and never shown on a profile.
+
+- It waits on the like. Once both like each other, or add each other after a call, it becomes the first message in
+  their chat (`aboutPhotoId`). Older apps show it as an ordinary message.
+- Before that only members who may see who liked them get it, as `comment` on the card, so it gives no like away.
+- Contact details, requests for money and flagged words are refused, as the other person has not agreed to talk yet.
+- It counts for the same-text scam sign, and moderators see it with a report. It does not count as a chat in what the
+  ranking learns.
+
 ### Learning the weights
 
 `lib/ranking-model.ts` learns how much each signal counts. Cards served to the mobile deck are kept in

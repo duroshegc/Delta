@@ -1509,6 +1509,14 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
             after={[["Closest", ranking.relatedInterests.strongest.map((pair) => pair.join(" + ")).join(", ") || "–"]]}
           />
         )}
+        {ranking.discovery.bestPhoto && (
+          <TrialPanel
+            title="Best photo first"
+            subtitle="Learns which photo of someone gets the most likes. Without it, their oldest comes first"
+            before={[["Swipes that are likes: with / without", `${percent(ranking.discovery.bestPhoto.used.likeRate ?? null)} / ${percent(ranking.discovery.bestPhoto.control.likeRate ?? null)}`]]}
+            trials={[["Discovery", "Swipes that lead to a real chat", ranking.discovery.bestPhoto]]}
+          />
+        )}
         {ranking.taste && (
           <TrialPanel
             title="Taste groups"

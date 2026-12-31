@@ -475,6 +475,7 @@ export const userRoutes = new Elysia({ prefix: "/users" })
             showOnlineStatus: t.Optional(t.Boolean()),
             showLastSeen: t.Optional(t.Boolean()),
             showDistance: t.Optional(t.Boolean()),
+            bestPhotoFirst: t.Optional(t.Boolean()),
             allowProfileViews: t.Optional(t.Boolean()),
           }),
         ),

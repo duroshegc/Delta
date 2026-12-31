@@ -86,8 +86,9 @@ export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
         // Build filters from query and user preferences
         const filters: any = {};
         const now = new Date();
+        filters.seesLikes = seesLikes(userProfile, now);
         if (validatedQuery.likedYou) {
-          if (!seesLikes(userProfile, now))
+          if (!filters.seesLikes)
             throw new ValidationError("Unlock Likes You first.");
           filters.likedYou = true;
         }

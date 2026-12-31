@@ -28,6 +28,7 @@ type Known = number | null;
 
 type RankingResult = {
   goodRate: Known;
+  likeRate?: Known;
   badRate: Known;
   returnRate: Known;
 };
@@ -47,6 +48,8 @@ export type Ranking = {
   related?: SignalTrial;
   /** Only for discovery. Waits until it predicts better than chance. */
   taste?: SignalTrial;
+  /** Only for discovery. The photo that gets the most likes comes first. */
+  bestPhoto?: SignalTrial;
 };
 
 export type Analytics = {

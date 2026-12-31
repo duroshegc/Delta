@@ -1,5 +1,6 @@
 import { ObjectId, type Db } from "mongodb";
 import { COLLECTIONS } from "../types/database";
+import type { Like } from "../types/matching";
 import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
 import type { AuditLog, ModerationCase, Report, StaffNote, TrustScore } from "../types/safety";
@@ -169,7 +170,9 @@ export class AdminService {
                 .sort({ createdAt: -1 })
                 .limit(20)
                 .toArray()
-            : [];
+            : withMessages
+              ? await this.commentFrom(report)
+              : [];
         const attached = await this.db
           .collection<Media>(COLLECTIONS.MEDIA)
           .find({ _id: { $in: messages.flatMap((message) => message.mediaIds ?? []) } })
@@ -211,6 +214,16 @@ export class AdminService {
         };
       }),
     );
+  }
+
+  /** What the reported member wrote about a photo of the reporter, before they had a chat. */
+  private async commentFrom(report: Report): Promise<any[]> {
+    const likes = await this.db.collection<Like>(COLLECTIONS.LIKES)
+      .find({ fromUserId: report.reportedUserId, toUserId: report.reporterUserId, comment: { $exists: true } })
+      .toArray();
+    return likes.map((like) => ({
+      senderId: like.fromUserId, text: `About a photo: ${like.comment!.text}`, createdAt: like.createdAt,
+    }));
   }
 
   async describeSessions(sessions: any[]) {

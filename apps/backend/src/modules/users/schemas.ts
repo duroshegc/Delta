@@ -10,6 +10,7 @@ export const privacySettingsSchema = z.object({
   showOnlineStatus: z.boolean().optional(),
   showLastSeen: z.boolean().optional(),
   showDistance: z.boolean().optional(),
+  bestPhotoFirst: z.boolean().optional(),
   allowProfileViews: z.boolean().optional(),
 });
 

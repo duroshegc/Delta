@@ -40,6 +40,8 @@ export interface DiscoveryFilters {
   minCompletion?: number;
   /** Include verified profiles only */
   likedYou?: boolean;
+  /** The viewer may know who liked them, and so read what they wrote */
+  seesLikes?: boolean;
   verifiedOnly?: boolean;
 }
 
@@ -88,6 +90,8 @@ export interface DiscoveryCandidate {
   };
   /** Match score (0-100) */
   matchScore: number;
+  /** What they wrote about a photo of the viewer. Only for viewers who may see who liked them. */
+  comment?: { text: string; photoUrl?: string };
 }
 
 /**

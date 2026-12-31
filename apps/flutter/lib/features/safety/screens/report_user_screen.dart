@@ -7,6 +7,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/primary_button.dart';
+import '../../discovery/discovery_provider.dart';
 import '../safety_api.dart';
 
 class ReportUserScreen extends ConsumerStatefulWidget {
@@ -15,6 +16,7 @@ class ReportUserScreen extends ConsumerStatefulWidget {
     required this.userId,
     this.matchId,
     this.liveSessionId,
+    this.fromDeck = false,
   });
 
   final String userId;
@@ -22,6 +24,9 @@ class ReportUserScreen extends ConsumerStatefulWidget {
 
   /// Set when they met on a call.
   final String? liveSessionId;
+
+  /// They were on a card in Discover.
+  final bool fromDeck;
 
   @override
   ConsumerState<ReportUserScreen> createState() => _ReportUserScreenState();
@@ -47,7 +52,15 @@ class _ReportUserScreenState extends ConsumerState<ReportUserScreen> {
     super.dispose();
   }
 
-  void _leave() => context.go(widget.liveSessionId == null ? '/matches' : '/live');
+  void _leave() {
+    // Without whoever was just blocked.
+    if (widget.fromDeck) ref.read(discoveryProvider.notifier).load();
+    context.go(widget.fromDeck
+        ? '/discover'
+        : widget.liveSessionId == null
+            ? '/matches'
+            : '/live');
+  }
 
   Future<void> _submit() async {
     final reason = _selected;

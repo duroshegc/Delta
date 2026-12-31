@@ -112,9 +112,9 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     }
   }
 
-  Future<void> _handleSwipe(SwipeDirection direction) async {
+  Future<void> _handleSwipe(SwipeDirection direction, {PhotoComment? comment}) async {
     try {
-      await ref.read(discoveryProvider.notifier).swipe(direction);
+      await ref.read(discoveryProvider.notifier).swipe(direction, comment: comment);
       if (mounted && direction == SwipeDirection.superLike) {
         ref.read(walletProvider.notifier).load();
       }
@@ -262,6 +262,8 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                                       card: entry.value,
                                       isTop: isTop,
                                       onSwipe: _handleSwipe,
+                                      onComment: (comment) =>
+                                          _handleSwipe(SwipeDirection.like, comment: comment),
                                       confirmSuperLike: () =>
                                           confirmSuperLike(context, ref, entry.value.displayName),
                                       externalAction: isTop ? _externalAction : null,

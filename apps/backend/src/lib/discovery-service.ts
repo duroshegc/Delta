@@ -17,6 +17,7 @@ import { calculateDistance, hasKnownLocation } from "./profile-service";
 import { logger } from "../config/logger";
 import { collaborativeScores, diverseTop, reciprocalScores } from "./recommendations";
 import { STANDARD_WEIGHTS, recordDecision, recordShown, scoreOf, weightsFor, type Signals } from "./ranking-model";
+import { putBestFirst } from "./best-photo";
 import { relatedInterests } from "./related-interests";
 import { topicAffinity } from "./topic-affinity";
 import { NEUTRAL_TASTE, tasteGraph } from "./taste-groups";
@@ -110,7 +111,7 @@ export class DiscoveryService {
       // Fetch media only for finalists.
       const userIds = profiles.map((p) => p.userId);
       const graph = this.db ? await tasteGraph(this.db) : null;
-      const [hidingDistance, signals, affinity, links, { weights, arm, trials }, incoming] = await Promise.all([
+      const [hidingDistance, signals, affinity, links, { weights, arm, trials, stopped }, incoming] = await Promise.all([
         this.getUsersHidingDistance(userIds),
         this.rankInterests(currentUserId, profiles, history, passes, blockedUserIds),
         this.db ? topicAffinity(this.db) : undefined,
@@ -122,7 +123,7 @@ export class DiscoveryService {
             toUserId: currentUserId,
             status: "active",
           })
-          .project<Pick<Like, "fromUserId">>({ fromUserId: 1 })
+          .project<Pick<Like, "fromUserId" | "comment">>({ fromUserId: 1, comment: 1 })
           .toArray(),
       ]);
 
@@ -164,18 +165,20 @@ export class DiscoveryService {
         return { profile, interests: profile.interests, priority, matchScore, distance, values };
       });
       const selected = diverseTop(ranked, (item) => item.priority, limit);
-      const [media] = await Promise.all([
-        this.getMediaForProfiles(selected.map((item) => item.profile.userId)),
-        // People who liked them already say little about taste.
-        refresh && this.db && !filters.likedYou
-          ? recordShown(this.db, currentUserId, arm, selected.map((item) => ({
-              candidate: item.profile.userId, signals: item.values,
-            })), trials)
-          : undefined,
-      ]);
+      const media = await this.getMediaForProfiles(selected.map((item) => item.profile.userId));
+      // People who liked them already say little about taste.
+      if (refresh && this.db && !filters.likedYou) {
+        const first = stopped.includes("bestPhoto") ? undefined
+          : await putBestFirst(this.db, currentUserId, media, selected.map((item) => item.profile.userId));
+        await recordShown(this.db, currentUserId, arm, selected.map((item) => ({
+          candidate: item.profile.userId, signals: item.values, first: first?.get(String(item.profile.userId)),
+        })), trials);
+      }
       const candidates = selected.map(({ profile, distance, matchScore }) =>
         this.profileToCandidate(profile, media.get(String(profile.userId)) ?? [], distance, matchScore),
       );
+
+      if (filters.seesLikes) await this.addComments(currentUserId, candidates, incoming);
 
       // Generate cursor for pagination
       const nextCursor =
@@ -191,6 +194,24 @@ export class DiscoveryService {
     } catch (error) {
       logger.error({ error, filters }, "Failed to get discovery feed");
       throw error;
+    }
+  }
+
+  /** What people wrote about the viewer's photos when they liked them. */
+  private async addComments(
+    viewer: ObjectId, candidates: DiscoveryCandidate[], likes: Pick<Like, "fromUserId" | "comment">[],
+  ) {
+    const written = new Map(likes.flatMap(({ fromUserId, comment }) =>
+      comment ? [[String(fromUserId), comment] as const] : []));
+    if (!written.size) return;
+    const photos = await this.mediaCollection
+      .find({ _id: { $in: [...written.values()].map((c) => c.photoId) }, userId: viewer, moderationStatus: "approved" })
+      .toArray();
+    for (const candidate of candidates) {
+      const comment = written.get(candidate.userId);
+      if (!comment) continue;
+      const photoUrl = photos.find((photo) => photo._id.equals(comment.photoId))?.url;
+      candidate.comment = { text: comment.text, ...(photoUrl ? { photoUrl } : {}) };
     }
   }
 
@@ -437,7 +458,7 @@ export class DiscoveryService {
         mediaType: { $in: ["profile_image", "profile_video"] },
         moderationStatus: "approved",
       })
-      .sort({ createdAt: 1, _id: 1 }) // The first photo is the cover everywhere
+      .sort({ createdAt: 1, _id: 1 }) // The first photo is the cover, except where best-photo.ts tries another
       .toArray();
 
     const mediaMap = new Map<string, Media[]>();

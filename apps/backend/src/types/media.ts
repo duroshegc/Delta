@@ -36,6 +36,10 @@ export interface Media {
   /** How often it could not be fetched to compare */
   matchTries?: number;
 
+  /** How often it came first on a card that someone decided on, and how often they liked it */
+  timesFirst?: number;
+  likesFirst?: number;
+
   // Moderation
   moderationStatus: ModerationStatus;
   moderationNotes?: string;

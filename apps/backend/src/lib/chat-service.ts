@@ -19,7 +19,7 @@ import type {
   Reaction,
 } from "../types/chat";
 import type { LiveSession } from "../types/live-match";
-import type { Match } from "../types/matching";
+import type { Like, Match } from "../types/matching";
 import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
 import { UNVERIFIED_MESSAGES } from "./verification-service";
@@ -103,6 +103,51 @@ export class ChatService {
     }
 
     return conversation;
+  }
+
+  /** What these two wrote about each other's photos with their likes opens the chat. */
+  async deliverComments(conversation: Conversation, now = new Date()): Promise<void> {
+    const likes = this.db.collection<Like>(COLLECTIONS.LIKES);
+    const [a, b] = conversation.participants as [ObjectId, ObjectId];
+    const waiting = await likes
+      .find({
+        $or: [{ fromUserId: a, toUserId: b }, { fromUserId: b, toUserId: a }],
+        status: "active",
+        comment: { $exists: true },
+      })
+      .sort({ createdAt: 1 })
+      .toArray();
+    for (const [index, { _id }] of waiting.entries()) {
+      // Taken off the like first, so that two likes at once do not send it twice.
+      const like = await likes.findOneAndUpdate(
+        { _id, comment: { $exists: true } },
+        { $unset: { comment: "" } },
+        { returnDocument: "before" },
+      );
+      if (!like?.comment) continue;
+      const { photoId, text } = like.comment;
+      // One after the other, in the order they were written.
+      const at = new Date(now.getTime() + index);
+      const message: Message = {
+        _id: new ObjectId(),
+        conversationId: conversation._id,
+        matchId: conversation.matchId,
+        senderId: like.fromUserId,
+        recipientIds: [like.toUserId],
+        type: "text",
+        text,
+        mediaIds: [],
+        aboutPhotoId: photoId,
+        moderationStatus: "approved",
+        deliveryStatus: "sent",
+        readBy: [like.fromUserId],
+        createdAt: at,
+        updatedAt: at,
+      };
+      await this.messagesCollection.insertOne(message);
+      await this.updateConversation(conversation, message._id, like.fromUserId, message.recipientIds, text, at);
+      liveMatchEvents.publishMessage(await this.messageToListItem(message));
+    }
   }
 
   async listConversations(
@@ -208,6 +253,8 @@ export class ChatService {
     if (own?.verificationStatus !== "verified") {
       const sent = await this.messagesCollection.countDocuments({
         senderId, createdAt: { $gte: new Date(Date.now() - 86_400_000) },
+        // Sent with a like, which has its own limit.
+        aboutPhotoId: { $exists: false },
       });
       if (sent >= UNVERIFIED_MESSAGES) {
         throw new ConflictError(
@@ -506,6 +553,22 @@ export class ChatService {
     text: string,
     now: Date,
   ): Promise<void> {
+    await this.updateConversation(conversation, messageId, senderId, recipientIds, text, now);
+    // Shows which matches talk, so a comment that came with a like does not count.
+    await this.matchesCollection.updateOne(
+      { _id: conversation.matchId },
+      { $set: { lastMessageAt: now, updatedAt: now }, $addToSet: { writers: senderId } },
+    );
+  }
+
+  private async updateConversation(
+    conversation: Conversation,
+    messageId: ObjectId,
+    senderId: ObjectId,
+    recipientIds: ObjectId[],
+    text: string,
+    now: Date,
+  ): Promise<void> {
     const unreadIncrements = Object.fromEntries(
       recipientIds.map((recipientId) => [
         `unreadCounts.${recipientId.toString()}`,
@@ -525,11 +588,6 @@ export class ChatService {
         },
         $inc: unreadIncrements,
       },
-    );
-
-    await this.matchesCollection.updateOne(
-      { _id: conversation.matchId },
-      { $set: { lastMessageAt: now, updatedAt: now }, $addToSet: { writers: senderId } },
     );
   }
 
@@ -595,6 +653,9 @@ export class ChatService {
           .find({ _id: { $in: message.mediaIds } })
           .toArray()
       : [];
+    const aboutPhoto = message.aboutPhotoId && !deleted
+      ? await this.mediaCollection.findOne({ _id: message.aboutPhotoId, moderationStatus: "approved" })
+      : null;
     const mediaById = new Map(media.map((item) => [item._id.toString(), item]));
     const fallback = deleted
       ? UNSENT
@@ -612,6 +673,7 @@ export class ChatService {
       ...(fallback ? { textIsFallback: true } : {}),
       ...(deleted ? { deleted } : {}),
       ...(message.replyToId && !deleted ? { replyTo: await this.getQuote(message.replyToId) } : {}),
+      ...(aboutPhoto ? { aboutPhoto: { id: aboutPhoto._id.toString(), url: aboutPhoto.url } } : {}),
       reactions: deleted
         ? []
         : Object.entries(message.reactions ?? {}).map(([userId, emoji]) => ({ userId, emoji })),
@@ -741,7 +803,7 @@ export function startUnsentPurge(db: Db): () => void {
   return runEvery(db, "unsent-messages", DAY_MS / 4, () => purgeUnsent(db));
 }
 
-function moderateMessageText(text?: string): {
+export function moderateMessageText(text?: string): {
   status: ModerationStatus;
   reasons?: string[];
 } {

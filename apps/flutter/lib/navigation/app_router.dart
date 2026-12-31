@@ -92,7 +92,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         branches: [
           StatefulShellBranch(
             routes: [
-              _Screen(path: '/discover', builder: (_, _) => const DiscoveryScreen()),
+              _Screen(
+                path: '/discover',
+                builder: (_, _) => const DiscoveryScreen(),
+                routes: [
+                  _Screen(
+                    path: 'report/:userId',
+                    builder: (_, state) => ReportUserScreen(
+                      userId: state.pathParameters['userId']!,
+                      fromDeck: true,
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
           StatefulShellBranch(

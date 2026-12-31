@@ -5,8 +5,8 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/languages.dart';
 import '../../../shared/widgets/info_chip.dart';
-import '../../../shared/widgets/network_photo.dart';
 import '../../../shared/widgets/interest_picker.dart';
+import '../../discovery/widgets/photo_comment.dart';
 import '../profile_models.dart';
 
 /// A profile the way people read it: the bio and interests, then answers and photos. Used for your own profile and for everyone else's.
@@ -21,6 +21,7 @@ class ProfileStory extends StatelessWidget {
     this.onEditInterests,
     this.languages = const [],
     this.onEditLanguages,
+    this.onCommentPhoto,
   });
 
   final VoidCallback? onEditInterests;
@@ -31,6 +32,9 @@ class ProfileStory extends StatelessWidget {
 
   /// Every photo after the cover.
   final List<String> photoUrls;
+
+  /// With the index in [photoUrls]. Null when these photos cannot be commented on.
+  final ValueChanged<int>? onCommentPhoto;
   final List<String> interests;
   final List<String> sharedInterests;
 
@@ -93,7 +97,13 @@ class ProfileStory extends StatelessWidget {
           if (i < photoUrls.length)
             ClipRRect(
               borderRadius: BorderRadius.circular(AppRadius.lg),
-              child: AspectRatio(aspectRatio: 0.9, child: NetworkPhoto(photoUrls[i])),
+              child: AspectRatio(
+                aspectRatio: 0.9,
+                child: CommentablePhoto(
+                  photoUrls[i],
+                  onComment: onCommentPhoto == null ? null : () => onCommentPhoto!(i),
+                ),
+              ),
             ),
         ],
       ],

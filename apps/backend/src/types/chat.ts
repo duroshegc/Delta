@@ -37,6 +37,8 @@ export interface Message {
   callSessionId?: string;
   /** The message this one answers, in the same conversation */
   replyToId?: ObjectId;
+  /** The profile photo this comment came with a like for. Not in mediaIds: it is not the sender's. */
+  aboutPhotoId?: ObjectId;
   /** One emoji per person, by user id */
   reactions?: Record<string, string>;
   /** Unsent. Kept for a while in case someone reports it; see purgeUnsent. */
@@ -89,6 +91,8 @@ export interface MessageListItem {
   textIsFallback?: boolean;
   deleted?: boolean;
   replyTo?: { id: string; senderId: string; type: MessageType; text?: string; mediaType?: string };
+  /** Only on a comment about a profile photo, while its owner still has it */
+  aboutPhoto?: { id: string; url: string };
   reactions: { userId: string; emoji: string }[];
   media: {
     id: string;

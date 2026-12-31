@@ -25,6 +25,8 @@ export interface Like {
   toUserId: ObjectId;
   type: LikeType;
   status: LikeStatus;
+  /** What they wrote about a photo of the other. Becomes a message, and leaves here, once they match. */
+  comment?: { photoId: ObjectId; text: string };
   createdAt: Date;
   updatedAt: Date;
 }

@@ -7,10 +7,21 @@ import { z } from "zod";
 import { ObjectId } from "mongodb";
 import { objectIdSchema } from "../../schemas/common";
 
+/** The app counts down to the same number. */
+export const MAX_COMMENT = 150;
+
 export const createLikeSchema = z.object({
   targetUserId: objectIdSchema,
   agreedCost: z.literal(3).optional(),
   type: z.enum(["like", "super_like"]).optional().default("like"),
+  comment: z.object({
+    photoId: objectIdSchema,
+    // Counted as people see them: some emoji are many characters long.
+    text: z.string().trim().min(1).max(2000).refine(
+      (text) => [...new Intl.Segmenter().segment(text)].length <= MAX_COMMENT,
+      { message: `A comment can have up to ${MAX_COMMENT} characters` },
+    ),
+  }).optional(),
 });
 
 export const matchesQuerySchema = z.object({

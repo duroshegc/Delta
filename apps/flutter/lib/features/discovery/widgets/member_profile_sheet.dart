@@ -1,19 +1,27 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../shared/widgets/info_chip.dart';
-import '../../../shared/widgets/network_photo.dart';
 import '../../profile/profile_models.dart';
 import '../../profile/shared_interests.dart';
 import '../../profile/widgets/profile_story.dart';
 import '../discovery_provider.dart';
+import 'photo_comment.dart';
 
 /// Shows someone's whole profile: every photo, their bio, prompts and interests.
-Future<void> showMemberProfile(BuildContext context, DiscoveryCard card) {
-  return showModalBottomSheet<void>(
+///
+/// [fromDeck] is for someone the member can still like. It returns the comment
+/// they wrote on a photo, if any.
+Future<PhotoComment?> showMemberProfile(
+  BuildContext context,
+  DiscoveryCard card, {
+  bool fromDeck = false,
+}) {
+  return showModalBottomSheet<PhotoComment>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -28,16 +36,28 @@ Future<void> showMemberProfile(BuildContext context, DiscoveryCard card) {
       initialChildSize: 0.92,
       minChildSize: 0.5,
       maxChildSize: 1,
-      builder: (_, controller) => _MemberProfile(card: card, controller: controller),
+      builder: (_, controller) => _MemberProfile(
+        card: card,
+        controller: controller,
+        onReport: fromDeck ? () => context.go('/discover/report/${card.userId}') : null,
+      ),
     ),
   );
 }
 
 class _MemberProfile extends ConsumerWidget {
-  const _MemberProfile({required this.card, required this.controller});
+  const _MemberProfile({required this.card, required this.controller, this.onReport});
 
   final DiscoveryCard card;
   final ScrollController controller;
+
+  /// Set in the deck, where photos can be commented on too.
+  final VoidCallback? onReport;
+
+  Future<void> _comment(BuildContext context, DiscoveryPhoto photo) async {
+    final comment = await writePhotoComment(context, card, photo);
+    if (comment != null && context.mounted) Navigator.pop(context, comment);
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -50,7 +70,13 @@ class _MemberProfile extends ConsumerWidget {
           padding: const EdgeInsets.only(bottom: AppSpacing.xxxl),
           children: [
             if (photos.isNotEmpty)
-              AspectRatio(aspectRatio: 0.85, child: NetworkPhoto(photos.first.url)),
+              AspectRatio(
+                aspectRatio: 0.85,
+                child: CommentablePhoto(
+                  photos.first.url,
+                  onComment: onReport == null ? null : () => _comment(context, photos.first),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.xl),
               child: Column(
@@ -83,6 +109,10 @@ class _MemberProfile extends ConsumerWidget {
                         InfoChip(card.city!, icon: Icons.place_outlined),
                     ],
                   ),
+                  if (card.comment case final comment?) ...[
+                    const SizedBox(height: AppSpacing.lg),
+                    ReceivedComment(comment),
+                  ],
                   if (shared.isNotEmpty) ...[
                     const SizedBox(height: AppSpacing.lg),
                     _SharedCard(shared),
@@ -92,10 +122,25 @@ class _MemberProfile extends ConsumerWidget {
                     bio: card.bio,
                     prompts: card.prompts,
                     photoUrls: [for (final photo in photos.skip(1)) photo.url],
+                    onCommentPhoto: onReport == null
+                        ? null
+                        : (index) => _comment(context, photos[index + 1]),
                     interests: card.interests,
                     languages: card.languages,
                     sharedInterests: shared,
                   ),
+                  if (onReport != null) ...[
+                    const SizedBox(height: AppSpacing.xl),
+                    Center(
+                      child: TextButton(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          onReport!();
+                        },
+                        child: Text('Report or block', style: TextStyle(color: AppColors.danger)),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

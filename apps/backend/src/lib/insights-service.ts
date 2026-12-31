@@ -94,6 +94,7 @@ export class InsightsService {
           const result = arms?.[name];
           return {
             goodRate: share(result?.good ?? 0, result?.total ?? 0),
+            likeRate: share(result?.likes ?? 0, result?.total ?? 0),
             badRate: share(result?.bad ?? 0, result?.total ?? 0),
             returnRate: share(result?.returned ?? 0, result?.members ?? 0),
           };
@@ -112,7 +113,7 @@ export class InsightsService {
           learned: arm("learned"),
           control: arm("holdout"),
           related: trial("related"),
-          ...(id === "discovery" ? { taste: trial("taste") } : {}),
+          ...(id === "discovery" ? { taste: trial("taste"), bestPhoto: trial("bestPhoto") } : {}),
         };
       }),
     );
@@ -225,7 +226,8 @@ export class InsightsService {
     ]);
     const messages = await this.db
       .collection(COLLECTIONS.MESSAGES)
-      .find({ conversationId: { $in: conversations.map((item) => item._id) } })
+      // A comment that came with a like is not yet a word in the chat.
+      .find({ conversationId: { $in: conversations.map((item) => item._id) }, aboutPhotoId: { $exists: false } })
       .sort({ createdAt: -1 })
       .limit(20_000)
       .project<{ conversationId: ObjectId; senderId: ObjectId }>({ conversationId: 1, senderId: 1 })

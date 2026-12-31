@@ -14,6 +14,7 @@ import '../../profile/shared_interests.dart';
 import '../../../shared/languages.dart';
 import '../discovery_provider.dart';
 import 'member_profile_sheet.dart';
+import 'photo_comment.dart';
 
 class SwipeCard extends ConsumerStatefulWidget {
   const SwipeCard({
@@ -21,6 +22,7 @@ class SwipeCard extends ConsumerStatefulWidget {
     required this.card,
     required this.isTop,
     required this.onSwipe,
+    this.onComment,
     this.confirmSuperLike,
     this.externalAction,
     this.onExternalActionConsumed,
@@ -29,6 +31,9 @@ class SwipeCard extends ConsumerStatefulWidget {
   final DiscoveryCard card;
   final bool isTop;
   final ValueChanged<SwipeDirection> onSwipe;
+
+  /// A like with a comment on a photo. Called instead of [onSwipe].
+  final ValueChanged<PhotoComment>? onComment;
 
   /// Asked before a Super Like, which costs delts. The card returns on false.
   final Future<bool> Function()? confirmSuperLike;
@@ -47,6 +52,7 @@ class _SwipeCardState extends ConsumerState<SwipeCard> with SingleTickerProvider
   SwipeDirection? _pendingDirection;
   int _photo = 0;
   bool _asking = false;
+  PhotoComment? _comment;
 
   @override
   void initState() {
@@ -61,7 +67,11 @@ class _SwipeCardState extends ConsumerState<SwipeCard> with SingleTickerProvider
         if (status == AnimationStatus.completed && _pendingDirection != null) {
           final dir = _pendingDirection!;
           _pendingDirection = null;
-          widget.onSwipe(dir);
+          final comment = _comment;
+          // Back in place, for when it could not be sent and the card returns at once.
+          _comment = null;
+          _offset = Offset.zero;
+          comment == null ? widget.onSwipe(dir) : widget.onComment?.call(comment);
         }
       });
   }
@@ -114,6 +124,19 @@ class _SwipeCardState extends ConsumerState<SwipeCard> with SingleTickerProvider
     _pendingDirection = direction;
     _anim.forward(from: 0);
   }
+
+  /// The card leaves with a like, as after a swipe.
+  void _send(PhotoComment? comment) {
+    if (comment == null || !mounted || _pendingDirection != null) return;
+    _comment = comment;
+    _flyOff(SwipeDirection.like);
+  }
+
+  Future<void> _writeComment() async =>
+      _send(await writePhotoComment(context, widget.card, widget.card.photos[_photo]));
+
+  Future<void> _openProfile() async =>
+      _send(await showMemberProfile(context, widget.card, fromDeck: widget.onComment != null));
 
   void _snapBack() {
     _startOffset = _offset;
@@ -284,6 +307,10 @@ class _SwipeCardState extends ConsumerState<SwipeCard> with SingleTickerProvider
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (card.comment case final comment?) ...[
+          ReceivedComment(comment),
+          const SizedBox(height: AppSpacing.md),
+        ],
         Row(
           children: [
             Expanded(
@@ -309,9 +336,13 @@ class _SwipeCardState extends ConsumerState<SwipeCard> with SingleTickerProvider
                 ],
               ),
             ),
+            if (widget.onComment != null && card.photos.isNotEmpty) ...[
+              PhotoCommentButton(onPressed: widget.isTop ? _writeComment : null),
+              const SizedBox(width: AppSpacing.sm),
+            ],
             IconButton(
               tooltip: 'View full profile',
-              onPressed: widget.isTop ? () => showMemberProfile(context, card) : null,
+              onPressed: widget.isTop ? _openProfile : null,
               style: IconButton.styleFrom(
                 backgroundColor: const Color(0x38FFFFFF),
                 foregroundColor: AppColors.white,

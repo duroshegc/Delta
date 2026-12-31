@@ -66,6 +66,11 @@ export const mockAnalytics: Analytics = {
         used: { goodRate: 0.021, badRate: 0.002, returnRate: 0.46 },
         control: { goodRate: 0.019, badRate: 0.002, returnRate: 0.45 },
       },
+      bestPhoto: {
+        status: "on",
+        used: { goodRate: 0.022, likeRate: 0.29, badRate: 0.002, returnRate: null },
+        control: { goodRate: 0.019, likeRate: 0.25, badRate: 0.002, returnRate: null },
+      },
     },
     calls: {
       status: "standard",

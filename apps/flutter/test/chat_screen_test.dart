@@ -135,6 +135,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('a comment on a photo says which photo it is about', (tester) async {
+    await open(tester, [
+      const ChatMessage(id: 'm1', matchId: 'c1', isMine: true, text: 'Nice dog', sentAt: '2026-12-23T10:01:00Z',
+          aboutPhotoUrl: 'https://img/ada'),
+      const ChatMessage(id: 'm2', matchId: 'c1', isMine: false, text: 'Great smile', sentAt: '2026-12-23T10:02:00Z',
+          aboutPhotoUrl: 'https://img/me'),
+    ]);
+    expect(find.text("About Ada's photo"), findsOneWidget);
+    expect(find.text('About your photo'), findsOneWidget);
+    expect(find.text('Great smile'), findsOneWidget);
+  });
+
   testWidgets('answers a message, and says so while writing', (tester) async {
     await open(tester, [_say('m1', 'Tea or coffee?')]);
     await tester.longPress(find.text('Tea or coffee?'));

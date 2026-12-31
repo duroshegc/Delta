@@ -7,6 +7,7 @@ import '../../core/providers.dart';
 class UserPreferences {
   const UserPreferences({
     this.showDistance = true,
+    this.bestPhotoFirst = true,
     this.matches = true,
     this.messages = true,
     this.calls = true,
@@ -14,6 +15,9 @@ class UserPreferences {
   });
 
   final bool showDistance;
+
+  /// Others first see the photo that gets the most likes.
+  final bool bestPhotoFirst;
 
   /// What to be notified about
   final bool matches;
@@ -26,6 +30,7 @@ class UserPreferences {
     final notifications = json['notifications'] as Map<String, dynamic>?;
     return UserPreferences(
       showDistance: privacy?['showDistance'] != false,
+      bestPhotoFirst: privacy?['bestPhotoFirst'] != false,
       matches: notifications?['matches'] != false,
       messages: notifications?['messages'] != false,
       calls: notifications?['liveMatch'] != false,

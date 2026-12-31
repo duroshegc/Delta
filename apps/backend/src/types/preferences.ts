@@ -14,6 +14,8 @@ export interface UserPreferences {
     showOnlineStatus: boolean;
     showLastSeen: boolean;
     showDistance: boolean;
+    /** Show the photo that gets the most likes first. On unless it is false. */
+    bestPhotoFirst?: boolean;
     allowProfileViews: boolean;
   };
 
@@ -55,6 +57,7 @@ export const DEFAULT_PREFERENCES: Omit<
     showOnlineStatus: true,
     showLastSeen: true,
     showDistance: true,
+    bestPhotoFirst: true,
     allowProfileViews: true,
   },
   notifications: {

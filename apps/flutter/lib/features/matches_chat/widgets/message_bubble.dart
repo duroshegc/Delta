@@ -87,6 +87,25 @@ class MessageBubble extends StatelessWidget {
                                     color: color,
                                   ),
                                 ),
+                              if (message.aboutPhotoUrl case final url?)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(10, 10, 14, 0),
+                                  child: Row(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(AppRadius.sm),
+                                        child: SizedBox(width: 54, height: 68, child: NetworkPhoto(url)),
+                                      ),
+                                      const SizedBox(width: AppSpacing.md),
+                                      Flexible(
+                                        child: Text(
+                                          mine ? "About $theirName's photo" : 'About your photo',
+                                          style: AppTypography.label.copyWith(color: color),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               for (final media in message.media)
                                 media.isVoice
                                     ? VoiceNote(media, color: color)

@@ -196,7 +196,7 @@ describe("better outcomes", () => {
     const reported = await add();
     await db.collection(COLLECTIONS.REPORTS).insertOne({ reporterUserId: viewer, reportedUserId: reported, createdAt: now });
     const { arms } = await trainRanking(db as any, now);
-    assert.deepEqual(arms!.learned, { total: 6, good: 2, matches: 4, bad: 2 });
+    assert.deepEqual(arms!.learned, { total: 6, good: 2, matches: 4, likes: 6, bad: 2 });
   });
 
   it("knows when both people wrote", async () => {

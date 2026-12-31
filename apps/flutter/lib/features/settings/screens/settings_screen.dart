@@ -23,6 +23,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _showDistance = true;
+  bool _bestPhotoFirst = true;
   bool _matches = true;
   bool _messages = true;
   bool _calls = true;
@@ -46,6 +47,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         if (!mounted) return;
         setState(() {
           _showDistance = prefs.showDistance;
+          _bestPhotoFirst = prefs.bestPhotoFirst;
           _matches = prefs.matches;
           _messages = prefs.messages;
           _calls = prefs.calls;
@@ -200,6 +202,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   () => _showDistance = !v,
                 );
               }),
+              _toggle('Best photo first', _bestPhotoFirst, (v) {
+                _updatePref(
+                  {'privacy': {'bestPhotoFirst': v}},
+                  () => _bestPhotoFirst = v,
+                  () => _bestPhotoFirst = !v,
+                );
+              }, hint: 'On your card, others first see the photo that gets you the most likes.'),
               _navRow('Blocked users', () => context.push('/profile/blocked')),
               if (Env.hasFirebase) ...[
                 _toggle(

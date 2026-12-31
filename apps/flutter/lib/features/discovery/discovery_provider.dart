@@ -45,6 +45,17 @@ class DiscoveryPhoto {
   final String url;
 }
 
+/// What the member writes about someone's photo. It goes along with a like.
+class PhotoComment {
+  const PhotoComment({required this.photoId, required this.text});
+
+  /// Keep this in sync with MAX_COMMENT on the server.
+  static const maxLength = 150;
+
+  final String photoId;
+  final String text;
+}
+
 class DiscoveryCard {
   const DiscoveryCard({
     required this.userId,
@@ -60,6 +71,7 @@ class DiscoveryCard {
     this.prompts = const [],
     this.photos = const [],
     this.verified = false,
+    this.comment,
   });
 
   final String userId;
@@ -80,6 +92,10 @@ class DiscoveryCard {
   final List<ProfilePrompt> prompts;
   final List<DiscoveryPhoto> photos;
   final bool verified;
+
+  /// What they wrote about a photo of the member. The server only says so to
+  /// members who may see who liked them.
+  final ({String text, String? photoUrl})? comment;
 }
 
 String describePlace({String? city, String? country, double? km}) => [
@@ -167,6 +183,11 @@ class DiscoveryApi {
           .map((m) => DiscoveryPhoto(id: (m['id'] ?? '').toString(), url: (m['url'] ?? '').toString()))
           .toList(),
       verified: c['isVerified'] == true,
+      comment: switch (c['comment']) {
+        {'text': final String text} && final Map comment =>
+          (text: text, photoUrl: comment['photoUrl'] as String?),
+        _ => null,
+      },
     );
   }
 
@@ -203,7 +224,11 @@ class DiscoveryApi {
     return _normalize(res.data ?? const {});
   }
 
-  Future<SwipeResult> swipe(String targetUserId, SwipeDirection direction) async {
+  Future<SwipeResult> swipe(
+    String targetUserId,
+    SwipeDirection direction, {
+    PhotoComment? comment,
+  }) async {
     if (direction == SwipeDirection.pass) {
       await _client.dio.post<dynamic>('/discovery/pass', data: {'targetUserId': targetUserId});
       return (matched: false, likes: null);
@@ -215,6 +240,7 @@ class DiscoveryApi {
           'targetUserId': targetUserId,
           'type': direction == SwipeDirection.superLike ? 'super_like' : 'like',
           if (direction == SwipeDirection.superLike) 'agreedCost': superLikeCost,
+          if (comment != null) 'comment': {'photoId': comment.photoId, 'text': comment.text},
         },
       );
       return (
@@ -294,6 +320,9 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
   Timer? _newDay;
   DiscoveryCard? _lastPassed;
 
+  /// Comments that were not sent yet, by photo.
+  final drafts = <String, String>{};
+
   @override
   DiscoveryState build() {
     // Rebuild with empty state whenever the signed-in account changes, so one
@@ -304,6 +333,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     _feedback = 0;
     _seen.clear();
     _lastPassed = null;
+    drafts.clear();
     ref.onDispose(() => _newDay?.cancel());
     return const DiscoveryState();
   }
@@ -366,7 +396,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     }
   }
 
-  Future<void> swipe(SwipeDirection direction) async {
+  Future<void> swipe(SwipeDirection direction, {PhotoComment? comment}) async {
     if (state.cards.isEmpty) return;
     final account = _account;
     final top = state.cards.first;
@@ -381,8 +411,9 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     if (_seen.length > 100) _seen.remove(_seen.first);
 
     try {
-      final result = await ref.read(discoveryApiProvider).swipe(top.userId, direction);
+      final result = await ref.read(discoveryApiProvider).swipe(top.userId, direction, comment: comment);
       if (!ref.mounted || account != _account) return;
+      drafts.remove(comment?.photoId);
       _lastPassed = direction == SwipeDirection.pass ? top : _lastPassed;
       if (result.matched) {
         state = state.copyWith(lastMatch: top);

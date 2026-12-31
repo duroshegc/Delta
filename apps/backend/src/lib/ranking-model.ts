@@ -18,7 +18,9 @@ import { COLLECTIONS } from "../types/database";
 import { DEFAULT_RANKING_WEIGHTS } from "../types/discovery";
 import type { LiveSession } from "../types/live-match";
 import type { Match } from "../types/matching";
+import type { Media } from "../types/media";
 import { DAY_MS, dayOf } from "./activity";
+import { countFirst, type FirstPhoto } from "./best-photo";
 import { buildParticipantKey } from "./matching-service";
 import { checkTaste } from "./taste-groups";
 
@@ -53,9 +55,10 @@ export type Arm = "standard" | "learned" | "holdout";
 
 /**
  * Signals that have to show that they help. For each, another one in ten goes without it ("control"), unrelated to
- * the control group of the weights. Missing while it is off for everyone.
+ * the control group of the weights. Missing while it is off for everyone. "bestPhoto" is no signal: it is chosen
+ * per card which photo comes first, in best-photo.ts.
  */
-const TRIALS = ["related", "taste"] as const;
+const TRIALS = ["related", "taste", "bestPhoto"] as const;
 export type Trial = (typeof TRIALS)[number];
 export type Trials = Partial<Record<Trial, "used" | "control">>;
 
@@ -67,6 +70,8 @@ export interface ShownCard extends Trials {
   shownAt: Date;
   decidedAt?: Date;
   liked?: boolean;
+  /** Came first, where there was a choice */
+  photo?: ObjectId;
 }
 
 interface ArmResult {
@@ -75,6 +80,7 @@ interface ArmResult {
   /** Two-way chats or long calls between them, or calls that went well */
   good: number;
   matches: number;
+  likes: number;
   /** Ended in a block or a report */
   bad: number;
   /** Members seen 8 to 30 days ago, and how many were back within 7 days */
@@ -135,6 +141,8 @@ export interface Ranking {
   full: Values;
   arm: Arm;
   trials: Trials;
+  /** Those that did worse */
+  stopped: Trial[];
   typical?: number;
 }
 
@@ -142,7 +150,7 @@ export interface Ranking {
 export async function weightsFor(
   db: Db | undefined, id: ModelId, subject: ObjectId, off: Trial[] = [],
 ): Promise<Ranking> {
-  if (!db) return { weights: STANDARD[id], full: STANDARD[id], arm: "standard", trials: {} };
+  if (!db) return { weights: STANDARD[id], full: STANDARD[id], arm: "standard", trials: {}, stopped: [] };
   if (!cached.has(db)) cached.set(db, new Map());
   let entry = cached.get(db)!.get(id);
   if (!entry || Date.now() >= entry.expires) {
@@ -158,14 +166,15 @@ export async function weightsFor(
   const full = arm === "learned" ? model!.weights! : STANDARD[id];
   const weights = { ...full };
   const trials: Trials = {};
+  const stopped = TRIALS.filter((trial) => model?.trials?.[trial]?.stopped);
   for (const trial of TRIALS) {
     if (!(trial in STANDARD[id])) continue;
-    const on = !off.includes(trial) && !model?.trials?.[trial]?.stopped;
+    const on = !off.includes(trial) && !stopped.includes(trial);
     if (on) trials[trial] = goesWithout(subject, trial) ? "control" : "used";
     if (trials[trial] !== "used") weights[trial] = 0;
   }
   return {
-    weights, full, arm, trials,
+    weights, full, arm, trials, stopped,
     ...(arm === "learned" ? { typical: model!.typical } : {}),
   };
 }
@@ -173,18 +182,21 @@ export async function weightsFor(
 /** Remembers what was shown, and counts how many members saw each profile. */
 export async function recordShown(
   db: Db, viewer: ObjectId, arm: Arm,
-  cards: { candidate: ObjectId; signals: Signals }[], trials: Trials = {}, now = new Date(),
+  cards: { candidate: ObjectId; signals: Signals; first?: FirstPhoto }[], trials: Trials = {}, now = new Date(),
 ): Promise<void> {
   if (!cards.length) return;
   try {
     const result = await db.collection<ShownCard>(COLLECTIONS.SHOWN_CARDS).bulkWrite(
-      cards.map(({ candidate, signals }) => ({
+      cards.map(({ candidate, signals, first }) => ({
         updateOne: {
           filter: { viewer, candidate },
           update: {
-            $set: { signals, arm, shownAt: now, ...trials },
+            $set: { signals, arm, shownAt: now, ...trials, ...first },
             // Someone who comes round again gets a new decision.
-            $unset: { decidedAt: "", liked: "", ...Object.fromEntries(TRIALS.flatMap((trial) => (trials[trial] ? [] : [[trial, ""]]))) },
+            $unset: { decidedAt: "", liked: "", 
+              ...Object.fromEntries([...TRIALS, "photo"].filter((key) => !(key in { ...trials, ...first }))
+                .map((key) => [key, ""])),
+            },
           },
           upsert: true,
         },
@@ -205,8 +217,9 @@ export async function recordDecision(
   db: Db, viewer: ObjectId, candidate: ObjectId, liked: boolean, now = new Date(),
 ): Promise<void> {
   try {
-    await db.collection<ShownCard>(COLLECTIONS.SHOWN_CARDS)
-      .updateOne({ viewer, candidate }, { $set: { liked, decidedAt: now } });
+    const before = await db.collection<ShownCard>(COLLECTIONS.SHOWN_CARDS)
+      .findOneAndUpdate({ viewer, candidate }, { $set: { liked, decidedAt: now } }, { returnDocument: "before" });
+    if (!before?.decidedAt) await countFirst(db.collection<Media>(COLLECTIONS.MEDIA), before, liked);
   } catch (error) {
     logger.warn({ error }, "Could not record a decision");
   }
@@ -329,23 +342,24 @@ function stopReason({ learned, holdout }: Arms): RankingModel["stopped"] {
 }
 
 const emptyArms = () => {
-  const empty = (): ArmResult => ({ total: 0, good: 0, matches: 0, bad: 0 });
+  const empty = (): ArmResult => ({ total: 0, good: 0, matches: 0, likes: 0, bad: 0 });
   return { learned: empty(), holdout: empty() };
 };
 
 const trialArm = (use?: "used" | "control") => use && (use === "used" ? "learned" : "holdout");
-const emptyTrials = () => ({ related: emptyArms(), taste: emptyArms() }) satisfies Record<Trial, Arms>;
+const emptyTrials = () => ({ related: emptyArms(), taste: emptyArms(), bestPhoto: emptyArms() }) satisfies Record<Trial, Arms>;
 
 type Comparison = [Arms, keyof Arms | "standard" | undefined];
 
 /** Adds one outcome to each comparison it was part of. */
 function tally(
-  comparisons: Comparison[], outcome: Record<"match" | "good" | "bad", boolean>,
+  comparisons: Comparison[], outcome: Record<"liked" | "match" | "good" | "bad", boolean>,
 ) {
   for (const [arms, name] of comparisons) {
     if (!name || name === "standard") continue;
     const arm = arms[name];
     arm.total++;
+    if (outcome.liked) arm.likes++;
     if (outcome.match) arm.matches++;
     if (outcome.good) arm.good++;
     if (outcome.bad) arm.bad++;
@@ -450,7 +464,7 @@ export async function trainRanking(db: Db, now = new Date()): Promise<RankingMod
     const bad = broken.has(id);
     const good = Boolean(match) && !bad && (bothWrote(match) || talked.has(id));
     tally([[arms, card.arm], ...TRIALS.map((trial) => [trials[trial], trialArm(card[trial])] as Comparison)],
-      { match: Boolean(match), good, bad: Boolean(card.liked) && bad });
+      { liked: Boolean(card.liked), match: Boolean(match), good, bad: Boolean(card.liked) && bad });
     return {
       viewer: String(card.viewer),
       at: card.decidedAt!.getTime(),
@@ -462,7 +476,8 @@ export async function trainRanking(db: Db, now = new Date()): Promise<RankingMod
   });
   await Promise.all([
     countReturns(db, arms, "arm", now),
-    ...TRIALS.map((trial) => countReturns(db, trials[trial], trial, now)),
+    // Which photo came first differs per card, so it says nothing about who came back.
+    ...TRIALS.filter((trial) => trial !== "bestPhoto").map((trial) => countReturns(db, trials[trial], trial, now)),
   ]);
   return save(db, "discovery", examples, arms, trials, now);
 }
@@ -487,7 +502,7 @@ export async function trainCalls(db: Db, now = new Date()): Promise<RankingModel
     const seconds = session.durationSeconds ?? 0;
     const bad = broken.has(id);
     const good = !bad && (added || (seconds >= LONG_CALL_SECONDS && !decisions.includes("skip")));
-    tally([[arms, session.arm], [trials.related, trialArm(session.related)]], { match: added, good, bad });
+    tally([[arms, session.arm], [trials.related, trialArm(session.related)]], { liked: added, match: added, good, bad });
     // Neither short nor long, and nobody said anything: it could be either.
     if (!good && !bad && seconds >= SHORT_CALL_SECONDS && !decisions.includes("skip")) return [];
     return session.participants.map((member) => ({

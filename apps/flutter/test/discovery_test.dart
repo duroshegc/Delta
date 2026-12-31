@@ -62,6 +62,7 @@ class _FakeDiscovery implements DiscoveryApi {
   final int? serverLeft;
   final swipes = <(String, SwipeDirection)>[];
   final bought = <(Perk, String)>[];
+  final comments = <String>[];
   bool offline = false;
 
   @override
@@ -77,13 +78,29 @@ class _FakeDiscovery implements DiscoveryApi {
   }) async => (
         cards: [
           for (final name in ['Ben', 'Cleo', 'Dev', 'Eli', 'Fay'])
-            DiscoveryCard(userId: name, displayName: name, age: 30),
+            DiscoveryCard(
+              userId: name,
+              displayName: name,
+              age: 30,
+              photos: [
+                for (final i in [1, 2]) DiscoveryPhoto(id: '$name$i', url: 'https://img/$name$i'),
+              ],
+              comment: name == 'Cleo' ? (text: 'Nice dog', photoUrl: null) : null,
+            ),
         ],
         likes: _likes(left),
       );
 
   @override
-  Future<SwipeResult> swipe(String targetUserId, SwipeDirection direction) async {
+  Future<SwipeResult> swipe(
+    String targetUserId,
+    SwipeDirection direction, {
+    PhotoComment? comment,
+  }) async {
+    if (comment != null) {
+      comments.add('$targetUserId ${comment.photoId} ${comment.text}');
+      if (offline) throw Exception('No connection');
+    }
     swipes.add((targetUserId, direction));
     if (direction == SwipeDirection.pass) return (matched: false, likes: null);
     if (serverLeft == 0) throw OutOfLikesException(_likes(0));
@@ -210,6 +227,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.swipes, [('Ben', SwipeDirection.superLike)]);
     expect(find.text('Cleo, 30'), findsOneWidget);
+  });
+
+  testWidgets('a comment on a photo goes along with a like', (tester) async {
+    final api = _FakeDiscovery(5)..offline = true;
+    await open(tester, api);
+    final button = find.byTooltip('Comment on this photo');
+    final send = find.text('Send with a like');
+
+    // The photo that is on screen. Without a connection the text is not lost.
+    await tester.tapAt(tester.getCenter(find.byType(SwipeCard).last));
+    await tester.pumpAndSettle();
+    await tester.tap(button.hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(api.comments, isEmpty);
+    await tester.enterText(find.byType(TextField), ' Where is that? ');
+    await tester.pump();
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(api.comments, ['Ben Ben2 Where is that?']);
+    expect(find.text('Ben, 30'), findsOneWidget);
+
+    api.offline = false;
+    await tester.tapAt(tester.getCenter(find.byType(SwipeCard).last));
+    await tester.pumpAndSettle();
+    await tester.tap(button.hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Where is that?'), findsOneWidget);
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(api.swipes, [('Ben', SwipeDirection.like)]);
+
+    // What the next person wrote shows on their card, and their profile takes comments too.
+    expect(find.textContaining('Nice dog'), findsOneWidget);
+    await tester.tap(find.byTooltip('View full profile').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Nice dog'), findsNWidgets(2));
+    await tester.tap(button.hitTestable().first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Same dog?');
+    await tester.pump();
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(api.comments.last, 'Cleo Cleo1 Same dog?');
+    expect(find.text('Dev, 30'), findsOneWidget);
   });
 
   testWidgets('undo brings the last person back, and a retry repeats the same request', (tester) async {

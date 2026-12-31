@@ -125,7 +125,10 @@ export async function behaviourOf(db: Db, userIds: ObjectId[], now = new Date())
     db.collection<Pass>(COLLECTIONS.PASSES).find({ fromUserId: { $in: userIds }, passedAt: recent })
       .project<Pick<Pass, "fromUserId" | "passedAt">>({ fromUserId: 1, passedAt: 1 }).toArray(),
     db.collection<Message>(COLLECTIONS.MESSAGES)
-      .find({ senderId: { $in: userIds }, createdAt: recent, type: { $ne: "call" } })
+      // A comment that came with a like was sent when both liked each other, not when it was written.
+      .find({
+        senderId: { $in: userIds }, createdAt: recent, type: { $ne: "call" }, aboutPhotoId: { $exists: false },
+      })
       .project<Pick<Message, "senderId" | "matchId" | "createdAt">>({ senderId: 1, matchId: 1, createdAt: 1 })
       .toArray(),
   ]);

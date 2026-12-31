@@ -12,6 +12,7 @@ import { logger } from "../config/logger";
 import { COLLECTIONS } from "../types/database";
 import type { Conversation, Message } from "../types/chat";
 import type { LiveSession } from "../types/live-match";
+import type { Like } from "../types/matching";
 import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
 import type { Block, Report, ScamRisk, ScamSign } from "../types/safety";
@@ -114,12 +115,22 @@ export class ScamRiskService {
       .limit(MAX_MESSAGES)
       .toArray();
     messages.reverse();
+    // Comments that still wait for a like back. They cannot ask for money or contact details.
+    const comments = await this.db.collection<Like>(COLLECTIONS.LIKES)
+      .find({ fromUserId: userId, createdAt: { $gte: from }, comment: { $exists: true } })
+      .toArray();
     const [conversations, recipients] = await Promise.all([
       this.db.collection<Conversation>(COLLECTIONS.CONVERSATIONS)
         .find({ _id: { $in: unique(messages.map((message) => message.conversationId)) } })
         .toArray(),
       this.db.collection<Profile>(COLLECTIONS.PROFILES)
-        .find({ userId: { $in: unique(messages.flatMap((message) => message.recipientIds)) } })
+        .find({
+          userId: {
+            $in: unique([
+              ...messages.flatMap((message) => message.recipientIds), ...comments.map((like) => like.toUserId),
+            ]),
+          },
+        })
         .toArray(),
     ]);
     const started = new Map(conversations.map((item) => [String(item._id), item.createdAt]));
@@ -130,6 +141,14 @@ export class ScamRiskService {
     const money = new Set<string>();
     const templates = new Map<string, { to: Set<string>; pushy: boolean; first: ObjectId }>();
     const examples: ObjectId[] = [];
+    const addTemplate = (text: string, to: string, id: ObjectId, pushy: boolean) => {
+      const template = templateOf(text, names.get(to));
+      if (!template) return;
+      const known = templates.get(template) ?? { to: new Set(), pushy: false, first: id };
+      known.to.add(to);
+      known.pushy ||= pushy;
+      templates.set(template, known);
+    };
     for (const message of messages) {
       const chat = String(message.conversationId);
       const to = String(message.recipientIds[0] ?? chat);
@@ -142,13 +161,9 @@ export class ScamRiskService {
       if (leaves) leaving.add(to);
       if (asks) money.add(to);
       if (leaves || asks) examples.push(message._id);
-      const template = templateOf(message.text, names.get(to));
-      if (!template) continue;
-      const known = templates.get(template) ?? { to: new Set(), pushy: false, first: message._id };
-      known.to.add(to);
-      known.pushy ||= leaves || asks;
-      templates.set(template, known);
+      addTemplate(message.text, to, message._id, leaves || asks);
     }
+    for (const like of comments) addTemplate(like.comment!.text, String(like.toUserId), like._id, false);
     const [most] = [...templates.values()].sort((a, b) => b.to.size - a.to.size);
     const copies = most?.to.size ?? 0;
     const signs: ScamSign[] = [
@@ -247,12 +262,15 @@ export class ScamRiskService {
   async list(limit: number) {
     const risks = await this.risks.find({ open: true }).sort({ score: -1 }).limit(limit).toArray();
     const ids = risks.map((risk) => risk.userId);
-    const [users, profiles, messages, photos] = await Promise.all([
+    const [users, profiles, messages, comments, photos] = await Promise.all([
       this.db.collection(COLLECTIONS.USERS).find({ _id: { $in: ids } }).toArray(),
       this.db.collection<Profile>(COLLECTIONS.PROFILES).find({ userId: { $in: ids } }).toArray(),
       // Looked up now, not copied, so that they go when the account goes.
       this.db.collection<Message>(COLLECTIONS.MESSAGES)
         .find({ _id: { $in: risks.flatMap((risk) => risk.messageIds) } })
+        .toArray(),
+      this.db.collection<Like>(COLLECTIONS.LIKES)
+        .find({ _id: { $in: risks.flatMap((risk) => risk.messageIds) }, comment: { $exists: true } })
         .toArray(),
       samePhotoOwners(this.db, ids),
     ]);
@@ -269,9 +287,14 @@ export class ScamRiskService {
           verified: profile?.verificationStatus === "verified",
           score: Math.min(100, risk.score),
           signs: risk.signs,
-          messages: messages
-            .filter((message) => String(message.senderId) === id)
-            .map((message) => ({ text: message.text ?? "", createdAt: message.createdAt })),
+          messages: [
+            ...messages
+              .filter((message) => String(message.senderId) === id)
+              .map((message) => ({ text: message.text ?? "", createdAt: message.createdAt })),
+            ...comments
+              .filter((like) => String(like.fromUserId) === id)
+              .map((like) => ({ text: like.comment!.text, createdAt: like.createdAt })),
+          ],
           samePhotos: photos.get(id) ?? [],
           updatedAt: risk.updatedAt,
         };
@@ -388,9 +411,11 @@ export async function checkForScams(db: Db, now = new Date(), photoOwners?: Obje
   // A little overlap, for what was being saved at that moment.
   const from = last ? new Date(last.getTime() - 60_000) : new Date(now.getTime() - RECENT);
   const since = { $gte: from };
-  const [messages, reports, blocks] = await Promise.all([
+  const [messages, comments, reports, blocks] = await Promise.all([
     db.collection<Message>(COLLECTIONS.MESSAGES)
       .find({ createdAt: since }).project<Message>({ senderId: 1 }).toArray(),
+    db.collection<Like>(COLLECTIONS.LIKES)
+      .find({ createdAt: since, comment: { $exists: true } }).project<Like>({ fromUserId: 1 }).toArray(),
     db.collection<Report>(COLLECTIONS.REPORTS)
       .find({ updatedAt: since }).project<Report>({ reportedUserId: 1 }).toArray(),
     db.collection<Block>(COLLECTIONS.BLOCKS)
@@ -398,6 +423,7 @@ export async function checkForScams(db: Db, now = new Date(), photoOwners?: Obje
   ]);
   const userIds = unique([
     ...messages.map((message) => message.senderId),
+    ...comments.map((like) => like.fromUserId),
     ...reports.map((report) => report.reportedUserId),
     ...blocks.map((block) => block.blockedUserId),
     ...(photoOwners ?? (await matchNewPhotos(db))),

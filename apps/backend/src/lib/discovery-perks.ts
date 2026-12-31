@@ -6,6 +6,9 @@ import type { Pass } from "../types/matching";
 import type { Wallet, WalletTransaction } from "../types/wallet";
 import { ConflictError, NotFoundError } from "../utils/errors";
 import { WalletService } from "./wallet-service";
+import type { Media } from "../types/media";
+import { countFirst } from "./best-photo";
+import type { ShownCard } from "./ranking-model";
 import { likeDay } from "./like-allowance";
 import { hasFilters, hasFreeBoost, planOf, seesLikes } from "./plans";
 
@@ -60,9 +63,10 @@ export async function buyPerk(db: Db, userId: ObjectId, request: z.infer<typeof 
         .sort({ passedAt: -1 }).limit(1).toArray();
       if (!last) throw new ConflictError("No recent pass to undo.");
       await passes.deleteOne({ _id: last._id }, { session });
-      await db.collection(COLLECTIONS.SHOWN_CARDS).updateOne(
+      const card = await db.collection<ShownCard>(COLLECTIONS.SHOWN_CARDS).findOneAndUpdate(
         { viewer: userId, candidate: last.toUserId },
-        { $unset: { decidedAt: "", liked: "" } }, { session });
+        { $unset: { decidedAt: "", liked: "" } }, { session, returnDocument: "before" });
+      if (card?.decidedAt) await countFirst(db.collection<Media>(COLLECTIONS.MEDIA), card, false, -1, session);
     } else if (perk === "likes") {
       const prior = profile.extraLikesUntil && profile.extraLikesUntil > now ? profile.extraLikes ?? 0 : 0;
       await profiles.updateOne({ userId }, { $set: {
