@@ -31,7 +31,7 @@ function dice(seed: number) {
 
 const randomSignals = (roll: () => number): Signals => ({
   distance: roll(), interests: roll(), completion: 0.3 + 0.7 * roll(), verification: roll() < 0.4 ? 1 : 0,
-  activity: roll(), affinity: 0.4 * roll(), collaborative: 0.4 * roll(), avoid: 0.3 * roll(), language: 0.5,
+  activity: roll(), affinity: 0.4 * roll(), collaborative: 0.4 * roll(), avoid: 0.3 * roll(), language: 0.5, related: 0,
 });
 
 /** Members who care about interests and hardly about distance, or about nothing at all. */
@@ -104,7 +104,7 @@ describe("learned ranking", () => {
     const member = (end: string) => new ObjectId("a".repeat(20) + end);
     assert.equal((await weightsFor(db as any, "discovery", member("0001"))).arm, "learned");
     const control = await weightsFor(db as any, "discovery", member("000a"));
-    assert.deepEqual(control, { weights: STANDARD_WEIGHTS, arm: "holdout" });
+    assert.deepEqual([control.full, control.arm], [STANDARD_WEIGHTS, "holdout"]);
     const { ranking } = await new InsightsService(db as any).getAnalytics();
     assert.equal(ranking.discovery.status, "learned");
     assert.equal(ranking.discovery.examples, 2400);

@@ -56,6 +56,11 @@ export const mockAnalytics: Analytics = {
       learnedAccuracy: 0.64,
       learned: { goodRate: 0.021, badRate: 0.002, returnRate: 0.46 },
       control: { goodRate: 0.017, badRate: 0.002, returnRate: 0.44 },
+      related: {
+        status: "on",
+        used: { goodRate: 0.02, badRate: 0.002, returnRate: 0.46 },
+        control: { goodRate: 0.018, badRate: 0.002, returnRate: 0.45 },
+      },
     },
     calls: {
       status: "standard",
@@ -65,7 +70,13 @@ export const mockAnalytics: Analytics = {
       learnedAccuracy: 0.55,
       learned: { goodRate: null, badRate: null, returnRate: null },
       control: { goodRate: null, badRate: null, returnRate: null },
+      related: {
+        status: "on",
+        used: { goodRate: null, badRate: null, returnRate: null },
+        control: { goodRate: null, badRate: null, returnRate: null },
+      },
     },
+    relatedInterests: { profiles: 4210, strongest: [["camping", "hiking"], ["painting", "pottery"], ["jazz", "vinyl"]] },
   },
   liveMatchFunnel: {
     sessions: 3890,

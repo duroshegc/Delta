@@ -17,6 +17,7 @@ import { calculateDistance, hasKnownLocation } from "./profile-service";
 import { logger } from "../config/logger";
 import { collaborativeScores, diverseTop, reciprocalScores } from "./recommendations";
 import { STANDARD_WEIGHTS, recordDecision, recordShown, scoreOf, weightsFor, type Signals } from "./ranking-model";
+import { relatedInterests } from "./related-interests";
 import { topicAffinity } from "./topic-affinity";
 import { interestKey, interestSimilarities } from "./interest-model";
 import { languageSignal } from "./languages";
@@ -107,10 +108,11 @@ export class DiscoveryService {
 
       // Fetch media only for finalists.
       const userIds = profiles.map((p) => p.userId);
-      const [hidingDistance, signals, affinity, { weights, arm }, incoming] = await Promise.all([
+      const [hidingDistance, signals, affinity, links, { weights, arm, related }, incoming] = await Promise.all([
         this.getUsersHidingDistance(userIds),
         this.rankInterests(currentUserId, profiles, history, passes, blockedUserIds),
         this.db ? topicAffinity(this.db) : undefined,
+        this.db ? relatedInterests(this.db) : undefined,
         weightsFor(this.db, "discovery", currentUserId),
         this.likesCollection
           .find({
@@ -132,11 +134,12 @@ export class DiscoveryService {
           collaborative: signals.collaborative.get(id) ?? 0,
           avoid: signals.avoid?.[index] ?? 0,
           language: languageSignal(signals.languages, profile.languages),
+          related: links?.score(signals.own, profile.interests) ?? 0,
         };
         // Everyone sees the same compatibility score. What is learned, and
         // private feedback, affect the order only.
         const matchScore = Math.round(
-          scoreOf({ ...values, affinity: 0, collaborative: 0, avoid: 0, language: 0 }, STANDARD_WEIGHTS),
+          scoreOf({ ...values, affinity: 0, collaborative: 0, avoid: 0, language: 0, related: 0 }, STANDARD_WEIGHTS),
         );
         const { min, max } = profile.ageRange ?? {};
         const outsideTheirRange = filters.viewerAge !== undefined &&
@@ -159,7 +162,7 @@ export class DiscoveryService {
         refresh && this.db && !filters.likedYou
           ? recordShown(this.db, currentUserId, arm, selected.map((item) => ({
               candidate: item.profile.userId, signals: item.values,
-            })))
+            })), related)
           : undefined,
       ]);
       const candidates = selected.map(({ profile, distance, matchScore }) =>

@@ -101,6 +101,20 @@ a restart does not discard the underlying history.
 
 Run `bun run db:init` to install the likes, passes and match indexes before rollout.
 
+### Related interests
+
+`lib/related-interests.ts` learns which interests belong together, so someone who likes hiking gets some
+credit with someone who likes camping. It needs profiles only, not likes, matches or calls: every hour it
+looks at which interests are chosen together more often than chance explains, on up to 5,000 active profiles.
+Until there are enough, it goes by the groups in the app's own list, as a weak guess that profiles confirm or
+take back. A test checks that `INTEREST_GROUPS` matches `interest_picker.dart`. Interests that are not in the
+list count once 10 people have them.
+
+- It counts for up to 10 points in Discovery and 6 in live calls, next to the interests two people share.
+- One member in ten (for calls, one search in ten) goes without it. This group is separate from the control
+  group below. The dashboard compares the two, and it is switched off when members do worse with it.
+- It never adds an interest to a profile, changes a filter, or changes the compatibility score members see.
+
 ### Learning the weights
 
 `lib/ranking-model.ts` learns how much each signal counts. Cards served to the mobile deck are kept in

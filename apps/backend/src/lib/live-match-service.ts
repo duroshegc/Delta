@@ -27,7 +27,8 @@ import { calculateAge, calculateDistance, hasKnownLocation, profileCountry } fro
 import { datingIntentSchema } from "../schemas/common";
 import { languageSignal, shareLanguage } from "./languages";
 import { connectionSignals } from "./recommendations";
-import { scoreOf, weightsFor, type Arm, type CallSignals } from "./ranking-model";
+import { relatedInterests } from "./related-interests";
+import { scoreOf, weightsFor, type Arm, type CallSignals, type RelatedUse } from "./ranking-model";
 import { trip } from "./travel";
 import { interestKey, interestSimilarities } from "./interest-model";
 import { buildParticipantKey, MatchingService } from "./matching-service";
@@ -983,7 +984,7 @@ export class LiveMatchService {
     // Only reorder arrivals within one polling interval of the oldest.
     const cutoff = (group[0]?.createdAt.getTime() ?? 0) + 4_000;
     const cohort = group.slice(0, 32).filter((c) => c.createdAt.getTime() <= cutoff);
-    const { weights, arm, typical = 0 } = await weightsFor(this.db, "calls", ticket._id);
+    const { weights, full, arm, related, typical = 0 } = await weightsFor(this.db, "calls", ticket._id);
     const signals = await this.callSignals(ticket, viewer, cohort, current, blocked);
     const score = (c: LiveMatchTicket) => scoreOf(signals.get(String(c.userId)) ?? {}, weights);
     cohort.sort((a, b) => score(b) - score(a));
@@ -993,7 +994,8 @@ export class LiveMatchService {
       return null;
     }
     if (
-      ticket.mode === "random" && arm === "learned" && cohort[0] && score(cohort[0]) < typical &&
+      ticket.mode === "random" && arm === "learned" && cohort[0] &&
+      scoreOf(signals.get(String(cohort[0].userId)) ?? {}, full) < typical &&
       [ticket, ...cohort].every((t) => waited(t) < HOLD_MS) && (await this.isBusy(now))
     ) {
       return null;
@@ -1009,7 +1011,7 @@ export class LiveMatchService {
         return null;
       }
       if (claimed) {
-        return this.createSession(ticket, candidate, sessionId, arm, signals.get(String(candidate.userId)));
+        return this.createSession(ticket, candidate, sessionId, arm, signals.get(String(candidate.userId)), related);
       }
     }
     return null;
@@ -1064,12 +1066,16 @@ export class LiveMatchService {
     // Surprise calls go by the interests on both profiles.
     const surprise = ticket.mode === "random";
     const own = surprise ? viewer.interests ?? [] : ticket.interests;
-    const topics = interestSimilarities(own, others.map((c) =>
-      surprise ? profiles.get(String(c.userId))?.interests ?? [] : c.interests));
-    const connections = await connectionSignals(this.db, ticket.userId, others.map((c) => c.userId), blocked, own);
+    const theirs = others.map((c) => surprise ? profiles.get(String(c.userId))?.interests ?? [] : c.interests);
+    const topics = interestSimilarities(own, theirs);
+    const [connections, links] = await Promise.all([
+      connectionSignals(this.db, ticket.userId, others.map((c) => c.userId), blocked, own),
+      relatedInterests(this.db),
+    ]);
     return new Map(others.map((c, i) => [String(c.userId), {
       topics: topics?.[i] ?? 0,
       language: languageSignal(viewer.languages, profiles.get(String(c.userId))?.languages),
+      related: links.score(own, theirs[i]!),
       ...(connections.get(String(c.userId)) ?? { history: 0, collaborative: 0, affinity: 0 }),
     }]));
   }
@@ -1131,6 +1137,7 @@ export class LiveMatchService {
     sessionId: string,
     arm: Arm,
     signals?: CallSignals,
+    related?: RelatedUse,
   ): Promise<LiveSession> {
     const now = new Date();
     const mode = ticketA.mode ?? "interests";
@@ -1163,7 +1170,7 @@ export class LiveMatchService {
       region: ticketA.region,
       intent: ticketA.intent,
       interest: commonInterest,
-      ...(signals ? { signals, arm } : {}),
+      ...(signals ? { signals, arm, ...(related ? { related } : {}) } : {}),
       joinedParticipants: [],
       createdAt: now,
       updatedAt: now,

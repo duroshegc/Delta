@@ -105,6 +105,8 @@ export interface LiveSession {
   /** Why these two were put together, to learn from. Never sent to the app. */
   signals?: Record<string, number>;
   arm?: "standard" | "learned" | "holdout";
+  /** Whether related interests counted. "control" goes without, to compare. */
+  related?: "used" | "control";
   joinedParticipants: ObjectId[];
   /** By user id. Private: never tell someone they were skipped. */
   decisions?: Record<string, LiveDecision>;

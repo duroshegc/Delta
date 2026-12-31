@@ -64,6 +64,7 @@ import type {
   AdminReport,
   AdminRole,
   AdminUser,
+  Analytics,
   Appeal,
   AuditLog,
   HistoryEntry,
@@ -1497,6 +1498,7 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
         </div>
         <RankingPanel title="Discovery ranking" ranking={ranking.discovery} good="Swipes that lead to a real chat" returns />
         <RankingPanel title="Call matching" ranking={ranking.calls} good="Calls that go well" />
+        {ranking.relatedInterests && <RelatedInterestsPanel ranking={ranking} known={ranking.relatedInterests} />}
       </section>
       <section className="three-column-grid">
         <BreakdownPanel title="Members by country" icon={MapPin} items={growth.regions} />
@@ -1836,6 +1838,32 @@ function RankingPanel({ title, ranking, good, returns = false }: { title: string
         ["Blocked or reported: learned / control", versus(learned.badRate, control.badRate)],
         ...(returns ? [["Back within a week: learned / control", versus(learned.returnRate, control.returnRate)] as [string, string]] : []),
         ["Last trained", ranking.trainedAt ? formatDate(ranking.trainedAt) : "–"],
+      ]} />
+    </div>
+  );
+}
+
+function RelatedInterestsPanel({ ranking, known }: {
+  ranking: Analytics["ranking"]; known: NonNullable<Analytics["ranking"]["relatedInterests"]>;
+}) {
+  const rows = ([["Discovery", ranking.discovery, "Swipes that lead to a real chat"], ["Calls", ranking.calls, "Calls that go well"]] as const)
+    .flatMap(([name, { related }, good]): Array<[string, string]> => {
+      if (!related) return [];
+      const { status, used, control } = related;
+      const versus = (a: number | null, b: number | null) => `${percent(a)} / ${percent(b)}`;
+      return [
+        [name, { on: "On", stopped: "Off: members did worse with it" }[status]],
+        [`${good}: with / without`, versus(used.goodRate, control.goodRate)],
+        [`${name}, blocked or reported: with / without`, versus(used.badRate, control.badRate)],
+      ];
+    });
+  return (
+    <div className="panel">
+      <PanelHeader title="Related interests" subtitle="Starts from the groups in the app, then learns what people choose together" icon={Heart} />
+      <InfoList rows={[
+        ["Learned from profiles", formatNumber(known.profiles)],
+        ...rows,
+        ["Closest", known.strongest.map((pair) => pair.join(" + ")).join(", ") || "–"],
       ]} />
     </div>
   );

@@ -41,6 +41,8 @@ export type Ranking = {
   learnedAccuracy: Known;
   learned: RankingResult;
   control: RankingResult;
+  /** Missing from an older API */
+  related?: { status: "on" | "stopped"; used: RankingResult; control: RankingResult };
 };
 
 export type Analytics = {
@@ -67,7 +69,11 @@ export type Analytics = {
     replyRate: Known;
     steps: MetricBreakdown[];
   };
-  ranking: { discovery: Ranking; calls: Ranking };
+  ranking: {
+    discovery: Ranking;
+    calls: Ranking;
+    relatedInterests?: { profiles: number; strongest: [string, string][] };
+  };
   liveMatchFunnel: {
     sessions: number;
     searches: number;

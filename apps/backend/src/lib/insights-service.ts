@@ -13,6 +13,7 @@ import { RATE_LIMITS } from "../config/rate-limits";
 import { WELCOME_DELTS } from "../types/wallet";
 import { env } from "../config/env";
 import { currentModel } from "./ranking-model";
+import { relatedInterests } from "./related-interests";
 import { PLANS, type Subscription, type SubscriptionPayment } from "../types/subscription";
 import { TRAVEL_COST } from "./travel";
 import { PERK_PRICES } from "./discovery-perks";
@@ -84,11 +85,12 @@ export class InsightsService {
 
   /** What discovery and live calls learned, and whether it helps those who get it. */
   private async ranking() {
+    const links = await relatedInterests(this.db);
     const [discovery, calls] = await Promise.all(
       (["discovery", "calls"] as const).map(async (id) => {
         const model = await currentModel(this.db, id);
-        const arm = (name: "learned" | "holdout") => {
-          const result = model?.arms?.[name];
+        const arm = (name: "learned" | "holdout", arms = model?.arms) => {
+          const result = arms?.[name];
           return {
             goodRate: share(result?.good ?? 0, result?.total ?? 0),
             badRate: share(result?.bad ?? 0, result?.total ?? 0),
@@ -103,10 +105,18 @@ export class InsightsService {
           learnedAccuracy: model?.learnedAccuracy ?? null,
           learned: arm("learned"),
           control: arm("holdout"),
+          related: {
+            status: model?.relatedStopped ? "stopped" : "on",
+            used: arm("learned", model?.relatedArms),
+            control: arm("holdout", model?.relatedArms),
+          },
         };
       }),
     );
-    return { discovery: discovery!, calls: calls! };
+    return {
+      discovery: discovery!, calls: calls!,
+      relatedInterests: { profiles: links.profiles, strongest: links.strongest(8) },
+    };
   }
 
   private async activeSince(days: number): Promise<number> {
