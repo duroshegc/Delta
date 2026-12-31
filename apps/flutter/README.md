@@ -97,8 +97,12 @@ Without them the build has no push notifications. The API sends with the key of 
 `delta-push`, as one line of JSON in `FCM_SERVICE_ACCOUNT_JSON`. That key is secret: keep it out of the
 repository. It can send notifications and nothing else.
 
-For iOS, still to do: turn on Push Notifications for the app ID in the Apple Developer account and upload
-an APNs key to Firebase. Xcode swaps `aps-environment` for the production value in store builds.
+For iOS, Push Notifications is on for the app ID, and the Apple Developer account has an APNs key named
+"Delta push" (sandbox and production, all topics). Still to do: upload its `.p8` file in Firebase, under Project
+settings, Cloud Messaging, for `app.crosswirex.delta` (not the old `com.delta.mobile`), as both the development
+and the production key. It asks for the key ID and the team ID. Apple lets the file be downloaded only once, so
+if it is lost, make a new key. Never commit it. Xcode swaps `aps-environment` for the production value in store
+builds.
 
 On Android the channels are made in `MainActivity.kt`. Calls and messages pop up, reminders are silent.
 
