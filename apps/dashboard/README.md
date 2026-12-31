@@ -10,7 +10,7 @@ npm install
 npm run dev
 ```
 
-The app runs on `http://localhost:3001` by default and expects the backend API at `https://backend-teal-one-10.vercel.app`.
+The app runs on `http://localhost:3001` by default and expects the backend API at `https://delta-api.crosswirex.app`.
 
 ## Backend integration
 
@@ -23,6 +23,9 @@ check it often.
 
 `NEXT_PUBLIC_USE_MOCKS=false` requires live backend responses and is the default for the admin dashboard. Set `NEXT_PUBLIC_USE_MOCKS=true` only for isolated local UI development.
 
+**Users** searches every member by name, email, phone number or ID. Without a search it shows the newest 100.
+The section you are in is part of the address, so it can be bookmarked.
+
 A dash instead of a figure means there is not enough data yet. Request times are those of the API server
 that answered, since it started. Settings shows the rules the API runs with; they are changed in its code.
 
@@ -31,7 +34,7 @@ People whose account was closed can ask for another look when they sign in. Answ
 
 ## Admin session
 
-Visit `/login` and sign in with a backend admin account. The dashboard stores the returned access token in `localStorage` as `delta_admin_token`, sets an 8-hour dashboard session cookie, and sends the token as a bearer token for admin requests. A manual access-token field remains available for operational handoff and debugging.
+Visit `/login` and sign in with a backend admin account. The dashboard stores the returned access token in `localStorage` as `delta_admin_token`, sets an 8-hour dashboard session cookie, and sends the token as a bearer token for admin requests. Signing out also ends the session on the API. A manual access-token field is under "Use an access token".
 
 ## Master admin bootstrap
 

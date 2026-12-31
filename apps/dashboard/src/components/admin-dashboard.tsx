@@ -27,6 +27,7 @@ import {
   MapPin,
   MonitorCog,
   Radio,
+  RefreshCw,
   Scale,
   Search,
   Settings,
@@ -45,6 +46,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -52,7 +54,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { API_URL, USE_MOCKS, adminApi } from "@/lib/api";
+import { USE_MOCKS, adminApi, signOut } from "@/lib/api";
+import { useAsk } from "./ask-dialog";
+import type { AskField } from "./ask-dialog";
 import type {
   AdminAccount,
   AdminDataset,
@@ -89,7 +93,7 @@ type ViewKey =
   | "admins"
   | "settings";
 
-type OnMessage = (userId: string, kind: "note" | "warning") => void;
+type OnMessage = (userId: string, name: string, kind: "note" | "warning") => void;
 
 type NavItem = {
   key: ViewKey;
@@ -124,12 +128,17 @@ const navItems: NavItem[] = [
   { key: "settings", label: "Settings", icon: Settings, roles: ["super_admin", "admin", "trust_safety_manager"] },
 ];
 
-const pageSize = 5;
+const reasonField: AskField = { name: "reason", label: "Reason", type: "textarea", min: 3, hint: "Kept in the audit log." };
+const roleField: AskField = { name: "role", label: "Role", type: "select", options: Object.entries(roleLabels) };
+
+const noUserFilters = { query: "", status: "all", verification: "all", region: "all", minTrust: "0", sort: "createdAt" };
+const pageSize = 10;
 const sessionDurationMs = 1000 * 60 * 60 * 8;
 const sessionWarningMs = 1000 * 60 * 15;
 
 export function AdminDashboard() {
-  const [activeView, setActiveView] = useState<ViewKey>("overview");
+  const [activeView, setActiveView] = useState("overview");
+  const [dialog, ask] = useAsk();
   const [data, setData] = useState<AdminDataset | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -139,7 +148,8 @@ export function AdminDashboard() {
   const [sessionExpiresAt, setSessionExpiresAt] = useState(0);
   const [selectedReportIds, setSelectedReportIds] = useState<string[]>([]);
   const [selectedMediaIds, setSelectedMediaIds] = useState<string[]>([]);
-  const [userFilters, setUserFilters] = useState({ query: "", status: "all", verification: "all", region: "all", minTrust: "0", sort: "createdAt" });
+  const [userFilters, setUserFilters] = useState(noUserFilters);
+  const [foundUsers, setFoundUsers] = useState<AdminUser[] | null>(null);
   const [reportFilters, setReportFilters] = useState({ status: "all", severity: "all", category: "all", sort: "priority" });
   const [caseStatus, setCaseStatus] = useState("all");
   const [sessionFilters, setSessionFilters] = useState({ query: "", status: "all", region: "all", interest: "all", reportedOnly: false });
@@ -189,13 +199,46 @@ export function AdminDashboard() {
 
   useEffect(() => {
     loadDashboard();
-    const interval = window.setInterval(loadDashboard, 60000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) loadDashboard();
+    }, 60000);
     return () => window.clearInterval(interval);
   }, [loadDashboard]);
 
+  // The section is in the address, so reloading and going back keep it.
+  useEffect(() => {
+    const showSection = () => setActiveView(window.location.hash.slice(1) || "overview");
+    showSection();
+    window.addEventListener("hashchange", showSection);
+    return () => window.removeEventListener("hashchange", showSection);
+  }, []);
+
+  // The dashboard holds the newest members only. The API searches all of them.
+  const userQuery = userFilters.query.trim();
+  const closedStatus = ["suspended", "banned", "deleted"].includes(userFilters.status) ? userFilters.status : "";
+  useEffect(() => {
+    if (!userQuery && !closedStatus) {
+      setFoundUsers(null);
+      return;
+    }
+    let current = true;
+    const timeout = window.setTimeout(async () => {
+      try {
+        const users = await adminApi.users({ q: userQuery, status: closedStatus });
+        if (current) setFoundUsers(users);
+      } catch (error) {
+        if (current) setToast(error instanceof Error ? error.message : "The search did not work. Try again");
+      }
+    }, 300);
+    return () => {
+      current = false;
+      window.clearTimeout(timeout);
+    };
+  }, [userQuery, closedStatus, lastUpdated]);
+
   useEffect(() => {
     if (!toast) return;
-    const timeout = window.setTimeout(() => setToast(""), 3200);
+    const timeout = window.setTimeout(() => setToast(""), 5000);
     return () => window.clearTimeout(timeout);
   }, [toast]);
 
@@ -209,7 +252,7 @@ export function AdminDashboard() {
       const expiresAt = readSessionExpiry();
       setSessionExpiresAt(expiresAt);
       if (expiresAt && Date.now() > expiresAt) {
-        clearSession();
+        signOut();
       }
     }
 
@@ -235,68 +278,79 @@ export function AdminDashboard() {
     await loadDashboard();
   }
 
-  function askReason(action: string) {
-    const reason = window.prompt(`Reason for ${humanize(action)}`)?.trim();
-    if (!reason) return null;
-    if (reason.length < 3) {
-      setToast("Give a reason of at least 3 characters");
-      return null;
-    }
-    return reason;
+  async function askReason(title: string, confirm: string, options: { text?: string; danger?: boolean } = {}) {
+    const answers = await ask({ title, confirm, ...options, fields: [{ ...reasonField }] });
+    return answers?.reason ?? null;
   }
 
-  async function handleUserAction(userId: string, action: string) {
-    const user = data?.users.find((item) => item.id === userId);
-    const status = ({ suspend: "suspended", ban: "banned", lift_suspension: "active" } as const)[action];
-    if (!user || !status) return;
-    const reason = askReason(action);
+  async function handleUserAction(userId: string, name: string, action: string) {
+    const choice = ({
+      suspend: ["suspended", "Suspend", "They cannot use the app until someone lifts this."],
+      ban: ["banned", "Ban", "This closes the account. They can appeal."],
+      lift_suspension: ["active", "Reopen", "They can use the app again."],
+    } as const)[action];
+    if (!choice) return;
+    const [status, verb, text] = choice;
+    const reason = await askReason(`${verb} ${name}`, verb, { text, danger: status !== "active" });
     if (!reason) return;
-    if (status !== "active" && !window.confirm(`Confirm ${humanize(action)} for ${user.name}`)) return;
-    await act(`${user.name} is now ${status}`, () => adminApi.updateUser(userId, { status, reason }));
+    await act(`${name} is now ${status}`, () => adminApi.updateUser(userId, { status, reason }));
   }
 
-  async function handleMessage(userId: string, kind: "note" | "warning") {
-    const body = window.prompt(kind === "note" ? "Note (only staff see it)" : "Warning. The member gets this text by email")?.trim();
-    if (!body) return;
-    if (body.length < 3) {
-      setToast("Write at least 3 characters");
-      return;
-    }
-    await act(kind === "note" ? "Note saved" : "Warning sent", () =>
-      kind === "note" ? adminApi.addNote(userId, body) : adminApi.warnUser(userId, body),
+  async function handleMessage(userId: string, name: string, kind: "note" | "warning") {
+    const isNote = kind === "note";
+    const answers = await ask({
+      title: isNote ? `Note about ${name}` : `Warn ${name}`,
+      text: isNote ? "Only staff can see this." : "The member gets this text by email.",
+      confirm: isNote ? "Save note" : "Send warning",
+      fields: [{ name: "body", label: isNote ? "Note" : "Warning", type: "textarea", min: 3, max: 2000 }],
+    });
+    if (!answers) return;
+    await act(isNote ? "Note saved" : "Warning sent", () =>
+      isNote ? adminApi.addNote(userId, answers.body) : adminApi.warnUser(userId, answers.body),
     );
   }
 
   async function handleAppeal(id: string, decision: "approved" | "rejected") {
-    const answer = window.prompt(`${decision === "approved" ? "This opens the account again and dismisses the reports from before the appeal, except open ones about someone underage." : "The account stays closed."} Your answer goes to the member by email`)?.trim();
-    if (!answer) return;
-    if (answer.length < 3) {
-      setToast("Write at least 3 characters");
-      return;
-    }
-    await act(`Appeal ${decision}`, () => adminApi.decideAppeal(id, { decision, answer }));
+    const name = data?.appeals.find((item) => item.id === id)?.userName ?? "this member";
+    const opens = decision === "approved";
+    const answers = await ask({
+      title: opens ? `Open the account of ${name}` : `Keep the account of ${name} closed`,
+      text: opens
+        ? "This opens the account again and dismisses the reports from before the appeal, except open ones about someone underage."
+        : "The account stays closed.",
+      confirm: opens ? "Open account" : "Keep closed",
+      danger: !opens,
+      fields: [{ name: "answer", label: "Your answer, sent by email", type: "textarea", min: 3, max: 2000 }],
+    });
+    if (!answers) return;
+    await act(`Appeal ${decision}`, () => adminApi.decideAppeal(id, { decision, answer: answers.answer }));
   }
 
   async function handleReportAction(reportId: string, action: string) {
-    const reason = askReason(action);
+    const suspends = action === "suspend_user";
+    const verb = suspends ? "Suspend" : capitalize(humanize(action));
+    const reason = await askReason(suspends ? "Suspend the reported member" : `${verb} this report`, verb, { danger: suspends });
     if (!reason) return;
-    await act(`${humanize(action)} saved`, () => adminApi.actOnReport(reportId, { action, reason }));
+    await act(`${verb}: saved`, () => adminApi.actOnReport(reportId, { action, reason }));
   }
 
   async function handleBulkReports(action: "assign" | "dismiss") {
-    const reason = selectedReportIds.length && askReason(`bulk_${action}`);
+    if (!selectedReportIds.length) return;
+    const count = selectedReportIds.length;
+    const reason = await askReason(`${capitalize(action)} ${count} ${count === 1 ? "report" : "reports"}`, capitalize(action));
     if (!reason) return;
-    await act(`${selectedReportIds.length} reports updated`, async () => {
+    await act(`${count} ${count === 1 ? "report" : "reports"} updated`, async () => {
       for (const id of selectedReportIds) await adminApi.actOnReport(id, { action, reason });
     });
     setSelectedReportIds([]);
   }
 
   async function handleScam(userId: string, isScam: boolean) {
-    const name = data?.scamRisks.find((item) => item.userId === userId)?.userName;
-    const reason = askReason(isScam ? "suspend" : "clear");
+    const name = data?.scamRisks.find((item) => item.userId === userId)?.userName ?? "this member";
+    const reason = isScam
+      ? await askReason(`Suspend ${name} as a scammer`, "Suspend", { danger: true })
+      : await askReason(`${name} is not a scammer`, "Take off the list");
     if (!reason) return;
-    if (isScam && !window.confirm(`Suspend ${name} as a scammer?`)) return;
     await act(isScam ? `${name} is now suspended` : `${name} is off the list`, () =>
       adminApi.decideScam(userId, { isScam, reason }),
     );
@@ -304,7 +358,10 @@ export function AdminDashboard() {
 
   async function handleMediaAction(ids: string[], status: MediaReviewItem["status"]) {
     if (!ids.length) return;
-    const notes = status === "approved" ? undefined : askReason(status);
+    const verb = status === "rejected" ? "Reject" : "Escalate";
+    const notes = status === "approved"
+      ? undefined
+      : await askReason(ids.length === 1 ? `${verb} this item` : `${verb} ${ids.length} items`, verb, { danger: status === "rejected" });
     if (notes === null) return;
     await act(ids.length === 1 ? `Media ${humanize(status)}` : `${ids.length} items ${humanize(status)}`, async () => {
       for (const id of ids) await adminApi.reviewMedia(id, { status, notes });
@@ -315,50 +372,69 @@ export function AdminDashboard() {
   }
 
   async function handleWalletAction(userId: string) {
-    const amount = Number(window.prompt("How many delts to add? Use a minus to take some away", "10") || "0");
-    if (!amount) return;
-    if (!Number.isInteger(amount)) {
-      setToast("Use a whole number of delts");
-      return;
-    }
-    const reason = askReason("adjust");
-    if (!reason) return;
-    await act("Wallet adjusted", () => adminApi.adjustWallet(userId, { amount, reason }));
+    const wallet = data?.wallets.find((item) => item.userId === userId);
+    const answers = await ask({
+      title: `Adjust the wallet of ${wallet?.userName ?? "this member"}`,
+      text: wallet && `The balance is ${formatNumber(wallet.balance)} delts.`,
+      confirm: "Adjust",
+      fields: [
+        { name: "amount", label: "Delts to add", type: "number", value: "10", hint: "Use a minus to take some away." },
+        { ...reasonField },
+      ],
+    });
+    const amount = Number(answers?.amount);
+    if (!answers || !amount) return;
+    await act("Wallet adjusted", () => adminApi.adjustWallet(userId, { amount, reason: answers.reason }));
   }
 
   async function handleAdminAction(adminId: string, action: string) {
     const account = data?.adminAccounts.find((item) => item.id === adminId);
     if (!account) return;
-    let nextRole: AdminRole | undefined;
     if (action === "assign_role") {
-      nextRole = (window.prompt(`Role: ${Object.keys(roleLabels).join(", ")}`, account.role) || "") as AdminRole;
-      if (!nextRole) return;
-      if (!roleLabels[nextRole]) {
-        setToast("Unknown admin role");
-        return;
-      }
+      const answers = await ask({
+        title: `Role of ${account.name}`,
+        confirm: "Change role",
+        fields: [{ ...roleField, value: account.role }, { ...reasonField }],
+      });
+      if (!answers) return;
+      await act(`${account.name} updated`, () =>
+        adminApi.updateAdmin(adminId, { role: answers.role as AdminRole, reason: answers.reason }),
+      );
+      return;
     }
-    const reason = askReason(action);
+    const restores = action === "restore";
+    const reason = restores
+      ? await askReason(`Give ${account.name} access again`, "Restore")
+      : await askReason(`Take away access from ${account.name}`, "Revoke", { danger: true });
     if (!reason) return;
     await act(`${account.name} updated`, () =>
-      adminApi.updateAdmin(adminId, nextRole ? { role: nextRole, reason } : { status: "suspended", reason }),
+      adminApi.updateAdmin(adminId, { status: restores ? "active" : "suspended", reason }),
     );
   }
 
   async function createAdminAccount() {
-    const email = window.prompt("Admin email");
-    if (!email) return;
-    const name = window.prompt("Admin name", email.split("@")[0]) || email;
-    const nextRole = (window.prompt("Role", "admin") || "admin") as AdminRole;
-    if (!roleLabels[nextRole]) {
-      setToast("Unknown admin role");
-      return;
-    }
-    const password = window.prompt("Temporary password");
-    if (!password) return;
-    const reason = window.prompt("Reason for creating this admin", "Admin onboarding");
-    if (!reason) return;
-    await act(`${email} can now sign in`, () => adminApi.createAdmin({ email, name, role: nextRole, password, reason }));
+    const answers = await ask({
+      title: "Create an admin",
+      confirm: "Create admin",
+      fields: [
+        { name: "email", label: "Email", type: "email", max: 254 },
+        { name: "name", label: "Name", max: 100 },
+        { ...roleField, value: "moderator" },
+        { name: "password", label: "Temporary password", min: 8, max: 128, hint: "At least 8 characters, with a capital, a small letter, a number and a symbol." },
+        { ...reasonField, value: "Admin onboarding" },
+      ],
+    });
+    if (!answers) return;
+    const { email, name, password, reason } = answers;
+    await act(`${email} can now sign in`, () => adminApi.createAdmin({ email, name, role: answers.role as AdminRole, password, reason }));
+  }
+
+  /** Shows one member, also when they are not among the newest ones. */
+  function openMember(userId: string) {
+    setUserFilters({ ...noUserFilters, query: userId });
+    setSelectedUserId(userId);
+    setUserPage(1);
+    window.location.hash = "users";
   }
 
   function exportAuditLogs(logs: AuditLog[]) {
@@ -372,15 +448,6 @@ export function AdminDashboard() {
     link.download = "delta-audit-logs.csv";
     link.click();
     URL.revokeObjectURL(url);
-  }
-
-  function clearSession() {
-    window.localStorage.removeItem("delta_admin_token");
-    window.localStorage.removeItem("delta_admin_role");
-    window.localStorage.removeItem("delta_admin_session_expires_at");
-    document.cookie = "delta_admin_session=; path=/; max-age=0; SameSite=Lax";
-    document.cookie = "delta_admin_role=; path=/; max-age=0; SameSite=Lax";
-    window.location.href = "/login";
   }
 
   if (!data) {
@@ -400,9 +467,14 @@ export function AdminDashboard() {
     );
   }
 
-  const resolvedActiveView = visibleNav.some((item) => item.key === activeView) ? activeView : "overview";
+  const resolvedActiveView = visibleNav.some((item) => item.key === activeView) ? (activeView as ViewKey) : "overview";
+  const waiting: Partial<Record<ViewKey, number>> = {
+    reports: data.analytics.safety.openReports,
+    appeals: data.analytics.rightNow.openAppeals,
+    media: data.analytics.rightNow.photosWaiting + data.analytics.rightNow.selfiesWaiting,
+    trust: data.analytics.rightNow.possibleScams,
+  };
 
-  const selectedUser = data.users.find((user) => user.id === selectedUserId) || data.users[0] || null;
   const selectedReport = data.reports.find((report) => report.id === selectedReportId) || data.reports[0] || null;
   const selectedCase = (selectedReport ? data.cases.find((entry) => entry.reportId === selectedReport.id) : null) || data.cases[0] || null;
   const selectedSession = data.sessions.find((session) => session.sessionId === selectedSessionId) || data.sessions[0] || null;
@@ -415,7 +487,8 @@ export function AdminDashboard() {
   const sessionRegions = unique(data.sessions.map((session) => session.region));
   const sessionInterests = unique(data.sessions.map((session) => session.interest));
 
-  const filteredUsers = filterUsers(data.users, userFilters);
+  const filteredUsers = filterUsers(foundUsers ?? data.users, userFilters);
+  const selectedUser = filteredUsers.find((user) => user.id === selectedUserId) || filteredUsers[0] || null;
   const totalUserPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
   const pagedUsers = filteredUsers.slice((userPage - 1) * pageSize, userPage * pageSize);
   const filteredReports = filterReports(data.reports, reportFilters);
@@ -450,15 +523,17 @@ export function AdminDashboard() {
           {visibleNav.map((item) => {
             const Icon = item.icon;
             return (
-              <button
+              <a
                 key={item.key}
-                type="button"
+                href={`#${item.key}`}
+                title={item.label}
                 className={resolvedActiveView === item.key ? "nav-item active" : "nav-item"}
-                onClick={() => setActiveView(item.key)}
+                aria-current={resolvedActiveView === item.key ? "page" : undefined}
               >
                 <Icon size={18} />
                 <span>{item.label}</span>
-              </button>
+                {Boolean(waiting[item.key]) && <em className="nav-count" aria-label={`${waiting[item.key]} waiting`}>{waiting[item.key]! > 99 ? "99+" : waiting[item.key]}</em>}
+              </a>
             );
           })}
         </nav>
@@ -466,7 +541,7 @@ export function AdminDashboard() {
         <div className="sidebar-card">
           <div className="live-dot" />
           <div>
-            <strong>{data.sessions.filter((session) => session.status === "active").length} active calls</strong>
+            <strong>{formatNumber(data.analytics.rightNow.calls)} active {data.analytics.rightNow.calls === 1 ? "call" : "calls"}</strong>
           </div>
         </div>
       </aside>
@@ -474,25 +549,25 @@ export function AdminDashboard() {
       <section className="workspace">
         <header className="topbar">
           <div>
-            <p className="eyebrow">Moderation and analytics</p>
             <h1>{titleFor(resolvedActiveView)}</h1>
-            <div className="breadcrumb"><span>Admin</span><span>{titleFor(resolvedActiveView)}</span></div>
+            <p className="topbar-status" role="status">
+              {roleLabels[role]} · {loading ? "Updating…" : lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+              {sessionRemainingMs < sessionWarningMs && <span className="session-warning"> · Signed in for {formatSessionTime(sessionRemainingMs)}</span>}
+            </p>
           </div>
           <div className="topbar-actions">
-            <button className="icon-button" type="button" aria-label="Log out" title="Log out" onClick={clearSession}>
+            <button className="icon-button" type="button" aria-label="Update now" title="Update now" disabled={loading} onClick={loadDashboard}>
+              <RefreshCw size={18} className={loading ? "spinning" : undefined} />
+            </button>
+            <button className="icon-button" type="button" aria-label="Log out" title="Log out" onClick={signOut}>
               <LogOut size={18} />
             </button>
           </div>
         </header>
 
-        <section className="status-strip">
-          <span>{loading ? "Syncing admin data" : "Admin data ready"}</span>
-          <span>{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Waiting for first sync"}</span>
-          <span>{roleLabels[role]}</span>
-          <span className={sessionRemainingMs < sessionWarningMs ? "session-warning" : undefined}>Session {formatSessionTime(sessionRemainingMs)}</span>
-          <span>API: {API_URL}</span>
-        </section>
-
+        {USE_MOCKS && <p className="notice">Sample data. Nothing you do here is saved.</p>}
+        {loadError && <p className="notice danger" role="alert">These figures may be old: {loadError}</p>}
+        {dialog}
         {toast && <div className="toast" role="status">{toast}</div>}
 
         {resolvedActiveView === "overview" && (
@@ -532,6 +607,7 @@ export function AdminDashboard() {
             onBulk={handleBulkReports}
             onAction={handleReportAction}
             onMessage={handleMessage}
+            onOpenMember={openMember}
           />
         )}
         {resolvedActiveView === "cases" && (
@@ -543,6 +619,7 @@ export function AdminDashboard() {
             onStatusChange={setCaseStatus}
             onSelect={setSelectedReportId}
             onAction={handleReportAction}
+            onOpenMember={openMember}
           />
         )}
         {resolvedActiveView === "appeals" && (
@@ -570,16 +647,17 @@ export function AdminDashboard() {
             onSelect={setSelectedMediaId}
             onToggle={(id) => setSelectedMediaIds((current) => toggleValue(current, id))}
             onAction={handleMediaAction}
+            onOpenMember={openMember}
           />
         )}
         {resolvedActiveView === "trust" && (
           <TrustView
             data={data}
             selectedScore={selectedTrustScore}
-            selectedUser={data.users.find((user) => user.id === selectedTrustScore?.userId) || null}
             onSelect={setSelectedTrustId}
             onUserAction={handleUserAction}
             onScam={handleScam}
+            onOpenMember={openMember}
           />
         )}
         {resolvedActiveView === "wallet" && (
@@ -594,6 +672,7 @@ export function AdminDashboard() {
             onTransactionFilterChange={setTransactionFilter}
             onSelect={setSelectedWalletId}
             onAction={handleWalletAction}
+            onOpenMember={openMember}
           />
         )}
         {resolvedActiveView === "analytics" && (
@@ -642,9 +721,10 @@ function Overview({ data }: { data: AdminDataset }) {
               <XAxis dataKey="label" tick={{ fill: "#A0A0B8", fontSize: 11 }} tickLine={false} axisLine={false} />
               <YAxis tick={{ fill: "#A0A0B8", fontSize: 11 }} tickLine={false} axisLine={false} />
               <Tooltip contentStyle={tooltipStyle} />
-              <Bar dataKey="sessions" fill="#00D4AA" radius={[6, 6, 0, 0]} />
-              <Bar dataKey="users" fill="#EC4899" radius={[6, 6, 0, 0]} />
-              <Bar dataKey="reports" fill="#F97316" radius={[6, 6, 0, 0]} />
+              <Legend iconType="circle" iconSize={8} />
+              <Bar name="Calls" dataKey="sessions" fill="#00D4AA" radius={[6, 6, 0, 0]} />
+              <Bar name="New members" dataKey="users" fill="#EC4899" radius={[6, 6, 0, 0]} />
+              <Bar name="Reports" dataKey="reports" fill="#F97316" radius={[6, 6, 0, 0]} />
             </BarChart>
           </ChartBox>
         </div>
@@ -698,23 +778,23 @@ function UsersView({
   onFilterChange: (key: string, value: string) => void;
   onPageChange: (page: number) => void;
   onSelect: (id: string) => void;
-  onAction: (id: string, action: string) => void;
+  onAction: (id: string, name: string, action: string) => void;
   onMessage: OnMessage;
 }) {
   return (
     <div className="view-stack">
       <FilterBar>
-        <SearchField value={filters.query} onChange={(value) => onFilterChange("query", value)} placeholder="Search ID, email, phone, or name" />
-        <Select value={filters.status} onChange={(value) => onFilterChange("status", value)} options={["all", "active", "suspended", "banned", "deleted"]} />
-        <Select value={filters.verification} onChange={(value) => onFilterChange("verification", value)} options={["all", "none", "pending", "verified", "rejected"]} />
-        <Select value={filters.region} onChange={(value) => onFilterChange("region", value)} options={["all", ...regions]} />
-        <Select value={filters.minTrust} onChange={(value) => onFilterChange("minTrust", value)} options={["0", "40", "55", "75", "90"]} label="Trust" />
-        <Select value={filters.sort} onChange={(value) => onFilterChange("sort", value)} options={["createdAt", "trustScore"]} label="Sort" />
+        <SearchField value={filters.query} onChange={(value) => onFilterChange("query", value)} placeholder="Search every member by name, email, phone or ID" />
+        <Select label="Status" value={filters.status} onChange={(value) => onFilterChange("status", value)} options={["all", "active", "suspended", "banned", "deleted"]} />
+        <Select label="Verification" value={filters.verification} onChange={(value) => onFilterChange("verification", value)} options={["all", "none", "pending", "verified", "rejected"]} />
+        <Select label="Country" value={filters.region} onChange={(value) => onFilterChange("region", value)} options={["all", ...regions]} />
+        <Select label="Trust from" value={filters.minTrust} onChange={(value) => onFilterChange("minTrust", value)} options={["0", "40", "55", "75", "90"]} />
+        <Select label="Sort" value={filters.sort} onChange={(value) => onFilterChange("sort", value)} options={[["createdAt", "Newest"], ["trustScore", "Trust"]]} />
       </FilterBar>
 
       <section className="split-grid">
         <div className="panel table-panel">
-          <PanelHeader title="User search" subtitle={`${allUsers.length} matching users`} icon={Users} />
+          <PanelHeader title="Members" subtitle={allUsers.length >= 100 ? "The newest 100 that match. Search to find others" : `${allUsers.length} found`} icon={Users} />
           <DataTable
             headers={["User", "Status", "Verification", "Trust", "Region", "Joined"]}
             rows={users.map((user) => [
@@ -742,8 +822,23 @@ function UsersView({
               </div>
             </div>
           </div>
+          <InfoList rows={[
+            ["Joined", formatDate(selectedUser.createdAt)],
+            ["Last sign-in", formatDate(selectedUser.lastLoginAt)],
+            ["Plan", capitalize(selectedUser.subscription)],
+            ["Phone", selectedUser.phone || "None"],
+          ]} />
           <SectionTitle title="Profile" />
-          <p className="body-copy">{selectedUser.profile.bio}</p>
+          {selectedUser.profile.media.length > 0 && (
+            <div className="photo-strip">
+              {selectedUser.profile.media.map((url) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img key={url} src={url} alt={`${selectedUser.name} in their profile`} loading="lazy" />
+              ))}
+            </div>
+          )}
+          <p className="body-copy">{selectedUser.profile.bio || "No text yet"}</p>
+          {selectedUser.profile.prompts.map((item) => <p className="body-copy" key={item.prompt}><strong>{item.prompt}</strong> {item.answer}</p>)}
           <div className="chip-row">{selectedUser.profile.interests.map((interest) => <span className="chip" key={interest}>{interest}</span>)}</div>
 
           <SectionTitle title="Restrictions" />
@@ -757,7 +852,6 @@ function UsersView({
           <SectionTitle title="Wallet and activity" />
           <div className="mini-grid">
             <InfoTile label="Balance" value={`${formatNumber(selectedUser.wallet.balance)} delt`} />
-            <InfoTile label="Plan" value={humanize(selectedUser.subscription)} />
             <InfoTile label="Reports against" value={String(selectedUser.reportsAgainst.length)} />
             <InfoTile label="Reports filed" value={String(selectedUser.reportsFiled.length)} />
             <InfoTile label="Photos" value={String(selectedUser.profile.media.length)} />
@@ -769,11 +863,11 @@ function UsersView({
           </div>
 
           <div className="action-grid">
-            <ActionButton disabled={!canTakeUserAction(role)} icon={FileText} label="Add note" onClick={() => onMessage(selectedUser.id, "note")} />
-            <ActionButton disabled={!canTakeUserAction(role)} icon={AlertTriangle} label="Warn" onClick={() => onMessage(selectedUser.id, "warning")} />
-            <ActionButton disabled={!canTakeUserAction(role)} icon={Clock3} label="Suspend" onClick={() => onAction(selectedUser.id, "suspend")} />
-            <ActionButton disabled={!canTakeUserAction(role)} icon={Ban} label="Ban" onClick={() => onAction(selectedUser.id, "ban")} tone="danger" />
-            <ActionButton disabled={!canTakeUserAction(role)} icon={CheckCircle2} label="Lift" onClick={() => onAction(selectedUser.id, "lift_suspension")} />
+            <ActionButton disabled={!canTakeUserAction(role)} icon={FileText} label="Add note" onClick={() => onMessage(selectedUser.id, selectedUser.name, "note")} />
+            <ActionButton disabled={!canTakeUserAction(role)} icon={AlertTriangle} label="Warn" onClick={() => onMessage(selectedUser.id, selectedUser.name, "warning")} />
+            <ActionButton disabled={!canTakeUserAction(role) || selectedUser.status !== "active"} icon={Clock3} label="Suspend" onClick={() => onAction(selectedUser.id, selectedUser.name, "suspend")} />
+            <ActionButton disabled={!canTakeUserAction(role) || ["banned", "deleted"].includes(selectedUser.status)} icon={Ban} label="Ban" onClick={() => onAction(selectedUser.id, selectedUser.name, "ban")} tone="danger" />
+            <ActionButton disabled={!canTakeUserAction(role) || !["suspended", "banned"].includes(selectedUser.status)} icon={CheckCircle2} label="Reopen" onClick={() => onAction(selectedUser.id, selectedUser.name, "lift_suspension")} />
           </div>
         </div> : <EmptyDetail title="No user selected" body="No users matched this view yet" icon={UserCog} />}
       </section>
@@ -794,6 +888,7 @@ function ReportsView({
   onBulk,
   onAction,
   onMessage,
+  onOpenMember,
 }: {
   reports: AdminReport[];
   selectedReport: AdminReport | null;
@@ -807,6 +902,7 @@ function ReportsView({
   onBulk: (action: "assign" | "dismiss") => void;
   onAction: (id: string, action: string) => void;
   onMessage: OnMessage;
+  onOpenMember: (id: string) => void;
 }) {
   return (
     <div className="view-stack">
@@ -817,10 +913,10 @@ function ReportsView({
       </section>
 
       <FilterBar>
-        <Select value={filters.status} onChange={(value) => onFilterChange("status", value)} options={["all", "open", "in_review", "resolved", "dismissed"]} />
-        <Select value={filters.severity} onChange={(value) => onFilterChange("severity", value)} options={["all", "low", "medium", "high", "critical"]} />
-        <Select value={filters.category} onChange={(value) => onFilterChange("category", value)} options={["all", ...categories]} />
-        <Select value={filters.sort} onChange={(value) => onFilterChange("sort", value)} options={["priority", "createdAt", "status", "severity"]} label="Sort" />
+        <Select label="Status" value={filters.status} onChange={(value) => onFilterChange("status", value)} options={["all", "open", "in_review", "resolved", "dismissed"]} />
+        <Select label="Severity" value={filters.severity} onChange={(value) => onFilterChange("severity", value)} options={["all", "low", "medium", "high", "critical"]} />
+        <Select label="Kind" value={filters.category} onChange={(value) => onFilterChange("category", value)} options={["all", ...categories]} />
+        <Select value={filters.sort} onChange={(value) => onFilterChange("sort", value)} options={["priority", ["createdAt", "Newest"], "status", "severity"]} label="Sort" />
         <button className="secondary-action" type="button" disabled={!selectedIds.length || !canModerate(role)} onClick={() => onBulk("assign")}><UserCog size={18} />Assign</button>
         <button className="secondary-action" type="button" disabled={!selectedIds.length || !canModerate(role)} onClick={() => onBulk("dismiss")}><XCircle size={18} />Dismiss</button>
       </FilterBar>
@@ -831,7 +927,7 @@ function ReportsView({
           <DataTable
             headers={["", "Category", "Priority", "Severity", "Status", "Assigned", "Reported"]}
             rows={reports.map((report) => [
-              <input key="check" type="checkbox" checked={selectedIds.includes(report.id)} onChange={() => onToggle(report.id)} />,
+              <input key="check" type="checkbox" aria-label={`Select the report about ${report.reportedName}`} checked={selectedIds.includes(report.id)} onChange={() => onToggle(report.id)} />,
               <button key="category" className="link-cell" type="button" onClick={() => onSelect(report.id)}><strong>{humanize(report.category)}</strong><small>{report.reportedName}</small></button>,
               <strong key="priority">{report.priority}</strong>,
               <Badge key="severity" label={report.severity} tone={severityTone(report.severity)} />,
@@ -841,7 +937,7 @@ function ReportsView({
             ])}
           />
         </div>
-        {selectedReport ? <ReportDetail report={selectedReport} role={role} onAction={onAction} onMessage={onMessage} /> : <EmptyDetail title="No report selected" body="No reports matched this view yet" icon={ShieldAlert} />}
+        {selectedReport ? <ReportDetail report={selectedReport} role={role} onAction={onAction} onMessage={onMessage} onOpenMember={onOpenMember} /> : <EmptyDetail title="No report selected" body="No reports matched this view yet" icon={ShieldAlert} />}
       </section>
     </div>
   );
@@ -854,7 +950,7 @@ function MediaPlayer({ url, mediaType, by }: { url: string; mediaType: MediaRevi
   return <img className="media-full" src={url} alt={`Uploaded by ${by}`} />;
 }
 
-function ReportDetail({ report, role, onAction, onMessage }: { report: AdminReport; role: AdminRole; onAction: (id: string, action: string) => void; onMessage: OnMessage }) {
+function ReportDetail({ report, role, onAction, onMessage, onOpenMember }: { report: AdminReport; role: AdminRole; onAction: (id: string, action: string) => void; onMessage: OnMessage; onOpenMember: (id: string) => void }) {
   return (
     <div className="panel detail-panel">
       <PanelHeader title="Report detail" subtitle={report.id} icon={ShieldAlert} />
@@ -885,7 +981,8 @@ function ReportDetail({ report, role, onAction, onMessage }: { report: AdminRepo
       <div className="action-grid">
         <ActionButton disabled={!canModerate(role)} icon={UserCog} label="Assign" onClick={() => onAction(report.id, "assign")} />
         <ActionButton disabled={!canModerate(role)} icon={AlertTriangle} label="Escalate" onClick={() => onAction(report.id, "escalate")} />
-        <ActionButton disabled={!canModerate(role)} icon={Bell} label="Warn" onClick={() => onMessage(report.reportedUserId, "warning")} />
+        <ActionButton disabled={!canModerate(role)} icon={Bell} label="Warn" onClick={() => onMessage(report.reportedUserId, report.reportedName, "warning")} />
+        <ActionButton icon={Users} label="Open member" onClick={() => onOpenMember(report.reportedUserId)} />
         <ActionButton disabled={!canModerate(role)} icon={Ban} label="Suspend" onClick={() => onAction(report.id, "suspend_user")} tone="danger" />
         <ActionButton disabled={!canModerate(role)} icon={CheckCircle2} label="Resolve" onClick={() => onAction(report.id, "resolve")} />
         <ActionButton disabled={!canModerate(role)} icon={XCircle} label="Dismiss" onClick={() => onAction(report.id, "dismiss")} />
@@ -902,6 +999,7 @@ function CasesView({
   onStatusChange,
   onSelect,
   onAction,
+  onOpenMember,
 }: {
   cases: ModerationCase[];
   selectedCase: ModerationCase | null;
@@ -910,11 +1008,12 @@ function CasesView({
   onStatusChange: (status: string) => void;
   onSelect: (reportId: string) => void;
   onAction: (id: string, action: string) => void;
+  onOpenMember: (id: string) => void;
 }) {
   return (
     <div className="view-stack">
       <FilterBar>
-        <Select value={status} onChange={onStatusChange} options={["all", "new", "assigned", "resolved"]} />
+        <Select label="Status" value={status} onChange={onStatusChange} options={["all", "new", "assigned", "resolved"]} />
       </FilterBar>
       <section className="split-grid">
         <div className="panel table-panel">
@@ -941,6 +1040,7 @@ function CasesView({
             <ActionButton disabled={!canModerate(role)} icon={UserCog} label="Assign" onClick={() => onAction(selectedCase.reportId, "assign")} />
             <ActionButton disabled={!canModerate(role)} icon={AlertTriangle} label="Escalate" onClick={() => onAction(selectedCase.reportId, "escalate")} />
             <ActionButton disabled={!canModerate(role)} icon={CheckCircle2} label="Resolve" onClick={() => onAction(selectedCase.reportId, "resolve")} />
+            <ActionButton icon={Users} label="Open member" onClick={() => onOpenMember(selectedCase.targetUserId)} />
           </div>
         </div> : <EmptyDetail title="No case selected" body="No moderation cases matched this view yet" icon={Shield} />}
       </section>
@@ -969,9 +1069,9 @@ function SessionsView({
     <div className="view-stack">
       <FilterBar>
         <SearchField value={filters.query} onChange={(value) => onFilterChange("query", value)} placeholder="Search session or user ID" />
-        <Select value={filters.status} onChange={(value) => onFilterChange("status", value)} options={["all", "active", "completed", "timeout", "cancelled"]} />
-        <Select value={filters.region} onChange={(value) => onFilterChange("region", value)} options={["all", ...regions]} />
-        <Select value={filters.interest} onChange={(value) => onFilterChange("interest", value)} options={["all", ...interests]} />
+        <Select label="Status" value={filters.status} onChange={(value) => onFilterChange("status", value)} options={["all", "active", "completed", "timeout", "cancelled"]} />
+        <Select label="Country" value={filters.region} onChange={(value) => onFilterChange("region", value)} options={["all", ...regions]} />
+        <Select label="Interest" value={filters.interest} onChange={(value) => onFilterChange("interest", value)} options={["all", ...interests]} />
         <label className="check-filter"><input type="checkbox" checked={filters.reportedOnly} onChange={(event) => onFilterChange("reportedOnly", event.target.checked)} /> Reported</label>
       </FilterBar>
       <section className="split-grid">
@@ -1009,6 +1109,7 @@ function MediaView({
   onSelect,
   onToggle,
   onAction,
+  onOpenMember,
 }: {
   media: MediaReviewItem[];
   selectedMedia: MediaReviewItem | null;
@@ -1019,27 +1120,29 @@ function MediaView({
   onSelect: (id: string) => void;
   onToggle: (id: string) => void;
   onAction: (ids: string[], status: MediaReviewItem["status"]) => void;
+  onOpenMember: (id: string) => void;
 }) {
   const canAct = canModerate(role);
 
   return (
     <div className="view-stack">
       <FilterBar>
-        <Select value={filters.status} onChange={(value) => onFilterChange("status", value)} options={["all", "pending", "approved", "rejected", "flagged"]} />
-        <Select value={filters.type} onChange={(value) => onFilterChange("type", value)} options={["all", "profile_image", "profile_video", "verification_selfie", "verification_video", "chat_image", "chat_video", "chat_audio", "report_evidence"]} />
+        <Select label="Status" value={filters.status} onChange={(value) => onFilterChange("status", value)} options={["all", "pending", "approved", "rejected", "flagged"]} />
+        <Select label="Kind" value={filters.type} onChange={(value) => onFilterChange("type", value)} options={["all", "profile_image", "profile_video", "verification_selfie", "verification_video", "chat_image", "chat_video", "chat_audio", "report_evidence"]} />
         <button className="secondary-action" type="button" disabled={!selectedIds.length || !canAct} onClick={() => onAction(selectedIds, "approved")}><Check size={18} />Approve</button>
         <button className="secondary-action" type="button" disabled={!selectedIds.length || !canAct} onClick={() => onAction(selectedIds, "rejected")}><XCircle size={18} />Reject</button>
       </FilterBar>
       <section className="split-grid">
         <div className="panel table-panel">
           <PanelHeader title="Media queue" subtitle="Profile, verification, chat, and evidence media" icon={Image} />
+          {media.length === 0 && <p className="muted">Nothing here.</p>}
           <div className="media-grid">
             {media.map((item) => (
               <article className={selectedMedia?.id === item.id ? "media-card active" : "media-card"} key={item.id}>
                 <input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => onToggle(item.id)} aria-label={`Select ${item.id}`} />
                 <button type="button" onClick={() => onSelect(item.id)}>
                   <span className="media-thumb" style={{ background: item.thumbnail }} />
-                  <strong>{humanize(item.mediaType)}</strong>
+                  <strong>{capitalize(humanize(item.mediaType))}</strong>
                   <small>{item.userName}</small>
                   <Badge label={item.status} tone={item.status === "approved" ? "success" : item.status === "rejected" ? "danger" : item.status === "flagged" ? "warning" : "live"} />
                 </button>
@@ -1056,7 +1159,7 @@ function MediaView({
           ) : (
             <MediaPlayer url={selectedMedia.url} mediaType={selectedMedia.mediaType} by={selectedMedia.userName} />
           )}
-          <InfoList rows={[["User", selectedMedia.userName], ["Type", humanize(selectedMedia.mediaType)], ["Source", selectedMedia.source], ["Submitted", formatDate(selectedMedia.submittedAt)]]} />
+          <InfoList rows={[["User", selectedMedia.userName], ["Kind", capitalize(humanize(selectedMedia.mediaType))], ["Source", selectedMedia.source], ["Submitted", formatDate(selectedMedia.submittedAt)]]} />
           <SectionTitle title="Guideline" />
           <p className="body-copy">{selectedMedia.guideline}</p>
           {selectedMedia.steps && (
@@ -1087,6 +1190,7 @@ function MediaView({
             <ActionButton disabled={!canAct} icon={CheckCircle2} label="Approve" onClick={() => onAction([selectedMedia.id], "approved")} />
             <ActionButton disabled={!canAct} icon={XCircle} label="Reject" onClick={() => onAction([selectedMedia.id], "rejected")} tone="danger" />
             <ActionButton disabled={!canAct} icon={AlertTriangle} label="Escalate" onClick={() => onAction([selectedMedia.id], "flagged")} />
+            <ActionButton icon={Users} label="Open member" onClick={() => onOpenMember(selectedMedia.userId)} />
           </div>
         </div> : <EmptyDetail title="No media selected" body="No media items matched this view yet" icon={ShieldCheck} />}
       </section>
@@ -1095,7 +1199,7 @@ function MediaView({
 }
 
 /** People who behave like scammers. Nothing happens to them until someone decides here. */
-function ScamView({ risks, onDecide }: { risks: ScamRisk[]; onDecide: (id: string, isScam: boolean) => void }) {
+function ScamView({ risks, onDecide, onOpenMember }: { risks: ScamRisk[]; onDecide: (id: string, isScam: boolean) => void; onOpenMember: (id: string) => void }) {
   const [selectedId, setSelectedId] = useState("");
   const selected = risks.find((risk) => risk.userId === selectedId) ?? risks[0];
   if (!selected) {
@@ -1131,6 +1235,7 @@ function ScamView({ risks, onDecide }: { risks: ScamRisk[]; onDecide: (id: strin
         <div className="action-grid">
           <ActionButton icon={CheckCircle2} label="Not a scam" onClick={() => onDecide(selected.userId, false)} />
           <ActionButton icon={XCircle} label="Suspend" onClick={() => onDecide(selected.userId, true)} tone="danger" />
+          <ActionButton icon={Users} label="Open member" onClick={() => onOpenMember(selected.userId)} />
         </div>
       </div>
     </section>
@@ -1162,17 +1267,17 @@ function SamePhotos({ owners }: { owners: PhotoOwner[] }) {
 function TrustView({
   data,
   selectedScore,
-  selectedUser,
   onSelect,
   onUserAction,
   onScam,
+  onOpenMember,
 }: {
   data: AdminDataset;
   selectedScore: TrustScoreRecord | null;
-  selectedUser: AdminUser | null;
   onSelect: (id: string) => void;
-  onUserAction: (id: string, action: string) => void;
+  onUserAction: (id: string, name: string, action: string) => void;
   onScam: (id: string, isScam: boolean) => void;
+  onOpenMember: (id: string) => void;
 }) {
   const distribution = [
     { label: "0-39", users: data.trustScores.filter((score) => score.score < 40).length },
@@ -1183,7 +1288,7 @@ function TrustView({
 
   return (
     <div className="view-stack">
-      <ScamView risks={data.scamRisks} onDecide={onScam} />
+      <ScamView risks={data.scamRisks} onDecide={onScam} onOpenMember={onOpenMember} />
       <section className="content-grid">
         <div className="panel chart-panel">
           <PanelHeader title="Trust distribution" subtitle="Current user risk bands" icon={ShieldCheck} />
@@ -1223,7 +1328,8 @@ function TrustView({
             {selectedScore.factors.map((factor) => <TimelineItem key={factor.label} label={factor.impact ? `${factor.label} ${factor.impact > 0 ? "+" : ""}${factor.impact}` : factor.label} detail={factor.detail} />)}
           </div>
           <div className="action-grid">
-            <ActionButton disabled={!selectedUser} icon={Clock3} label="Suspend" onClick={() => selectedUser && onUserAction(selectedUser.id, "suspend")} tone="danger" />
+            <ActionButton icon={Users} label="Open member" onClick={() => onOpenMember(selectedScore.userId)} />
+            <ActionButton icon={Clock3} label="Suspend" onClick={() => onUserAction(selectedScore.userId, selectedScore.userName, "suspend")} tone="danger" />
           </div>
         </div> : <EmptyDetail title="No trust record selected" body="No trust score records are available yet" icon={ShieldAlert} />}
       </section>
@@ -1279,6 +1385,7 @@ function WalletView({
   onTransactionFilterChange,
   onSelect,
   onAction,
+  onOpenMember,
 }: {
   analytics: AdminDataset["analytics"];
   wallets: WalletSummary[];
@@ -1290,6 +1397,7 @@ function WalletView({
   onTransactionFilterChange: (filter: string) => void;
   onSelect: (id: string) => void;
   onAction: (id: string) => void;
+  onOpenMember: (id: string) => void;
 }) {
   const transactions = selectedWallet?.transactions.filter((transaction) => transactionFilter === "all" || transaction.status === transactionFilter || transaction.type === transactionFilter) || [];
   return (
@@ -1304,7 +1412,7 @@ function WalletView({
       <ProfitEstimate analytics={analytics} />
       <FilterBar>
         <SearchField value={query} onChange={onQueryChange} placeholder="Search wallet by user" />
-        <Select value={transactionFilter} onChange={onTransactionFilterChange} options={["all", "completed", "pending", "failed", "disputed", "refunded", "purchase", "live_video_charge"]} />
+        <Select label="Transactions" value={transactionFilter} onChange={onTransactionFilterChange} options={["all", "completed", "pending", "failed", "disputed", "refunded", "purchase", "live_video_charge"]} />
       </FilterBar>
       <section className="split-grid">
         <div className="panel table-panel">
@@ -1337,6 +1445,7 @@ function WalletView({
           </div>
           <div className="action-grid">
             <ActionButton disabled={!canUseWallet(role)} icon={CircleDollarSign} label="Adjust" onClick={() => onAction(selectedWallet.userId)} />
+            <ActionButton icon={Users} label="Open member" onClick={() => onOpenMember(selectedWallet.userId)} />
           </div>
         </div> : <EmptyDetail title="No wallet selected" body="No wallet records matched this view yet" icon={Coins} />}
       </section>
@@ -1370,6 +1479,7 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
               <XAxis dataKey="label" tick={{ fill: "#A0A0B8", fontSize: 11 }} tickLine={false} axisLine={false} />
               <YAxis tick={{ fill: "#A0A0B8", fontSize: 11 }} tickLine={false} axisLine={false} />
               <Tooltip contentStyle={tooltipStyle} />
+              <Legend iconType="circle" iconSize={8} />
               <Line type="monotone" name="New members" dataKey="users" stroke="#EC4899" strokeWidth={3} dot={false} />
               <Line type="monotone" name="Sales ($)" dataKey="revenue" stroke="#F59E0B" strokeWidth={3} dot={false} />
               <Line type="monotone" name="Calls" dataKey="sessions" stroke="#00D4AA" strokeWidth={3} dot={false} />
@@ -1416,7 +1526,7 @@ function AuditView({
     <div className="view-stack">
       <FilterBar>
         <SearchField value={query} onChange={onQueryChange} placeholder="Search actor, target, action, or reason" />
-        <Select value={action} onChange={onActionChange} options={["all", "admin", "moderation", "media", "wallet"]} />
+        <Select label="Area" value={action} onChange={onActionChange} options={["all", "admin", "moderation", "media", "wallet"]} />
         <button className="secondary-action" type="button" onClick={onExport}><Database size={18} />Export</button>
       </FilterBar>
       <section>
@@ -1429,7 +1539,7 @@ function AuditView({
               <strong key="actor">{log.actor}</strong>,
               <span key="target">{log.target}</span>,
               <span key="action">{humanize(log.action)}</span>,
-              <span key="reason" className="muted">{log.reason}</span>,
+              <span key="reason" className="muted wrap-cell">{log.reason}</span>,
             ])}
           />
         </div>
@@ -1455,7 +1565,9 @@ function AdminsView({ accounts, role, onAction, onCreate }: { accounts: AdminAcc
             <span key="active">{formatDate(account.lastActiveAt)}</span>,
             <div className="table-actions" key="actions">
               <button className="table-action" type="button" disabled={role !== "super_admin"} onClick={() => onAction(account.id, "assign_role")}>Role</button>
-              <button className="table-action danger" type="button" disabled={role !== "super_admin" || account.status !== "active"} onClick={() => onAction(account.id, "revoke")}>Revoke</button>
+              {account.status === "active"
+                ? <button className="table-action danger" type="button" disabled={role !== "super_admin"} onClick={() => onAction(account.id, "revoke")}>Revoke</button>
+                : <button className="table-action" type="button" disabled={role !== "super_admin"} onClick={() => onAction(account.id, "restore")}>Restore</button>}
             </div>,
           ])}
         />
@@ -1576,7 +1688,7 @@ function PanelHeader({ title, subtitle, icon: Icon }: { title: string; subtitle:
 function EmptyDetail({ title, body, icon }: { title: string; body: string; icon: ElementType }) {
   return (
     <div className="panel detail-panel empty-panel">
-      <PanelHeader title={title} subtitle="Live backend data" icon={icon} />
+      <PanelHeader title={title} subtitle="" icon={icon} />
       <p>{body}</p>
     </div>
   );
@@ -1590,17 +1702,20 @@ function SearchField({ value, onChange, placeholder }: { value: string; onChange
   return (
     <label className="search-box">
       <Search size={18} />
-      <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} />
+      <input type="search" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} />
     </label>
   );
 }
 
-function Select({ value, onChange, options, label }: { value: string; onChange: (value: string) => void; options: string[]; label?: string }) {
+function Select({ value, onChange, options, label }: { value: string; onChange: (value: string) => void; options: Array<string | [value: string, label: string]>; label?: string }) {
   return (
     <label className="select-box">
       {label && <span>{label}</span>}
       <select value={value} onChange={(event) => onChange(event.target.value)}>
-        {options.map((option) => <option key={option} value={option}>{humanize(option)}</option>)}
+        {options.map((option) => {
+          const [key, text] = typeof option === "string" ? [option, capitalize(humanize(option))] : option;
+          return <option key={key} value={key}>{text}</option>;
+        })}
       </select>
     </label>
   );
@@ -1617,6 +1732,7 @@ function DataTable({ headers, rows }: { headers: string[]; rows: ReactNode[][] }
           {rows.map((row, index) => (
             <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>
           ))}
+          {rows.length === 0 && <tr><td className="muted" colSpan={headers.length}>Nothing here.</td></tr>}
         </tbody>
       </table>
     </div>
@@ -1631,7 +1747,7 @@ function BreakdownPanel({ title, icon, items }: { title: string; icon: ElementTy
   const total = Math.max(1, items.reduce((sum, item) => sum + item.value, 0));
   return (
     <div className="panel">
-      <PanelHeader title={title} subtitle="Current distribution" icon={icon} />
+      <PanelHeader title={title} subtitle={items.length ? "Biggest share has the longest bar" : "Nothing to show yet"} icon={icon} />
       <div className="stack-list">
         {items.map((item) => (
           <div className="bar-row" key={item.label}>
@@ -1897,6 +2013,10 @@ function toggleValue(values: string[], value: string) {
 
 function unique(values: string[]) {
   return Array.from(new Set(values.filter(Boolean)));
+}
+
+function capitalize(value: string) {
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 function humanize(value: string) {

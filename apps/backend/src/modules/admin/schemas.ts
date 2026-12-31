@@ -11,7 +11,7 @@ export const adminRoleSchema = z.enum([
 ]);
 
 export const adminUsersQuerySchema = z.object({
-  q: z.string().optional(),
+  q: z.string().max(200).optional(),
   status: z.string().optional(),
   limit: z
     .string()

@@ -16,6 +16,26 @@ import { InsightsService } from "../src/lib/insights-service.ts";
 import { AuthorizationError } from "../src/utils/errors.ts";
 
 describe("safety and admin", () => {
+  it("finds members by name, email, phone or ID", async () => {
+    const db = new InMemoryDb();
+    const admin = new AdminService(db as any);
+    const [ann, ben] = [new ObjectId(), new ObjectId()];
+    await db.collection(COLLECTIONS.USERS).insertOne({
+      _id: ann, email: "a+test@example.com", phone: "+15550100", status: "active", createdAt: new Date() });
+    await db.collection(COLLECTIONS.USERS).insertOne({
+      _id: ben, email: "ben@example.com", phone: "+15550199", status: "banned", createdAt: new Date() });
+    await db.collection(COLLECTIONS.PROFILES).insertOne({ userId: ann, displayName: "Anneliese" });
+    const find = async (q: string, status?: string) =>
+      (await admin.listUsers({ q, status, limit: 10 })).map((user) => String(user._id));
+
+    assert.deepEqual(await find("annel"), [String(ann)]);
+    assert.deepEqual(await find("a+test"), [String(ann)]);
+    assert.deepEqual(await find("+15550199"), [String(ben)]);
+    assert.deepEqual(await find(String(ben)), [String(ben)]);
+    assert.deepEqual(await find(".*"), []);
+    assert.deepEqual(await find("example.com", "banned"), [String(ben)]);
+  });
+
   it("creates reports, moderation cases, and trust score restrictions", async () => {
     const { db, users } = await seedSafetyDb();
     const service = new SafetyService(db as any);

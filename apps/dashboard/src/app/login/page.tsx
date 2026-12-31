@@ -2,6 +2,7 @@
 
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { useState } from "react";
+import type { FormEvent } from "react";
 import { API_URL, adminApi } from "@/lib/api";
 
 const sessionDurationSeconds = 60 * 60 * 8;
@@ -34,13 +35,18 @@ export default function LoginPage() {
     window.location.href = "/";
   }
 
-  async function signInWithBackend() {
+  async function signInWithBackend(event: FormEvent) {
+    event.preventDefault();
     setStatus("");
     setIsSigningIn(true);
     try {
       const result = await adminApi.signIn({ email: email.trim(), password });
+      if (!isStaff(result.user.role)) {
+        setStatus("This account cannot open the dashboard. Ask a super admin for access.");
+        return;
+      }
       window.localStorage.setItem("delta_admin_refresh_token", result.refreshToken);
-      createSession(result.accessToken, normalizeRole(result.user.role));
+      createSession(result.accessToken, result.user.role);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Unable to sign in");
     } finally {
@@ -49,6 +55,8 @@ export default function LoginPage() {
   }
 
   function saveToken() {
+    // Without one, this session ends when the token does.
+    window.localStorage.removeItem("delta_admin_refresh_token");
     createSession(token.trim(), roleFromToken(token.trim()));
   }
 
@@ -57,23 +65,23 @@ export default function LoginPage() {
 
   return (
     <main className="login-screen">
-      <section className="login-panel">
+      <form className="login-panel" onSubmit={signInWithBackend}>
         <div className="brand-mark" aria-hidden="true">
           <span>Δ</span>
         </div>
         <p className="eyebrow">Delta internal</p>
         <h1>Admin access</h1>
         <p className="login-copy">
-          Sign in with a backend admin account connected to {API_URL}.
+          Sign in with your staff account.
         </p>
         <label className="field">
           <span>Email</span>
           <input
             value={email}
             onChange={(event) => setEmail(event.target.value)}
-            autoComplete="email"
-            inputMode="email"
-            placeholder="admin@delta.app"
+            autoComplete="username"
+            type="email"
+            autoFocus
           />
         </label>
         <label className="field">
@@ -82,24 +90,23 @@ export default function LoginPage() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             autoComplete="current-password"
-            placeholder="Password"
             type="password"
           />
         </label>
-        <button className="primary-action" type="button" onClick={signInWithBackend} disabled={!canSignIn}>
+        <button className="primary-action" type="submit" disabled={!canSignIn}>
           <ShieldCheck size={18} />
           {isSigningIn ? "Signing in" : "Sign in"}
           <ArrowRight size={18} />
         </button>
         {status && <p className="login-error" role="alert">{status}</p>}
-        <div className="login-divider"><span>Access token</span></div>
+        <details className="login-token">
+        <summary>Use an access token</summary>
         <label className="field">
-          <span>Admin token</span>
+          <span>Token for {API_URL}</span>
           <textarea
             value={token}
             onChange={(event) => setToken(event.target.value)}
-            placeholder="Bearer token"
-            rows={5}
+            rows={4}
           />
         </label>
         <button className="secondary-action login-secondary" type="button" onClick={saveToken} disabled={!canUseToken}>
@@ -107,13 +114,14 @@ export default function LoginPage() {
           Continue with token
           <ArrowRight size={18} />
         </button>
-      </section>
+        </details>
+      </form>
     </main>
   );
 }
 
-function normalizeRole(role?: string) {
-  return adminRoles.some(([value]) => value === role) ? role! : "analyst";
+function isStaff(role?: string): role is string {
+  return adminRoles.some(([value]) => value === role);
 }
 
 function roleFromToken(token: string) {
@@ -122,7 +130,7 @@ function roleFromToken(token: string) {
     const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
     const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
     const decoded = JSON.parse(window.atob(padded)) as { role?: string };
-    return normalizeRole(decoded.role);
+    return isStaff(decoded.role) ? decoded.role : "analyst";
   } catch {
     return "analyst";
   }

@@ -231,6 +231,8 @@ function matches(doc: Document, query: Document): boolean {
             return compareValues(actual, value) < 0;
           case "$near":
             return isNear(actual, value);
+          case "$options":
+            return true;
           case "$regex":
             return new RegExp(String(value), expected.$options || "").test(String(actual || ""));
           default:

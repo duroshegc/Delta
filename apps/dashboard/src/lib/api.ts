@@ -91,7 +91,7 @@ type BackendSession = Partial<LiveSession> & {
   createdAt: string;
 };
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://backend-teal-one-10.vercel.app";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://delta-api.crosswirex.app";
 export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
 
 function getStoredToken() {
@@ -105,7 +105,6 @@ function getStoredRefreshToken() {
 }
 
 function saveTokenPair(tokens: RefreshResponse) {
-  if (typeof window === "undefined") return;
   window.localStorage.setItem("delta_admin_token", tokens.accessToken);
   window.localStorage.setItem("delta_admin_refresh_token", tokens.refreshToken);
 }
@@ -114,6 +113,32 @@ class ApiError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
   }
+}
+
+/** Forgets who was signed in and goes to the sign-in page. */
+function leave() {
+  for (const key of ["token", "refresh_token", "role", "session_expires_at"]) {
+    window.localStorage.removeItem(`delta_admin_${key}`);
+  }
+  document.cookie = "delta_admin_session=; path=/; max-age=0; SameSite=Lax";
+  document.cookie = "delta_admin_role=; path=/; max-age=0; SameSite=Lax";
+  window.location.href = "/login";
+}
+
+/** Ends the session on the API too, so the tokens stop working. */
+export async function signOut() {
+  try {
+    if (!USE_MOCKS) {
+      await fetch(`${API_URL}/auth/signout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${getStoredToken()}` },
+        signal: AbortSignal.timeout(3000),
+      });
+    }
+  } catch {
+    // Signing out here must work without the API as well.
+  }
+  leave();
 }
 
 async function request<T>(path: string, init?: RequestInit, retry = true): Promise<T> {
@@ -130,8 +155,9 @@ async function request<T>(path: string, init?: RequestInit, retry = true): Promi
   if (!response.ok) {
     const message = await responseMessage(response);
     if (retry && response.status === 401 && path !== "/auth/signin" && path !== "/auth/refresh") {
-      const refreshed = await refreshSession();
-      if (refreshed) return request<T>(path, init, false);
+      // Another request, or another tab, may have renewed it in the meantime.
+      if (getStoredToken() !== token || (await refreshSession())) return request<T>(path, init, false);
+      leave();
     }
     throw new ApiError(message, response.status);
   }
@@ -151,7 +177,18 @@ async function responseMessage(response: Response) {
   return message;
 }
 
-async function refreshSession() {
+let refreshing: Promise<boolean> | null = null;
+
+/** The dashboard asks for many things at once, and they must share one renewal. */
+function refreshSession() {
+  refreshing ??= renewTokens().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+/** False when the person has to sign in again. */
+async function renewTokens() {
   const refreshToken = getStoredRefreshToken();
   if (!refreshToken) return false;
 
@@ -161,6 +198,10 @@ async function refreshSession() {
     body: JSON.stringify({ refreshToken }),
   });
 
+  // Trouble on the API's side is no reason to sign anyone out.
+  if (response.status >= 500 || response.status === 429) {
+    throw new ApiError(await responseMessage(response), response.status);
+  }
   if (!response.ok) return false;
   const payload = (await response.json()) as ApiEnvelope<RefreshResponse>;
   saveTokenPair(payload.data);
@@ -378,8 +419,9 @@ export const adminApi = {
     }),
   analytics: () =>
     withFallback(() => request<Analytics>("/admin/analytics"), mockAnalytics),
-  users: (status = "") => {
+  users: ({ q = "", status = "" } = {}) => {
     const query = new URLSearchParams({ limit: "100" });
+    if (q) query.set("q", q);
     if (status) query.set("status", status);
     return withFallback(
       async () => (await request<BackendUser[]>(`/admin/users?${query}`)).map(normalizeUser),
@@ -466,6 +508,6 @@ export const adminApi = {
       method: "POST",
       body: JSON.stringify({ userId, ...body, idempotencyKey: `admin-${userId}-${Date.now()}` }),
     }),
-  updateAdmin: (id: string, body: { role?: AdminRole; status?: "suspended"; reason: string }) =>
+  updateAdmin: (id: string, body: { role?: AdminRole; status?: "active" | "suspended"; reason: string }) =>
     request<unknown>(`/admin/admins/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
 };

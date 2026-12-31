@@ -596,10 +596,25 @@ export class AdminService {
     await new ScamRiskService(this.db).overturned(input.userId);
   }
 
+  /** Newest first. `q` is a part of the name, email or phone number, or a whole ID. */
   async listUsers(query: { q?: string; status?: string; limit: number }) {
     const filter: any = {};
     if (query.status) filter.status = query.status;
-    if (query.q) filter.email = { $regex: query.q, $options: "i" };
+    const q = query.q?.trim();
+    if (q) {
+      const has = { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+      const named = await this.db
+        .collection(COLLECTIONS.PROFILES)
+        .find({ displayName: has }, { projection: { userId: 1 } })
+        .limit(500)
+        .toArray();
+      filter.$or = [
+        { email: has },
+        { phone: has },
+        { name: has },
+        { _id: { $in: [...named.map((profile) => profile.userId), ...(ObjectId.isValid(q) ? [new ObjectId(q)] : [])] } },
+      ];
+    }
     return this.db.collection(COLLECTIONS.USERS).find(filter).sort({ createdAt: -1 }).limit(query.limit).toArray();
   }
 
