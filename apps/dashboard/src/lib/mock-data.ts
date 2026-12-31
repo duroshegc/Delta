@@ -706,11 +706,12 @@ const mockScamRisks: ScamRisk[] = [
     userId: mockUsers[1]!.id,
     userName: mockUsers[1]!.name,
     verified: false,
-    score: 95,
+    score: 100,
     signs: [
       { code: "money", text: "Wrote about sending money, gift cards or investing to 3 people", points: 45 },
       { code: "same_message", text: "Sent the same message to 6 people", points: 30 },
       { code: "leaving", text: "Asked 3 people to move to another app, or sent contact details, early in the chat", points: 20 },
+      { code: "unusual", text: "Unusual: wrote to 64 people in a day who never answered (normal: 2)", points: 25 },
     ],
     messages: [{ text: "My wallet was stolen, can you send me $200?", createdAt: "2026-05-02T11:48:00.000Z" }],
     samePhotos: [],

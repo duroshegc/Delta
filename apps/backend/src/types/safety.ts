@@ -97,7 +97,7 @@ export interface TrustScore {
 export interface ScamSign {
   code:
     | "money" | "leaving" | "same_message" | "reports" | "blocks"
-    | "same_photo" | "short_calls" | "new_account";
+    | "same_photo" | "short_calls" | "new_account" | "unusual";
   /** For moderators */
   text: string;
   points: number;
@@ -111,6 +111,8 @@ export interface ScamRisk {
   signs: ScamSign[];
   /** What they wrote that counted */
   messageIds: ObjectId[];
+  /** Stays for a week, as it is about one day and someone has to see it */
+  unusual?: { sign: ScamSign; at: Date };
   /** Waits for a moderator */
   open: boolean;
   /** The last one, with the score and signs it was based on */
