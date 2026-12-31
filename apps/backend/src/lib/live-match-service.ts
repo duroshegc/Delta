@@ -28,7 +28,7 @@ import { datingIntentSchema } from "../schemas/common";
 import { languageSignal, shareLanguage } from "./languages";
 import { connectionSignals } from "./recommendations";
 import { relatedInterests } from "./related-interests";
-import { scoreOf, weightsFor, type Arm, type CallSignals, type RelatedUse } from "./ranking-model";
+import { scoreOf, weightsFor, type Arm, type CallSignals, type Trials } from "./ranking-model";
 import { trip } from "./travel";
 import { interestKey, interestSimilarities } from "./interest-model";
 import { buildParticipantKey, MatchingService } from "./matching-service";
@@ -984,7 +984,7 @@ export class LiveMatchService {
     // Only reorder arrivals within one polling interval of the oldest.
     const cutoff = (group[0]?.createdAt.getTime() ?? 0) + 4_000;
     const cohort = group.slice(0, 32).filter((c) => c.createdAt.getTime() <= cutoff);
-    const { weights, full, arm, related, typical = 0 } = await weightsFor(this.db, "calls", ticket._id);
+    const { weights, full, arm, trials, typical = 0 } = await weightsFor(this.db, "calls", ticket._id);
     const signals = await this.callSignals(ticket, viewer, cohort, current, blocked);
     const score = (c: LiveMatchTicket) => scoreOf(signals.get(String(c.userId)) ?? {}, weights);
     cohort.sort((a, b) => score(b) - score(a));
@@ -1011,7 +1011,7 @@ export class LiveMatchService {
         return null;
       }
       if (claimed) {
-        return this.createSession(ticket, candidate, sessionId, arm, signals.get(String(candidate.userId)), related);
+        return this.createSession(ticket, candidate, sessionId, arm, signals.get(String(candidate.userId)), trials);
       }
     }
     return null;
@@ -1137,7 +1137,7 @@ export class LiveMatchService {
     sessionId: string,
     arm: Arm,
     signals?: CallSignals,
-    related?: RelatedUse,
+    trials?: Trials,
   ): Promise<LiveSession> {
     const now = new Date();
     const mode = ticketA.mode ?? "interests";
@@ -1170,7 +1170,7 @@ export class LiveMatchService {
       region: ticketA.region,
       intent: ticketA.intent,
       interest: commonInterest,
-      ...(signals ? { signals, arm, ...(related ? { related } : {}) } : {}),
+      ...(signals ? { signals, arm, ...trials } : {}),
       joinedParticipants: [],
       createdAt: now,
       updatedAt: now,

@@ -61,6 +61,11 @@ export const mockAnalytics: Analytics = {
         used: { goodRate: 0.02, badRate: 0.002, returnRate: 0.46 },
         control: { goodRate: 0.018, badRate: 0.002, returnRate: 0.45 },
       },
+      taste: {
+        status: "on",
+        used: { goodRate: 0.021, badRate: 0.002, returnRate: 0.46 },
+        control: { goodRate: 0.019, badRate: 0.002, returnRate: 0.45 },
+      },
     },
     calls: {
       status: "standard",
@@ -77,6 +82,7 @@ export const mockAnalytics: Analytics = {
       },
     },
     relatedInterests: { profiles: 4210, strongest: [["camping", "hiking"], ["painting", "pottery"], ["jazz", "vinyl"]] },
+    taste: { accuracy: 0.57, members: 312, likes: 18200 },
   },
   liveMatchFunnel: {
     sessions: 3890,

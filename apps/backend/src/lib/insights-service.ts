@@ -12,7 +12,8 @@ import { WEEKDAY_LIKES, WEEKEND_LIKES } from "./like-allowance";
 import { RATE_LIMITS } from "../config/rate-limits";
 import { WELCOME_DELTS } from "../types/wallet";
 import { env } from "../config/env";
-import { currentModel } from "./ranking-model";
+import { currentModel, type Trial } from "./ranking-model";
+import { currentTaste } from "./taste-groups";
 import { relatedInterests } from "./related-interests";
 import { PLANS, type Subscription, type SubscriptionPayment } from "../types/subscription";
 import { TRAVEL_COST } from "./travel";
@@ -85,7 +86,7 @@ export class InsightsService {
 
   /** What discovery and live calls learned, and whether it helps those who get it. */
   private async ranking() {
-    const links = await relatedInterests(this.db);
+    const [links, taste] = await Promise.all([relatedInterests(this.db), currentTaste(this.db)]);
     const [discovery, calls] = await Promise.all(
       (["discovery", "calls"] as const).map(async (id) => {
         const model = await currentModel(this.db, id);
@@ -97,6 +98,11 @@ export class InsightsService {
             returnRate: share(result?.returned ?? 0, result?.members ?? 0),
           };
         };
+        const trial = (name: Trial) => ({
+          status: model?.trials?.[name]?.stopped ? "stopped" : name === "taste" && !taste?.ready ? "waiting" : "on",
+          used: arm("learned", model?.trials?.[name]?.arms),
+          control: arm("holdout", model?.trials?.[name]?.arms),
+        });
         return {
           status: model?.weights ? "learned" : model?.stopped ? "stopped" : "standard",
           trainedAt: model?.trainedAt ?? null,
@@ -105,17 +111,15 @@ export class InsightsService {
           learnedAccuracy: model?.learnedAccuracy ?? null,
           learned: arm("learned"),
           control: arm("holdout"),
-          related: {
-            status: model?.relatedStopped ? "stopped" : "on",
-            used: arm("learned", model?.relatedArms),
-            control: arm("holdout", model?.relatedArms),
-          },
+          related: trial("related"),
+          ...(id === "discovery" ? { taste: trial("taste") } : {}),
         };
       }),
     );
     return {
       discovery: discovery!, calls: calls!,
       relatedInterests: { profiles: links.profiles, strongest: links.strongest(8) },
+      taste: { accuracy: taste?.accuracy ?? null, members: taste?.members ?? 0, likes: taste?.likes ?? 0 },
     };
   }
 
