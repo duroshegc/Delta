@@ -1,6 +1,7 @@
 import { Elysia, t } from "elysia";
 import { getDatabase } from "../../config/database";
 import { RATE_LIMITS } from "../../config/rate-limits";
+import { requireRealEmail } from "../../lib/email-guard";
 import { endpointRateLimit } from "../../middleware/rate-limit";
 import { COLLECTIONS } from "../../types/database";
 import { ValidationError } from "../../utils/errors";
@@ -25,6 +26,7 @@ export const waitlistRoutes = new Elysia({ prefix: "/waitlist" }).post(
       };
     }
 
+    await requireRealEmail(email);
     try {
       await collection.insertOne({
         email,

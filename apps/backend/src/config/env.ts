@@ -59,6 +59,8 @@ const envSchema = z.object({
   SMTP_PASSWORD: z.string().min(1),
   SMTP_FROM_NAME: z.string().default("Delta"),
   SMTP_FROM_EMAIL: z.string().email(),
+  /** The most emails we send in an hour, all together. */
+  EMAIL_HOURLY_LIMIT: z.string().default("150").transform(Number).pipe(z.number().int().positive()),
 
   // In-App Purchases
   APPLE_IAP_SHARED_SECRET: z.string().optional().or(z.literal("")),

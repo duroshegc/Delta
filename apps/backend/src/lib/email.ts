@@ -2,6 +2,7 @@ import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
 import { env } from "../config/env";
 import { logger } from "../config/logger";
+import { whyNotEmail } from "./email-guard";
 import { renderEmail, type EmailContent } from "./email-template";
 
 /**
@@ -70,6 +71,15 @@ export interface EmailOptions {
  */
 export async function sendEmail(options: EmailOptions): Promise<boolean> {
   try {
+    const refused = await whyNotEmail(options.to);
+    if (refused) {
+      logger[refused === "too many in total" ? "error" : "warn"](
+        { to: options.to, subject: options.subject, reason: refused },
+        "Email not sent",
+      );
+      return false;
+    }
+
     const transport = getTransporter();
 
     const info = await transport.sendMail({

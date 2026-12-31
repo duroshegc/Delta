@@ -84,6 +84,13 @@ class _Member {
 }
 
 void main() {
+  // It signs people up. On the live server that emails made-up addresses, and
+  // the bounces can get our mail account blocked.
+  final host = Uri.parse(_url).host;
+  if (_url.isNotEmpty && !const ['localhost', '127.0.0.1', '10.0.2.2'].contains(host)) {
+    throw StateError('DELTA_E2E_URL must be a server on this computer, not $host');
+  }
+
   // These talk to a real server, which the test binding blocks.
   setUpAll(() => HttpOverrides.global = null);
   final ada = _Member('ada', 'female', 'male');
