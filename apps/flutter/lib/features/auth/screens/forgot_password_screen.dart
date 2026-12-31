@@ -74,6 +74,12 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                 label: 'Email',
                 placeholder: 'you@example.com',
                 keyboardType: TextInputType.emailAddress,
+                autofocus: true,
+                textInputAction: TextInputAction.send,
+                autofillHints: const [AutofillHints.email],
+                onSubmitted: (value) {
+                  if (value.contains('@') && !_submitting) _requestReset();
+                },
                 onChanged: (_) => setState(() {}),
               ),
               if (_error != null) ...[
