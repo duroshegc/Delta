@@ -63,6 +63,9 @@ class _FakeDiscovery implements DiscoveryApi {
   final swipes = <(String, SwipeDirection)>[];
   final bought = <(Perk, String)>[];
   final comments = <String>[];
+  final views = <String>[];
+  @override
+  Future<void> viewed(String userId) async => views.add(userId);
   bool offline = false;
 
   @override
@@ -155,6 +158,7 @@ void main() {
     Verification verification = Verification.verified,
   }) async {
     tester.view.physicalSize = const Size(1200, 2400);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ProviderScope(
@@ -185,6 +189,7 @@ void main() {
     final api = _FakeDiscovery(1);
     await open(tester, api);
     expect(find.textContaining('left'), findsNothing);
+    expect(api.views, ['Ben']);
 
     await tester.tap(find.byTooltip('Pass'));
     await tester.pumpAndSettle();
@@ -193,11 +198,14 @@ void main() {
     await tester.tap(find.byTooltip('Like'));
     await tester.pumpAndSettle();
     expectNobodyShown();
+    expect(api.views, ['Ben', 'Cleo']);
     expect(api.swipes, [('Ben', SwipeDirection.pass), ('Cleo', SwipeDirection.like)]);
   });
 
   testWidgets('shows nobody when the app opens without likes left', (tester) async {
-    await open(tester, _FakeDiscovery(0));
+    final api = _FakeDiscovery(0);
+    await open(tester, api);
+    expect(api.views, isEmpty);
     expectNobodyShown();
   });
 

@@ -1,3 +1,4 @@
+process.env.MATCHING_BASELINE = "off";
 process.env.APP_ENV ||= "development";
 process.env.API_PUBLIC_URL ||= "http://localhost:3000";
 process.env.CORS_ALLOWED_ORIGINS ||= "";

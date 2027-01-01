@@ -41,7 +41,12 @@ export interface Match {
   unmatchedAt?: Date;
   unmatchedBy?: ObjectId;
   lastMessageAt?: Date;
-  /** Who wrote or called in the chat. Two means it goes both ways. */
+  /** Approved chat messages only. */
+  messageAuthors?: ObjectId[];
+  /** First approved message per author per UTC date in the first week. */
+  messageTimes?: Record<string, Date>;
+  feedback?: Record<string, { enjoyed: boolean; at: Date }>;
+  /** Activity for abuse detection. Older rows include missed calls. */
   writers?: ObjectId[];
   createdAt: Date;
   updatedAt: Date;

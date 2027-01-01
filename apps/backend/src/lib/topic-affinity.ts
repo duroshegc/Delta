@@ -1,6 +1,7 @@
 import type { Db } from "mongodb";
 import { interestKey } from "./interest-model";
 import { logger } from "../config/logger";
+import { buildParticipantKey } from "./matching-service";
 import { COLLECTIONS } from "../types/database";
 import type { LiveSession } from "../types/live-match";
 import type { Match } from "../types/matching";
@@ -60,15 +61,25 @@ async function train(db: Db, now: number): Promise<Affinity> {
     db.collection<Match>(COLLECTIONS.MATCHES)
       .find({ status: "active", lastMessageAt: recent })
       .sort({ lastMessageAt: -1 }).limit(1500)
-      .project<Pick<Match, "participants">>({ participants: 1 }).toArray(),
+      .project<Pick<Match, "participants" | "participantKey" | "feedback">>({
+        participants: 1, participantKey: 1, feedback: 1,
+      }).toArray(),
     db.collection<LiveSession>(COLLECTIONS.LIVE_SESSIONS)
       .find({ status: "completed", endedAt: recent, durationSeconds: { $gte: GOOD_CALL_SECONDS },
         mode: { $in: ["random", "interests"] } })
       .sort({ endedAt: -1 }).limit(1500)
       .project<Pick<LiveSession, "participants" | "decisions">>({ participants: 1, decisions: 1 }).toArray(),
   ]);
-  const matches = [...chats,
-    ...calls.filter((call) => !Object.values(call.decisions ?? {}).includes("skip"))];
+  const key = (call: Pick<LiveSession, "participants">) => buildParticipantKey(call.participants[0]!, call.participants[1]!);
+  const after = calls.length ? await db.collection<Match>(COLLECTIONS.MATCHES)
+    .find({ participantKey: { $in: [...new Set(calls.map(key))] } })
+    .project<Pick<Match, "participantKey" | "feedback">>({ participantKey: 1, feedback: 1 }).toArray() : [];
+  // A pair that one of them did not enjoy is no example of topics that go together.
+  const disliked = new Set([...chats, ...after]
+    .filter((match) => Object.values(match.feedback ?? {}).some((answer) => !answer.enjoyed))
+    .map((match) => match.participantKey));
+  const matches = [...chats.filter((match) => !disliked.has(match.participantKey)),
+    ...calls.filter((call) => !Object.values(call.decisions ?? {}).includes("skip") && !disliked.has(key(call)))];
   if (matches.length < 5) return neutral;
   const profiles = await db.collection<Profile>(COLLECTIONS.PROFILES)
     .find({ visibility: "active", userId: { $in: matches.flatMap((m) => m.participants) } })

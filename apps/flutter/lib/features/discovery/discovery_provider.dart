@@ -224,6 +224,14 @@ class DiscoveryApi {
     return _normalize(res.data ?? const {});
   }
 
+  Future<void> viewed(String userId) async {
+    try {
+      await _client.dio.post<dynamic>('/discovery/view', data: {'targetUserId': userId});
+    } on DioException {
+      // A swipe also confirms the view. Never interrupt the deck for analytics.
+    }
+  }
+
   Future<SwipeResult> swipe(
     String targetUserId,
     SwipeDirection direction, {

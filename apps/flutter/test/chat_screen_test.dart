@@ -28,6 +28,11 @@ class _Api extends MatchesApi {
   final done = <String>[];
 
   @override
+  Future<void> rateConnection(String conversationId, bool? enjoyed) async {
+    done.add('feedback $conversationId $enjoyed');
+  }
+
+  @override
   Future<List<MatchSummary>> list() async => const [
         MatchSummary(matchId: 'c1', userId: 'them', displayName: 'Ada', matchedAt: '2026-01-01'),
       ];
@@ -141,6 +146,19 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('private feedback can be given and cleared without sending a message', (tester) async {
+    await open(tester, [_say('m1', 'Hello')]);
+    for (final choice in ['Yes', 'No', 'Clear my answer']) {
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Private match feedback'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(choice));
+      await tester.pumpAndSettle();
+    }
+    expect(api.done, ['feedback c1 true', 'feedback c1 false', 'feedback c1 null']);
+  });
 
   testWidgets('suggests what the server says, and tells it what was sent', (tester) async {
     await open(tester, [], starters: [(id: 'owl', text: 'Early bird or night owl?')]);

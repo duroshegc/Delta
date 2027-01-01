@@ -154,6 +154,7 @@ export const RATE_LIMITS = {
     window: 3600, // 1 hour
     message: "Too many profile views, please take a break",
   },
+  DECK_VIEW: { max: 1500, window: 3600 },
   PASS: {
     max: 1000,
     window: 3600, // 1 hour

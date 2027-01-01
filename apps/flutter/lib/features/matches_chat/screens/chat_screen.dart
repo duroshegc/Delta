@@ -194,6 +194,39 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  Future<void> _feedback() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Did you enjoy this connection?'),
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, 12),
+            child: Text('Your answer helps improve recommendations. It stays private and you can change it anytime in this chat.'),
+          ),
+          for (final option in {'yes': 'Yes', 'no': 'No', 'clear': 'Clear my answer'}.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, option.key),
+              child: Text(option.value),
+            ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    try {
+      await ref.read(matchesApiProvider).rateConnection(
+        widget.matchId, choice == 'clear' ? null : choice == 'yes',
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(choice == 'clear' ? 'Feedback cleared' : 'Thanks for your feedback'),
+        ));
+      }
+    } catch (err) {
+      if (mounted) _showError(err, 'Could not update feedback');
+    }
+  }
+
   Future<void> _confirmUnmatch() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -268,12 +301,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           PopupMenuButton<String>(
             tooltip: 'More',
             onSelected: (value) {
+              if (value == 'feedback') _feedback();
               if (value == 'unmatch') _confirmUnmatch();
               if (value == 'report' && header != null) {
                 context.push('/matches/report/${header.userId}?matchId=${widget.matchId}');
               }
             },
             itemBuilder: (_) => [
+              const PopupMenuItem(value: 'feedback', child: Text('Private match feedback')),
               const PopupMenuItem(value: 'unmatch', child: Text('Unmatch')),
               PopupMenuItem(
                 value: 'report',

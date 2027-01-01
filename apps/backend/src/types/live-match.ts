@@ -1,5 +1,6 @@
 import type { ObjectId } from "mongodb";
 import type { DatingIntent } from "./database";
+import type { Arm, CallSignals, Trials } from "../lib/ranking-model";
 
 /**
  * "interests": pick what to talk about, for delts.
@@ -44,6 +45,10 @@ export interface LiveMatchTicket {
   intent: DatingIntent;
   interests: string[];
   poolKeys: string[];
+  policy?: import("../lib/matching-policy").Policy;
+  /** To compare the policies for new members and small queues on their own */
+  newcomer?: boolean;
+  smallPool?: boolean;
   /** Started during Power Hour: the call is free for both people */
   powerHour?: boolean;
   /** Made by answering a surprise call. Always free: the caller's search is the one that counts. */
@@ -75,7 +80,12 @@ export interface LiveAvailability {
   /** Set after "Not now" */
   quietUntil?: Date;
   /** The search that is ringing them */
-  ring?: { ticketId: ObjectId; expiresAt: Date };
+  ring?: {
+    ticketId: ObjectId;
+    expiresAt: Date;
+    /** Snapshot of the selection, kept until answered or cleared. */
+    ranking?: { arm: Arm; signals: CallSignals; trials: Trials };
+  };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -107,6 +117,9 @@ export interface LiveSession {
   arm?: "standard" | "learned" | "holdout";
   /** Whether related interests counted. "control" goes without, to compare. */
   related?: "used" | "control";
+  reciprocal?: "used" | "control";
+  conversation?: "used" | "control";
+  personal?: "used" | "control";
   joinedParticipants: ObjectId[];
   /** By user id. Private: never tell someone they were skipped. */
   decisions?: Record<string, LiveDecision>;

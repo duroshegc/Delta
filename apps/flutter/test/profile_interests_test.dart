@@ -1,6 +1,7 @@
 import 'package:delta_flutter/features/profile/profile_api.dart';
 import 'package:delta_flutter/features/profile/profile_models.dart';
 import 'package:delta_flutter/features/profile/profile_provider.dart';
+import 'package:delta_flutter/features/profile/screens/profile_edit_screen.dart';
 import 'package:delta_flutter/features/profile/widgets/interest_editor.dart';
 import 'package:delta_flutter/features/profile/widgets/profile_story.dart';
 import 'package:delta_flutter/shared/languages.dart';
@@ -30,7 +31,50 @@ class _Api implements ProfileApi {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Strict extends ProfileNotifier {
+  @override
+  ProfileState build() => ProfileState(
+    profile: Profile(
+      userId: 'me', displayName: 'Ada', birthDate: '1998-05-14', gender: 'female', interestedIn: const ['male'], intent: 'serious',
+      bio: 'Hello, nice to meet you', interests: const ['Music', 'Hiking', 'Books'], dealbreakers: const ['age'],
+    ),
+  );
+
+  @override
+  Future<void> save() async => saved = state.draft;
+  ProfileDraft? saved;
+}
+
 void main() {
+  testWidgets('keeps saved dealbreakers and lets members change them', (tester) async {
+    final profile = _Strict();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [profileProvider.overrideWith(() => profile)],
+        child: const MaterialApp(home: ProfileEditScreen()),
+      ),
+    );
+    await tester.pump();
+    Future<void> tap(String label) async {
+      final tile = find.widgetWithText(SwitchListTile, label);
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
+      await tester.tap(tile);
+      await tester.pump();
+    }
+
+    bool on(String label) => tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, label)).value;
+    expect(on('My age range'), isTrue);
+    expect(on('My distance limit'), isFalse);
+    await tap('My age range');
+    await tap('Same relationship goal');
+    expect(on('My age range'), isFalse);
+    expect(on('Same relationship goal'), isTrue);
+    await tester.tap(find.textContaining('Save'));
+    await tester.pump();
+    expect(profile.saved?.dealbreakers, ['intent']);
+  });
+
   test('guesses languages from the phone', () {
     const phone = [Locale('nb', 'NO'), Locale('en', 'GB'), Locale('en', 'US'), Locale('tlh')];
     expect(deviceLanguages(phone), ['no', 'en']);

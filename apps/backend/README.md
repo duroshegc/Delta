@@ -76,13 +76,28 @@ Throw the classes in `utils/errors.ts`; the error handler turns them into respon
 ## Recommendations
 
 Mobile requests `GET /discovery/feed?mode=deck&limit=10` after four decisions or when
-fewer than three cards remain. Each request ranks up to 120 eligible profiles again.
+fewer than three cards remain. The initial pool contains up to 120 eligible profiles.
 Deck responses omit the cursor. Clients that paginate should omit the mode parameter.
+
+If that pool overflows, a regular deck can consider up to 16 more profiles from each of
+four sources. These are recent incoming likes, stated interests, topics from positive
+history, and recently active members with fewer than 20 confirmed views. The extra
+queries keep the same eligibility and travel rules. They run in parallel with time limits.
+Duplicates compete only once. Explicit topic searches keep their own topic constraint.
+For a new member, shared relationship intent adds up to four points and fades with history.
+
+The app posts `{targetUserId}` to `POST /discovery/view` after a front card renders on the
+active screen. The API accepts only an existing deck offer for that viewer. A decision
+also confirms a view if that notification was missed. A viewer counts once toward the
+profile's `timesViewed` while their offer record exists. Prefetches no longer count.
+The dashboard reports the share of confirmed views in the first three server positions
+that became two-way chats or long calls, after at least 24 hours.
 
 Most signals are computed on request. They use normalized interest vectors,
 up to 16 active matches, 32 likes and 24 passes. Positive evidence halves in weight
 every 30 days. A topic needs three passes to count against it, and positive interests
 take precedence. The final selection penalizes repeated combinations of topics.
+Blocks and reports in either direction exclude a pair from discovery, likes, live search and post-call adds.
 
 Collaborative ranking samples up to 600 recent likes on known profiles, then checks
 up to 32 active neighbors with at least two overlapping choices. Three distinct
@@ -99,7 +114,80 @@ against their expected frequency. This estimates associations, not success rates
 No interaction text or payment data enters the model. Rebuilds use MongoDB, so
 a restart does not discard the underlying history.
 
-Run `bun run db:init` to install the likes, passes and match indexes before rollout.
+Database initialization installs the profile activity, call history and confirmed view
+indexes alongside the likes, passes and match indexes. Deploy the API before the new app.
+
+### Personal conversation history
+
+`lib/conversation-fit.ts` estimates which topics lead to successful conversations for each
+member using outcomes from one to 60 days ago. Discovery uses two-way chats among the
+member's recent likes and active matches. Live searches use up to 60 completed calls of
+the same kind, one observation per partner, excluding people now being ranked. Skips and
+short calls count against a pattern. Ambiguous calls are omitted.
+
+Each topic needs three successes or three misses in the relevant direction. Evidence
+halves every 14 days, and sparse estimates are pulled toward the member's overall rate.
+For calls, the member's own private answer or a quick unmatch by them replaces the outcome of the call.
+The other person's answer is never used here.
+A stated topic is never penalized by this estimate. Only the strongest positive and
+negative contributions count. The resulting private score has a separate control group
+and can be disabled automatically. No message text or call audio is used.
+
+### Weights of one's own
+
+`lib/personal-weights.ts` lets two members with similar profiles get different suggestions, because one cares about
+distance and the other about shared interests. It starts from the shared weights and moves each signal between half
+and twice its weight, further as evidence adds up.
+
+- It uses the member's latest 300 cards, or up to 60 calls of the same kind, and what came of them. It needs 24
+  choices with at least six of each kind.
+- **Gate.** Learned from the older three quarters, the weights have to predict the newest quarter better than the
+  shared ones, by more than one standard error. Otherwise the shared weights apply.
+- Nothing is stored: the weights are made for each request in a few milliseconds and go with the member's data.
+- One in ten of the members who qualify keeps the shared weights, and it is switched off when the others do worse.
+- In simulations with 300 members whose taste differs from the shared weights, it put two people in the right order
+  83% of the time after 30 choices and 92% after 300, where the shared weights got 80%. For members with the
+  ordinary taste it cost about one point.
+
+`lib/preference-shift.ts` notices when someone starts choosing other people: the topics of the newest third of their
+choices differ from the older ones by more than in 95 of 99 shuffles of the dates. Older evidence then counts less, down
+to a quarter, in all personal signals. With a steady taste this happened in about 7% of simulations, and mildly.
+
+### Dealbreakers
+
+Members can mark age range, distance and relationship goal as dealbreakers (`dealbreakers` on the profile). Each holds
+for both people: in Discovery, Likes You, new likes, both kinds of calls and surprise rings. Without them these stay
+filters or preferences as before. Calls in an existing chat are not affected. Code: `lib/dealbreakers.ts`.
+
+- Random calls do not ask for the location. A strict distance uses the last one each person shared, for a week, and
+  nobody is paired when it is unknown. Shared-interest calls keep their five-minute limit.
+- A like that a dealbreaker rules out is answered like one for a hidden profile.
+
+### Reply rhythm and look-alikes
+
+- `lib/reply-rhythm.ts` compares how soon two people write back and on how many days, and whether the other person
+  answers at all. It uses when each first wrote per day in the first week of a match, over the last 60 days, and needs
+  three chats each. Discovery only, up to a few points, centered on the people at hand.
+- `lib/deck-fatigue.ts` moves someone down who shares most interests with several people the member saw in the last two
+  weeks without liking them, or who was already seen and left undecided. One card says nothing, and likes of similar
+  people take it back.
+
+Both have a control group of one in ten and are switched off when members do worse.
+
+### Reciprocal fit
+
+Discovery and live pairing also check how closely the viewer's interests resemble those of people each
+candidate liked. An interest search uses the topics requested for that call. This affects ordering only.
+The app receives neither the signal nor the other person's likes.
+
+- Compare at least two candidates with three or more distinct, visible examples each. Ignore likes of the
+  viewer and profiles excluded for the viewer. Use at most 12 choices per candidate from a shared sample of
+  1,200 active likes in the last 60 days. The weight of a like halves every 30 days.
+- Center the similarity on the candidate pool and reduce the effect of limited history. Three recent
+  examples give half strength. A candidate with too little history stays neutral.
+- The default weights are 10 in discovery and 4 in calls. About one in ten members or search tickets
+  leave this signal out. The dashboard compares sample sizes, successful conversations and safety
+  outcomes. A single eligible caller needs no extra lookup.
 
 ### Related interests
 
@@ -163,25 +251,97 @@ person. Comments are private and never shown on a profile.
 - It counts for the same-text scam sign, and moderators see it with a report. It does not count as a chat in what the
   ranking learns.
 
+### Connection quality and rollout
+
+The discovery dashboard compares the share of distinct viewers with at least one
+connection with mutual contact on two occasions within seven days of a confirmed
+view. An occasion needs approved chat messages from both members within a day of
+each other, or a completed three-minute call without a skip. Occasions are at
+least 12 hours apart, so a chat across midnight counts once. An active match is required.
+Blocks, reports and a negative answer from the viewer exclude the connection.
+The sample covers up to 20,000 views between 7 and 30 days old, including cards
+without a swipe. Members have the same weight in rollback checks regardless of
+swipe volume. Each group needs at least 100 distinct members. Live checks group
+by the member whose search selected the pair.
+
+- **History.** After deploying the new chat writer, run
+  `bun run db:backfill-connections` against the intended database to recover
+  the previous 60 days of approved message evidence. The command reads sender,
+  match and time metadata, skips deleted messages, photo comments and call logs,
+  and can be repeated. Old writer lists may include missed calls and are ignored
+  by ranking. Reopening a match clears evidence from its previous lifetime.
+- **Feedback.** In chat, open More → Private match feedback. The authenticated
+  endpoint `POST /conversations/:conversationId/feedback` accepts `enjoyed`
+  as true, false or null to clear. Only an active, unblocked participant can set
+  their own answer. No feedback is added to chat, profile or match responses.
+  Clearing the answer affects future scoring and training runs. Fitted weights
+  are refreshed on the training schedule.
+- **Personalization.** A quick unmatch within a day, an unanswered outgoing
+  introduction after a week or a negative answer can contribute to a pattern.
+  Personal topic penalties require three distinct partners and protect stated
+  interests and positively observed topics. Repeated contact and positive
+  feedback increase the influence of a match. Activity overlap uses recurring
+  UTC hours from the previous 14 complete days, with at least three active days
+  each. Only a bounded score enters the deck.
+- **Separate results.** The dashboard compares the current policy with the baseline
+  for members in their first two weeks and later, and for small and large pools
+  (40 people for a deck, four others searching for a call). Each member counts once.
+  "Better" and "worse" need 100 members on both sides and a difference well beyond
+  chance. This is for people to judge and switches nothing off.
+- **Mutual fit.** Group historical decisions by forward interest similarity and
+  the sign of reciprocal fit. Estimate the difference from average success,
+  using at most one observation per selecting member per group. Wait at least
+  a week and require 30 members in the group. Shrink toward the overall rate
+  with 50 prior observations, and by how much of the difference chance explains. For calls, success means a good completed call.
+- **Experiment.** About 10% of discovery members and 10% of half-hour search
+  windows use a fixed baseline with standard weights, the original candidate
+  pool and greedy pairing. This is separate from the learned-weight holdout.
+  A search keeps its assignment across polls, so traffic near window boundaries
+  can overlap. Set `MATCHING_BASELINE=off` to serve the current policy to everyone.
+  On 20% of eligible current decks, the last slot may show a new topic within
+  four points of the displaced profile. The top three and explicit filters stay
+  intact. The selection probability is stored on the offered card.
+- **Live quality.** Compare up to 20,000 searches from the past day, excluding
+  the most recent 15 minutes and incoming answers. Track successful calls per
+  search, failed pairings, calls that never start, unanswered surprise rings and
+  90th percentile time to start or exit. With at least 100 current searches,
+  bypass the optional four-second quality hold when failures exceed 25%, missed
+  rings exceed one per two searches or the 90th percentile exceeds 45 seconds.
+  These starting thresholds should be evaluated against real traffic.
+
 ### Learning the weights
 
 `lib/ranking-model.ts` learns how much each signal counts. Cards served to the mobile deck are kept in
 `shown_cards` for 60 days with their signals and the decision. Every six hours one server fits the
-weights to pairs of a liked and a passed card of the same member. A match counts double, a chat where
-both wrote four times, and a call of three minutes or more between them five times. A like that ended in
-a block or a report counts as a pass. A signal moves to between a quarter and three times its standard
-weight.
+weights to pairs of outcomes for the same member. A pass, block or report scores zero, a like one,
+a match two, a two-way chat four and a match with a subsequent three-minute call without a skip five.
+Contact on two occasions within the first week scores seven. Positive private feedback can add one.
+A quick unmatch or negative answer removes positive credit. A week-old one-sided chat
+receives only like credit unless there is a qualifying call.
+For each positive outcome, compare up to three nearby decisions, reserving one spot for a weaker positive
+when possible. The difference in outcome values determines how much the pair counts. Each member's
+total influence is capped. A signal can move between a quarter and three times its standard weight.
 
-- **Gate.** It trains on the older 80% of decisions. The result is used only if it predicts the newest
-  20% better than the standard weights by more than chance, over at least 30 members. Otherwise the
-  standard weights apply, also when earlier learned ones were in use.
+Fitting and validation wait 24 hours for replies and call decisions. A separate sample from that first day
+keeps recent reports in the safety checks. Each sample is capped at 20,000 decisions or 10,000 calls.
+
+- **Gate.** Train on the older 80% and evaluate on the newest 20%, keeping equal timestamps together.
+  Weighted accuracy gives half credit for ties, weights comparisons by outcome difference within each
+  member and averages across members. The rounded weights need a gain above 2.33 standard errors,
+  at least 300 training pairs and at least 30 evaluation members. Otherwise the standard weights apply.
+- **First three.** When a card led to a conversation, prioritize training comparisons with
+  weaker outcomes from the front of that deck. Replay the two sets of weights on held-out
+  decided cards, splitting ties evenly. With 30 or more members having informative decks
+  (over three decisions and a mix of good and other outcomes), a lower mean share of good
+  outcomes in the first three vetoes promotion. This tests the ranking signals on known
+  decisions. It cannot predict what would have happened on cards that were never seen.
 - **Control group.** One member in ten keeps the standard weights. Analytics in the dashboard compares
   the two.
-- **Brake.** Learned weights are dropped when members who had them come back within a week less often
-  than the control group, or block and report more, by far more than chance. It may try again once those
-  results are over 30 to 60 days old. Revenue is not looked at.
-- **Not learned:** people whose usual likes resemble the viewer rank higher, people whose age range
-  leaves the viewer out rank lower, and profiles few have seen get up to 6 points.
+- **Brake.** Learned weights and individual trials are held back if their groups have substantially
+  fewer successful outcomes, more blocks or reports, or lower seven-day return rates where measured.
+  The system may try again as older results leave the sample. Revenue plays no part.
+- Fixed adjustments lower the rank of people whose age range leaves the viewer out and give profiles
+  few have seen up to 6 points.
 - Age, gender, country and spending are not signals. The compatibility score members see does not
   change with what is learned.
 
@@ -190,8 +350,24 @@ weight.
 Calls learn the same way, from sessions stored with their `signals`. A good call lasts three minutes
 without a skip, or both add each other. A bad one ends within a minute, or in a skip, block or report.
 Calls are compared with others of the same member and kind. One search in ten is the control group.
+Among successful calls, mutual adds count more than duration alone, and a subsequent two-way chat
+counts most. Both call modes together count as one member in validation. Answered surprise rings keep
+the original ranking signals and trial group but do not set the waiting threshold for the queue.
 
-- The signals are a common language, shared topics, earlier matches, similar members and topics that go together. Age,
+With two or more eligible choices in the oldest four-second group, the caller considers
+up to 11 leading partners together. For each possible choice, a bounded search finds the
+largest set of disjoint compatible pairs left over, then maximizes combined fit. It uses
+topics and language for potential pairs, checks their exclusions and paid constraints,
+and claims only the caller's pair. The rest of the plan is advisory. If history is too
+large or unavailable, the caller's original ranking applies. Someone who can talk to few
+of the up to 32 people waiting gets up to six points, so that they go first when two fit
+about equally.
+
+One call at a time: a search or call is refused while another one is active, and people
+on any call are left out of pairing. Every new call writes `lastRoom` to both profiles
+in its transaction, so two that start at once cannot both succeed.
+
+- The signals are a common language, shared topics, earlier matches, similar members, reciprocal fit and related topics. Age,
   gender, distance, country and intent stay paid filters and are not used in free calls.
 - Someone arriving is normally paired at once, which leaves nothing to choose. With learned weights and
   at least 20 surprise searches in the last minute, a pair below the usual score waits for one more
@@ -199,7 +375,7 @@ Calls are compared with others of the same member and kind. One search in ten is
   minute, pairs without a shared topic went from 37% to 8% for 0.4 seconds more waiting on average.
   The control group picks from the same people, so the dashboard shows less than the full effect.
 - People who both said what they speak and have no language in common come last. Surprise calls look up to
-  eight seconds for someone else; paid calls never pair them. Not having said counts as neutral.
+  eight seconds for someone else. A call that either person pays for never pairs them, random or not. Not having said counts as neutral.
 - **Open to surprise calls** (`POST /live-match/availability`, 30, 60 or 120 minutes): members can let
   a waiting surprise search ring them. People who are searching themselves are paired first. The API
   rings one person at a time for 20 seconds, only while their app is open and they are free (it
@@ -207,7 +383,7 @@ Calls are compared with others of the same member and kind. One search in ten is
   and never sends a push. "Not now" gives two minutes of rest; a missed call ends the period.
   Answering is free and not one of the free calls of the day. The caller pays or uses theirs as usual.
 - Someone skipped in the last seven days comes up in a surprise call only if nobody else is there, and
-  never in a paid one. People who reported one another are never paired.
+  never in one that either person pays for. People who reported one another are never paired.
 
 ## Travel Mode
 

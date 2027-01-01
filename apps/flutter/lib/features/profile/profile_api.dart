@@ -92,6 +92,7 @@ class ProfileApi {
       city: p['city'] as String?,
       ageMin: (ageRange?['min'] as num?)?.toInt() ?? 18,
       ageMax: (ageRange?['max'] as num?)?.toInt() ?? 100,
+      dealbreakers: (p['dealbreakers'] as List?)?.whereType<String>().toList() ?? const [],
       distanceKm: (p['maxDistance'] as num?)?.toInt() ?? 50,
       longitude: located ? coordinates[0].toDouble() : null,
       latitude: located ? coordinates[1].toDouble() : null,
@@ -122,6 +123,7 @@ class ProfileApi {
       if (draft.bio?.isNotEmpty ?? false) 'bio': draft.bio,
       if (draft.intent != null) 'intent': draft.intent,
       if (draft.ageRange case final ages?) 'ageRange': {'min': ages.min, 'max': ages.max},
+      if (draft.dealbreakers != null) 'dealbreakers': draft.dealbreakers,
       if (draft.distanceKm != null) 'maxDistance': draft.distanceKm,
       if (draft.interestedIn != null)
         'lookingFor': draft.interestedIn!.map(_toBackendGender).whereType<String>().toList(),

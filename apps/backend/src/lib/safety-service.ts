@@ -186,13 +186,18 @@ export class SafetyService {
   }
 
   async assertUsersCanInteract(userA: ObjectId, userB: ObjectId): Promise<void> {
-    const blocked = await this.blocks.findOne({
-      $or: [
+    // A report may have arrived since the deck was served or the phone rang.
+    const [blocked, reported] = await Promise.all([
+      this.blocks.findOne({ $or: [
         { blockerUserId: userA, blockedUserId: userB },
         { blockerUserId: userB, blockedUserId: userA },
-      ],
-    } as any);
-    if (blocked) {
+      ] }, { projection: { _id: 1 } }),
+      this.reports.findOne({ $or: [
+        { reporterUserId: userA, reportedUserId: userB },
+        { reporterUserId: userB, reportedUserId: userA },
+      ] }, { projection: { _id: 1 } }),
+    ]);
+    if (blocked || reported) {
       throw new AuthorizationError("This interaction is blocked");
     }
 
@@ -219,6 +224,22 @@ export class SafetyService {
     if (!trustScore.restrictions.canLiveMatch) {
       throw new AuthorizationError("Live matching is restricted for this account");
     }
+  }
+
+  /** Keep a reported pair apart in both discovery and live searches, in either direction. */
+  async pairingExclusions(userId: ObjectId): Promise<ObjectId[]> {
+    const [blocked, reports] = await Promise.all([
+      this.getBlockedUserIds(userId),
+      this.reports.find({ $or: [{ reporterUserId: userId }, { reportedUserId: userId }] })
+        .project<Pick<Report, "reporterUserId" | "reportedUserId">>({ reporterUserId: 1, reportedUserId: 1 })
+        .toArray(),
+    ]);
+    const excluded = new Map(blocked.map((id) => [String(id), id]));
+    for (const { reporterUserId, reportedUserId } of reports) {
+      const other = reporterUserId.equals(userId) ? reportedUserId : reporterUserId;
+      excluded.set(String(other), other);
+    }
+    return [...excluded.values()];
   }
 
   async getBlockedUserIds(userId: ObjectId): Promise<ObjectId[]> {

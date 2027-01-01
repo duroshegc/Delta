@@ -126,6 +126,7 @@ class Profile {
     this.ageMin = 18,
     this.ageMax = 100,
     this.distanceKm = 50,
+    this.dealbreakers = const [],
     this.latitude,
     this.longitude,
   });
@@ -168,6 +169,7 @@ class Profile {
   final int ageMin;
   final int ageMax;
   final int distanceKm;
+  final List<String> dealbreakers;
 
   /// Null until the member shares their location.
   final double? latitude;
@@ -207,6 +209,7 @@ class ProfileDraft {
     this.prompts,
     this.ageRange,
     this.distanceKm,
+    this.dealbreakers,
   });
 
   final String? displayName;
@@ -220,6 +223,7 @@ class ProfileDraft {
   final List<ProfilePrompt>? prompts;
   final ({int min, int max})? ageRange;
   final int? distanceKm;
+  final List<String>? dealbreakers;
 
   ProfileDraft copyWith({
     String? displayName,
@@ -233,6 +237,7 @@ class ProfileDraft {
     List<ProfilePrompt>? prompts,
     ({int min, int max})? ageRange,
     int? distanceKm,
+    List<String>? dealbreakers,
   }) {
     return ProfileDraft(
       displayName: displayName ?? this.displayName,
@@ -246,6 +251,7 @@ class ProfileDraft {
       prompts: prompts ?? this.prompts,
       ageRange: ageRange ?? this.ageRange,
       distanceKm: distanceKm ?? this.distanceKm,
+      dealbreakers: dealbreakers ?? this.dealbreakers,
     );
   }
 }

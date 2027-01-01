@@ -123,6 +123,22 @@ export const chatRoutes = new Elysia()
       },
     },
   )
+  .post(
+    "/conversations/:conversationId/feedback",
+    async (context) => {
+      const { user, params, body } = context as any;
+      await new ChatService(getDatabase()).rateConnection(
+        new ObjectId(user.userId), idsIn(params).conversationId, body.enjoyed,
+      );
+      return { success: true };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.API),
+      params: t.Object({ conversationId: t.String() }),
+      body: t.Object({ enjoyed: t.Union([t.Boolean(), t.Null()]) }),
+      detail: { tags: ["Chat"], summary: "Set or clear private matching feedback" },
+    },
+  )
   .get(
     "/conversations/:conversationId/starters",
     async (context) => {

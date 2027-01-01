@@ -30,6 +30,7 @@ import { getLikeAllowance, type LikeAllowance } from "./like-allowance";
 import { recordDecision } from "./ranking-model";
 import { PushService } from "./push-service";
 import { SafetyService } from "./safety-service";
+import { discoveryParty, meetsDealbreakers } from "./dealbreakers";
 import { asksForMoney, asksToLeave } from "./scam-signs";
 
 export interface SendLikeResult {
@@ -86,6 +87,10 @@ export class MatchingService {
       throw new NotFoundError("Profile");
     }
     await new SafetyService(this.db).assertUsersCanInteract(fromUserId, toUserId);
+    // The deck may be older than someone's dealbreakers. Say no more than for a hidden profile.
+    if (!meetsDealbreakers(discoveryParty(fromProfile, now), discoveryParty(targetProfile, now))) {
+      throw new NotFoundError("Profile");
+    }
 
     const existingMatch = await this.matchesCollection.findOne({
       participantKey: buildParticipantKey(fromUserId, toUserId),
@@ -191,7 +196,7 @@ export class MatchingService {
         { _id: match._id },
         {
           $set: { status: "active", matchedAt: now, updatedAt: now },
-          $unset: { unmatchedAt: "", unmatchedBy: "" },
+          $unset: { unmatchedAt: "", unmatchedBy: "", feedback: "", messageTimes: "", messageAuthors: "", writers: "", lastMessageAt: "" },
         },
         { returnDocument: "after" },
       ))!;

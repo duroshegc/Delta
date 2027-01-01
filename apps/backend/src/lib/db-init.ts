@@ -48,6 +48,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { intent: 1 } },
       { key: { interests: 1 } },
       { key: { visibility: 1 } },
+      { key: { visibility: 1, lastActiveAt: -1 } },
       { key: { "plan.until": 1 }, sparse: true },
       { key: { updatedAt: 1 } },
       { key: { country: 1, visibility: 1 } },
@@ -91,6 +92,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { participantKey: 1 }, unique: true, sparse: true },
       { key: { status: 1 } },
       { key: { participants: 1, status: 1, matchedAt: -1 } },
+      { key: { participants: 1, matchedAt: -1 } },
       { key: { lastMessageAt: 1 } },
       { key: { status: 1, lastMessageAt: -1 } },
       { key: { matchedAt: 1 } },
@@ -193,6 +195,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
     // Live Sessions Collection
     await ensureCollection(db, COLLECTIONS.LIVE_SESSIONS);
     await createIndexes(db, COLLECTIONS.LIVE_SESSIONS, [
+      { key: { participants: 1, mode: 1, status: 1, endedAt: -1 } },
       { key: { createdAt: -1, status: 1 } },
       { key: { participants: 1 } },
       { key: { status: 1 } },
@@ -318,6 +321,8 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { viewer: 1, candidate: 1 }, unique: true },
       { key: { candidate: 1 } },
       { key: { decidedAt: -1 } },
+      { key: { viewedAt: -1, position: 1 } },
+      { key: { viewer: 1, shownAt: -1 } },
       { key: { shownAt: 1 }, expireAfterSeconds: CARD_TTL_SECONDS },
     ]);
     await ensureCollection(db, COLLECTIONS.RANKING_MODELS);

@@ -27,6 +27,7 @@ export type TrendPoint = {
 type Known = number | null;
 
 type RankingResult = {
+  total?: number;
   goodRate: Known;
   likeRate?: Known;
   badRate: Known;
@@ -46,10 +47,31 @@ export type Ranking = {
   control: RankingResult;
   /** Missing from an older API */
   related?: SignalTrial;
+  reciprocal?: SignalTrial;
+  conversation?: SignalTrial;
+  /** Weights of one's own, for members whose choices say enough */
+  personal?: SignalTrial;
+  /** Current and baseline policy for groups whose results an average can hide */
+  segments?: {
+    name: "new" | "established" | "smallPool" | "largePool";
+    members: { current: number; baseline: number };
+    current: Known;
+    baseline: Known;
+    verdict: "better" | "worse" | "unclear";
+  }[] | null;
+  topThree?: { members: number; standard: number; learned: number } | null;
+  policy?: Record<"baseline" | "current", {
+    total: number; good: number; abandoned: number; unanswered: number; missedRings: number; waitP90: Known;
+  }> | null;
+  frontViews?: { viewed: number; good: number } | null;
   /** Only for discovery. Waits until it predicts better than chance. */
   taste?: SignalTrial;
   /** Only for discovery. The photo that gets the most likes comes first. */
   bestPhoto?: SignalTrial;
+  /** Only for discovery. Whether two people chat at a similar pace. */
+  rhythm?: SignalTrial;
+  /** Only for discovery. Fewer look-alikes of cards that were not liked. */
+  fatigue?: SignalTrial;
 };
 
 export type Analytics = {
