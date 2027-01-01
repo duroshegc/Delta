@@ -15,6 +15,7 @@ import { Plus_Jakarta_Sans } from "next/font/google";
 import { useRef, useState } from "react";
 import type { ElementType } from "react";
 import { adminApi } from "@/lib/api";
+import { cleanPaste, inspectPaste } from "@/lib/paste";
 import type { Question } from "./ask-dialog";
 
 /** What the website uses for headings */
@@ -53,18 +54,25 @@ export function PostEditor({ value, onChange, ask, onToast }: Props) {
     content: value,
     contentType: "markdown",
     immediatelyRender: false,
+    // Or "5 * 3 * 2" would turn italic. Markdown is recognised below
+    enablePasteRules: ["link"],
     onUpdate: ({ editor: current }) => onChange(current.getMarkdown()),
     editorProps: {
       attributes: { class: "post-text", "aria-label": "Text", role: "textbox", "aria-multiline": "true" },
-      transformPastedHTML: (html) => html.replace(/<(\/?)h1\b/gi, "<$1h2"),
+      transformPastedHTML: cleanPaste,
       handlePaste: (_, event) => {
         const pictures = picturesIn(event.clipboardData?.files);
         const text = event.clipboardData?.getData("text/plain") ?? "";
-        const isRich = Boolean(event.clipboardData?.getData("text/html"));
-        if (pictures.length && !isRich) addPicturesRef.current(pictures);
-        else if (!isRich && looksLikeMarkdown(text)) {
+        const html = event.clipboardData?.getData("text/html") ?? "";
+        const { hasText, hasOtherPictures } = inspectPaste(html);
+        // Word sends a picture of its text along, which is not meant
+        if (pictures.length && !hasText) addPicturesRef.current(pictures);
+        else if (!html && looksLikeMarkdown(text)) {
           editor?.commands.insertContent(text.replace(/^# /gm, "## "), { contentType: "markdown" });
-        } else return false;
+        } else {
+          if (hasOtherPictures) onToast("Pictures were left out. Add them with the picture button");
+          return false;
+        }
         return true;
       },
       handleDrop: (view, event, _slice, moved) => {
