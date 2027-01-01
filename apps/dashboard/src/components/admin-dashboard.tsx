@@ -1517,6 +1517,18 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
             trials={[["Discovery", "Swipes that lead to a real chat", ranking.discovery.bestPhoto]]}
           />
         )}
+        {ranking.yourTurn && (
+          <TrialPanel
+            title="Your turn"
+            subtitle="Brings back chats in which the other person waits for an answer"
+            before={[["Chats brought back", formatNumber(ranking.yourTurn.chats)]]}
+            trials={[["Chats", "Answered within three days", ranking.yourTurn]]}
+            after={[
+              ["Went on after that: with / without", `${percent(ranking.yourTurn.wentOnRate.used)} / ${percent(ranking.yourTurn.wentOnRate.control)}`],
+              ["Order", ranking.yourTurn.learned ? "Learned from members" : "Standard"],
+            ]}
+          />
+        )}
         {ranking.dailyPicks && (
           <div className="panel">
             <PanelHeader

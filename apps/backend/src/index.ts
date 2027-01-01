@@ -25,6 +25,7 @@ import { startEventRelay, type RelayRedis } from "./lib/event-relay";
 import { startPowerHourReminders } from "./lib/power-hour-reminders";
 import { startRankingTraining } from "./lib/ranking-model";
 import { startDailyPicks } from "./lib/daily-picks";
+import { startTurnTraining } from "./lib/your-turn";
 import { startUnsentPurge } from "./lib/chat-service";
 import { startScamChecks } from "./lib/scam-risk";
 import { startStoreChecks } from "./lib/subscription-service";
@@ -251,6 +252,7 @@ async function startServer() {
     startPowerHourReminders(getDatabase());
     startRankingTraining(getDatabase());
     startDailyPicks(getDatabase());
+    startTurnTraining(getDatabase());
     startScamChecks(getDatabase());
     startUnsentPurge(getDatabase());
     startStoreChecks(getDatabase());

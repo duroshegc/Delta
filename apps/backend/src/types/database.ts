@@ -40,6 +40,7 @@ export const COLLECTIONS = {
   SHOWN_CARDS: "shown_cards",
   RANKING_MODELS: "ranking_models",
   CHAT_STARTERS: "chat_starters",
+  CHAT_TURNS: "chat_turns",
   POWER_HOUR_REMINDERS: "power_hour_reminders",
   REMINDER_PLANS: "reminder_plans",
   DAILY_PICKS: "daily_picks",

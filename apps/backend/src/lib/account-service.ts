@@ -164,6 +164,7 @@ export class AccountService {
       db.collection(COLLECTIONS.LIKES).deleteMany({ $or: [{ fromUserId: userId }, { toUserId: userId }] }),
       db.collection(COLLECTIONS.PASSES).deleteMany({ $or: [{ fromUserId: userId }, { toUserId: userId }] }),
       db.collection(COLLECTIONS.CHAT_STARTERS).deleteMany({ $or: [{ viewer: userId }, { other: userId }] }),
+      db.collection(COLLECTIONS.CHAT_TURNS).deleteMany({ $or: [{ viewer: userId }, { other: userId }] }),
       db.collection(COLLECTIONS.SHOWN_CARDS).deleteMany({ $or: [{ viewer: userId }, { candidate: userId }] }),
       db.collection(COLLECTIONS.BLOCKS).deleteMany({
         $or: [{ blockerUserId: userId }, { blockedUserId: userId }],

@@ -60,6 +60,8 @@ export interface ConversationListItem {
   lastMessageAt?: Date;
   lastMessagePreview?: string;
   unreadCount: number;
+  /** Waits for an answer of the viewer. 1 is the one to answer first. */
+  yourTurn?: number;
   otherUser: {
     userId: string;
     displayName: string;

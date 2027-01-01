@@ -2,6 +2,7 @@ import { CARD_TTL_SECONDS } from "./ranking-model";
 import { OFFER_TTL_SECONDS } from "./chat-starters";
 import { PLAN_TTL_SECONDS } from "./reminder-timing";
 import { PICK_TTL_SECONDS } from "./daily-picks";
+import { TURN_TTL_SECONDS } from "./your-turn";
 import { Db } from "mongodb";
 import type { IndexSpecification } from "mongodb";
 import { logger } from "../config";
@@ -330,6 +331,15 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { viewer: 1 } },
       { key: { other: 1 } },
       { key: { shownAt: 1 }, expireAfterSeconds: OFFER_TTL_SECONDS },
+    ]);
+
+    // Which quiet chats were brought back
+    await ensureCollection(db, COLLECTIONS.CHAT_TURNS);
+    await createIndexes(db, COLLECTIONS.CHAT_TURNS, [
+      { key: { viewer: 1, messageId: 1 }, unique: true },
+      { key: { conversationId: 1 } },
+      { key: { other: 1 } },
+      { key: { shownAt: 1 }, expireAfterSeconds: TURN_TTL_SECONDS },
     ]);
 
     // Which Power Hour reminders went out

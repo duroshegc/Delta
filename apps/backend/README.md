@@ -167,6 +167,20 @@ ones get an answer. They are general questions, and ones about an interest both 
 - One chat in ten gets the usual three. The dashboard compares in how many chats both wrote, and the learning is
   switched off when members do worse with it.
 
+### Your turn
+
+`lib/your-turn.ts` brings back up to three chats in which the other person wrote last and got no answer for 1 to 14
+days. They get `yourTurn` in `GET /conversations` (1 comes first), and the app puts them above the other chats.
+
+- Each waiting message is brought back once, for three days or until an answer. There is no notification, and the
+  other person is not told. Calls, deleted messages and people with an open scam check are left out.
+- The order goes by how recent the message is, whether both wrote, how long the chat is, a long call between them and
+  how recently the other person was here. What they wrote is not read.
+- Every six hours the weights are learned from which ones were answered, and went on. They are used only if they
+  predict later answers better than the standard ones.
+- One in ten is noted in `chat_turns` but not brought back. The dashboard compares the two, and it is switched off when
+  fewer are answered with it, or more end in a block or report.
+
 ### Comments on photos
 
 `POST /likes/` takes an optional `comment: { photoId, text }` of up to 150 characters about an approved photo of the

@@ -17,6 +17,7 @@ class MatchSummary {
     this.lastMessage,
     this.lastMessageAt,
     this.unread = false,
+    this.yourTurn,
     required this.matchedAt,
   });
 
@@ -27,14 +28,17 @@ class MatchSummary {
   final String? lastMessage;
   final String? lastMessageAt;
   final bool unread;
+
+  /// Set when they wait for an answer. 1 is the one to answer first.
+  final int? yourTurn;
   final String matchedAt;
 
-  MatchSummary asRead() => _with(lastMessage, lastMessageAt, unread: false);
+  MatchSummary asRead() => _with(lastMessage, lastMessageAt, unread: false, yourTurn: yourTurn);
 
   MatchSummary withMessage(ChatMessage message, {required bool unread}) =>
       _with(message.preview, message.sentAt, unread: unread);
 
-  MatchSummary _with(String? message, String? at, {required bool unread}) => MatchSummary(
+  MatchSummary _with(String? message, String? at, {required bool unread, int? yourTurn}) => MatchSummary(
         matchId: matchId,
         userId: userId,
         displayName: displayName,
@@ -42,6 +46,7 @@ class MatchSummary {
         lastMessage: message,
         lastMessageAt: at,
         unread: unread,
+        yourTurn: yourTurn,
         matchedAt: matchedAt,
       );
 }
@@ -212,6 +217,7 @@ class MatchesApi {
       lastMessage: c['lastMessagePreview'] as String?,
       lastMessageAt: lastAt,
       unread: ((c['unreadCount'] as num?) ?? 0) > 0,
+      yourTurn: (c['yourTurn'] as num?)?.toInt(),
       matchedAt: lastAt ?? DateTime.now().toUtc().toIso8601String(),
     );
   }

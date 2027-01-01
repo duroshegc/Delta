@@ -16,6 +16,7 @@ import { currentModel, type Trial } from "./ranking-model";
 import { learnStarters } from "./chat-starters";
 import { timingResult } from "./reminder-timing";
 import { picksResult } from "./daily-picks";
+import { currentTurns } from "./your-turn";
 import { currentTaste } from "./taste-groups";
 import { relatedInterests } from "./related-interests";
 import { PLANS, type Subscription, type SubscriptionPayment } from "../types/subscription";
@@ -89,9 +90,10 @@ export class InsightsService {
 
   /** What discovery and live calls learned, and whether it helps those who get it. */
   private async ranking() {
-    const [links, taste, starters, timing, picks] = await Promise.all([
+    const [links, taste, starters, timing, picks, turns] = await Promise.all([
       relatedInterests(this.db), currentTaste(this.db), learnStarters(this.db, this.now),
       timingResult(this.db, this.now), picksResult(this.db, this.now),
+      currentTurns(this.db),
     ]);
     const [discovery, calls] = await Promise.all(
       (["discovery", "calls"] as const).map(async (id) => {
@@ -129,6 +131,23 @@ export class InsightsService {
       discovery: discovery!, calls: calls!,
       relatedInterests: { profiles: links.profiles, strongest: links.strongest(8) },
       taste: { accuracy: taste?.accuracy ?? null, members: taste?.members ?? 0, likes: taste?.likes ?? 0 },
+      yourTurn: {
+        chats: turns?.arms.used.total ?? 0,
+        learned: Boolean(turns?.weights),
+        wentOnRate: {
+          used: share(turns?.arms.used.wentOn ?? 0, turns?.arms.used.total ?? 0),
+          control: share(turns?.arms.control.wentOn ?? 0, turns?.arms.control.total ?? 0),
+        },
+        status: turns?.stopped ? "stopped" : "on",
+        used: {
+          goodRate: share(turns?.arms.used.answered ?? 0, turns?.arms.used.total ?? 0),
+          badRate: share(turns?.arms.used.bad ?? 0, turns?.arms.used.total ?? 0), returnRate: null,
+        },
+        control: {
+          goodRate: share(turns?.arms.control.answered ?? 0, turns?.arms.control.total ?? 0),
+          badRate: share(turns?.arms.control.bad ?? 0, turns?.arms.control.total ?? 0), returnRate: null,
+        },
+      },
       dailyPicks: {
         seen: picks.arms.used.total,
         chatRate: share(picks.arms.used.good, picks.arms.used.total),
