@@ -3,28 +3,30 @@ import type { ReactNode } from "react";
 import { SITE_URL } from "@/lib/site";
 import { Markdown } from "./markdown";
 
-type About = { path: string; title: string; description: string; published: string; updated?: string };
+type About = { path: string; title: string; description: string; published: string; updated?: string; image?: string };
+
+const SHARE_IMAGE = `${SITE_URL}/opengraph-image.png`;
 
 const isoDay = (date: string) => date.slice(0, 10);
 const longDay = (date: string) =>
   new Date(date).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" });
 
 /** What search engines and shared links show. */
-export function articleMetadata({ path, title, description, published, updated }: About): Metadata {
+export function articleMetadata({ path, title, description, published, updated, image = SHARE_IMAGE }: About): Metadata {
   return {
     title: `${title} | Delta`,
     description,
     alternates: { canonical: path },
     openGraph: {
       siteName: "Delta", type: "article", url: path, title, description,
-      publishedTime: published, modifiedTime: updated, images: "/opengraph-image.png",
+      publishedTime: published, modifiedTime: updated, images: image,
     },
   };
 }
 
 type ArticleProps = About & { type?: "Article" | "BlogPosting" | "ScholarlyArticle"; body: string; children?: ReactNode };
 
-export function Article({ path, title, description, published, updated, type = "Article", body, children }: ArticleProps) {
+export function Article({ path, title, description, published, updated, image = SHARE_IMAGE, type = "Article", body, children }: ArticleProps) {
   const team = { "@type": "Organization", name: "Delta", url: SITE_URL };
   const data = {
     "@context": "https://schema.org",
@@ -35,7 +37,7 @@ export function Article({ path, title, description, published, updated, type = "
     dateModified: updated ?? published,
     author: team,
     publisher: team,
-    image: `${SITE_URL}/opengraph-image.png`,
+    image,
     mainEntityOfPage: SITE_URL + path,
   };
   const changed = updated && isoDay(updated) !== isoDay(published);

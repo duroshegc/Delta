@@ -14,6 +14,8 @@ const aboutOf = (post: Post) => ({
   description: post.description,
   published: post.publishedAt,
   updated: post.updatedAt,
+  // The first picture is what shows when someone shares the post
+  image: /!\[[^\]]*\]\((https?:\/\/[^\s)]+)/.exec(post.body)?.[1],
 });
 
 export async function generateMetadata({ params }: Props) {

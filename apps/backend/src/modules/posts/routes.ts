@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 import { getDatabase } from "../../config/database";
 import { RATE_LIMITS } from "../../config/rate-limits";
 import { PostService } from "../../lib/post-service";
+import { preparePicture, storePicture } from "../../lib/storage";
 import { requireAuth, requireRole } from "../../middleware/auth";
 import { userRateLimit } from "../../middleware/rate-limit";
 import { ValidationError } from "../../utils/errors";
@@ -49,6 +50,19 @@ export const adminPostRoutes = new Elysia({ prefix: "/admin/posts" })
     body,
     detail: { tags: ["Admin"], summary: "Write a post" },
   })
+  .post(
+    "/images",
+    async (context) => {
+      const picture = await preparePicture(Buffer.from(await context.body.file.arrayBuffer()));
+      const { url } = await storePicture("blog_image", picture);
+      return { success: true, data: { url } };
+    },
+    {
+      beforeHandle,
+      body: t.Object({ file: t.File({ maxSize: "15m" }) }),
+      detail: { tags: ["Admin"], summary: "Upload a picture for a post" },
+    },
+  )
   .put(
     "/:id",
     async (context) => ({

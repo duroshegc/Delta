@@ -1,12 +1,11 @@
 "use client";
 
-import { ExternalLink, Eye, FileText, Newspaper, Pencil, Plus, Trash2 } from "lucide-react";
+import { ExternalLink, FileText, Newspaper, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { SITE_URL, USE_MOCKS, adminApi } from "@/lib/api";
 import type { BlogPost } from "@/types/admin";
 import type { Question } from "./ask-dialog";
+import { PostEditor } from "./post-editor";
 
 type Draft = Pick<BlogPost, "title" | "slug" | "description" | "body" | "status" | "publishedAt"> & { id?: string };
 
@@ -20,7 +19,8 @@ export function BlogView({ ask, onToast }: { ask: (question: Question) => Promis
   const [error, setError] = useState("");
   const [saved, setSaved] = useState<Draft>(empty);
   const [draft, setDraft] = useState<Draft>(empty);
-  const [preview, setPreview] = useState(false);
+  /** Counts up with every post that is opened, which gives the editor a fresh start */
+  const [opened, setOpened] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const changed = contentOf(draft) !== contentOf(saved);
@@ -52,8 +52,8 @@ export function BlogView({ ask, onToast }: { ask: (question: Question) => Promis
     if (changed && !(await ask({
       title: "Leave without saving?", text: "What you changed in this post will be lost.", confirm: "Leave", danger: true, fields: [],
     }))) return;
-    setPreview(false);
     show(post);
+    setOpened((count) => count + 1);
   }
 
   async function run(work: () => Promise<string>) {
@@ -85,12 +85,13 @@ export function BlogView({ ask, onToast }: { ask: (question: Question) => Promis
     await run(async () => {
       await adminApi.deletePost(id);
       show(empty);
+      setOpened((count) => count + 1);
       return "Post deleted";
     });
   }
 
   const isPublic = saved.status === "published";
-  const field = (name: "title" | "slug" | "description" | "body") => ({
+  const field = (name: "title" | "slug" | "description") => ({
     value: draft[name],
     onChange: (event: { target: { value: string } }) => setDraft((current) => ({ ...current, [name]: event.target.value })),
   });
@@ -142,22 +143,14 @@ export function BlogView({ ask, onToast }: { ask: (question: Question) => Promis
             {saved.publishedAt ? "It cannot change, because others may link to it." : "Short, with the words people would search for, such as how-to-talk-to-strangers."}
           </small>
         </label>
-        {preview ? (
-          <div className="blog-preview">
-            <h1>{draft.title}</h1>
-            <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>{draft.body}</ReactMarkdown>
-          </div>
-        ) : (
-          <label className="field">
-            <span>Text</span>
-            <textarea {...field("body")} rows={20} maxLength={100_000} />
-            <small className="muted">## Heading, **bold**, - list, [link text](https://address), ![what the picture shows](https://address of the picture)</small>
-          </label>
-        )}
+        <PostEditor
+          key={opened}
+          value={draft.body}
+          onChange={(body) => setDraft((current) => ({ ...current, body }))}
+          ask={ask}
+          onToast={onToast}
+        />
         <div className="blog-actions">
-          <button className="secondary-action" type="button" onClick={() => setPreview(!preview)}>
-            {preview ? <Pencil size={16} /> : <Eye size={16} />}{preview ? "Write" : "Preview"}
-          </button>
           {isPublic && <a className="secondary-action" href={`${SITE_URL}/blog/${saved.slug}`} target="_blank" rel="noreferrer"><ExternalLink size={16} />Open</a>}
           {saved.id && <button className="table-action danger" type="button" disabled={busy} onClick={remove}><Trash2 size={16} />Delete</button>}
           <span className="blog-gap" />

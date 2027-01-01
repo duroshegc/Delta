@@ -65,7 +65,9 @@ function getBucket(): Bucket {
 
 const base = () => `${env.API_PUBLIC_URL.replace(/\/+$/, "")}/media/files/`;
 const small = (key: string) => key.replace(/\.jpg$/, "-small.jpg");
-const isPrivate = (type: MediaType) =>
+/** Pictures in blog posts are public, and belong to no member. */
+type StoredAs = MediaType | "blog_image";
+const isPrivate = (type: StoredAs) =>
   ["verification_selfie", "verification_video", "report_evidence"].includes(type) || isChatMedia(type);
 
 /** Sent to one person, so nobody else looks at it unless it is reported. */
@@ -124,7 +126,7 @@ export function isVoice(file: Uint8Array): boolean {
 type Stored = Pick<Media, "fileId" | "url" | "thumbnailUrl" | "mimeType" | "size">;
 
 async function store(
-  type: MediaType,
+  type: StoredAs,
   extension: string,
   files: Array<{ data: Blob | Buffer; small?: boolean }>,
   mimeType: string,
@@ -150,7 +152,7 @@ async function store(
   return { fileId, url, thumbnailUrl: hidden ? "" : small(url), mimeType, size };
 }
 
-export const storePicture = (type: MediaType, picture: Picture) =>
+export const storePicture = (type: StoredAs, picture: Picture) =>
   store(
     type,
     "jpg",

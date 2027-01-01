@@ -32,7 +32,8 @@ that answered, since it started. Settings shows the rules the API runs with; the
 People whose account was closed can ask for another look when they sign in. Answer them under
 **Appeals**; the answer is sent by email. Notes on a member are only for staff, a warning is emailed.
 
-**Blog** holds the articles of the website, written in Markdown. Admins and super admins can write, publish,
+**Blog** holds the articles of the website. The editor shows a post the way the website does, and saves it as
+Markdown. Markdown can be pasted in too. The first picture is the one people see when a post is shared. Admins and super admins can write, publish,
 hide and delete them. A post is on the website about a minute after you publish it. Its address cannot
 change after that.
 
