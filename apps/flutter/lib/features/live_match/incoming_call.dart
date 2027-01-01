@@ -169,6 +169,10 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
           if (data case {'type': final String type, 'chat': final Map<String, dynamic> chat}) {
             ref.read(matchesProvider.notifier).chatEvent(type, chat);
           }
+          // A new match, or one from while nothing was listening.
+          if (data['type'] case 'match' || 'connected') {
+            ref.read(matchesProvider.notifier).load();
+          }
           // Any news about a call: ask what is ringing now.
           if (data['type'] == 'surprise_call' ||
               (data['session'] as Map?)?['mode'] == 'direct') {

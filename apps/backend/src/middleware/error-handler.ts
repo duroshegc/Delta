@@ -1,4 +1,5 @@
 import type { Elysia } from "elysia";
+import { ZodError } from "zod";
 import { logger } from "../config";
 import { AppError, isOperationalError } from "../utils/errors";
 import type { ErrorResponse } from "../types/errors";
@@ -89,6 +90,26 @@ export function errorHandler(app: Elysia) {
         "Validation error",
       );
 
+      return response;
+    }
+
+    // What our own schemas refuse. Their messages are written for members.
+    if (error instanceof ZodError) {
+      set.status = 400;
+      const details = error.issues.map((issue) => ({ field: issue.path.join("."), message: issue.message }));
+
+      logger.warn({ error: details, path }, "Validation error");
+
+      const response: ErrorResponse = {
+        success: false,
+        error: "ValidationError",
+        message: details[0]?.message ?? "Request validation failed",
+        code: "VALIDATION_ERROR",
+        statusCode: 400,
+        timestamp,
+        path,
+        details,
+      };
       return response;
     }
 

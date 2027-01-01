@@ -16,6 +16,10 @@ import { clearlyLower, currentModel, type RankingModel, type Trial } from "./ran
 import { SEGMENTS } from "./matching-policy";
 import { learnStarters } from "./chat-starters";
 import { timingResult } from "./reminder-timing";
+import { picksResult } from "./daily-picks";
+import { currentTurns } from "./your-turn";
+import { currentComebacks } from "./comebacks";
+import { bestHour } from "./best-hour";
 import { currentTaste } from "./taste-groups";
 import { relatedInterests } from "./related-interests";
 import { PLANS, type Subscription, type SubscriptionPayment } from "../types/subscription";
@@ -62,7 +66,7 @@ export class InsightsService {
   }
 
   async getAnalytics() {
-    const [growth, datingFunnel, liveMatchFunnel, revenue, safety, trends, right, ranking] = await Promise.all([
+    const [growth, datingFunnel, liveMatchFunnel, revenue, safety, trends, right, ranking, hours] = await Promise.all([
       this.growth(),
       this.dating(),
       this.live(),
@@ -71,6 +75,7 @@ export class InsightsService {
       this.trends(),
       this.rightNow(),
       this.ranking(),
+      bestHour(this.db, env.POWER_HOUR, env.POWER_HOUR_TIMEZONE, this.now),
     ]);
     const { topInterests, ...rest } = growth;
     return {
@@ -82,6 +87,7 @@ export class InsightsService {
       trends,
       rightNow: right,
       ranking,
+      bestHour: hours,
       topInterests,
       operational: getRequestMetrics(),
     };
@@ -89,9 +95,10 @@ export class InsightsService {
 
   /** What discovery and live calls learned, and whether it helps those who get it. */
   private async ranking() {
-    const [links, taste, starters, timing] = await Promise.all([
+    const [links, taste, starters, timing, picks, turns, comebacks] = await Promise.all([
       relatedInterests(this.db), currentTaste(this.db), learnStarters(this.db, this.now),
-      timingResult(this.db, this.now),
+      timingResult(this.db, this.now), picksResult(this.db, this.now),
+      currentTurns(this.db), currentComebacks(this.db),
     ]);
     const [discovery, calls] = await Promise.all(
       (["discovery", "calls"] as const).map(async (id) => {
@@ -143,10 +150,56 @@ export class InsightsService {
     );
     const chats = (arm: { total: number; good: number; bad: number }) =>
       ({ goodRate: share(arm.good, arm.total), badRate: share(arm.bad, arm.total), returnRate: null });
+    const returning = (arm: "used" | "control") => {
+      const { total = 0, back = 0 } = comebacks?.arms[arm] ?? {};
+      return { goodRate: share(back, total), badRate: null, returnRate: null };
+    };
     return {
       discovery: discovery!, calls: calls!,
+      comebacks: {
+        members: comebacks?.arms.used.total ?? 0,
+        offRate: {
+          used: share(comebacks?.arms.used.off ?? 0, comebacks?.arms.used.total ?? 0),
+          control: share(comebacks?.arms.control.off ?? 0, comebacks?.arms.control.total ?? 0),
+        },
+        status: comebacks?.stopped ? "stopped" : "on",
+        used: returning("used"),
+        control: returning("control"),
+      },
       relatedInterests: { profiles: links.profiles, strongest: links.strongest(8) },
       taste: { accuracy: taste?.accuracy ?? null, members: taste?.members ?? 0, likes: taste?.likes ?? 0 },
+      yourTurn: {
+        chats: turns?.arms.used.total ?? 0,
+        learned: Boolean(turns?.weights),
+        wentOnRate: {
+          used: share(turns?.arms.used.wentOn ?? 0, turns?.arms.used.total ?? 0),
+          control: share(turns?.arms.control.wentOn ?? 0, turns?.arms.control.total ?? 0),
+        },
+        status: turns?.stopped ? "stopped" : "on",
+        used: {
+          goodRate: share(turns?.arms.used.answered ?? 0, turns?.arms.used.total ?? 0),
+          badRate: share(turns?.arms.used.bad ?? 0, turns?.arms.used.total ?? 0), returnRate: null,
+        },
+        control: {
+          goodRate: share(turns?.arms.control.answered ?? 0, turns?.arms.control.total ?? 0),
+          badRate: share(turns?.arms.control.bad ?? 0, turns?.arms.control.total ?? 0), returnRate: null,
+        },
+      },
+      dailyPicks: {
+        seen: picks.arms.used.total,
+        chatRate: share(picks.arms.used.good, picks.arms.used.total),
+        status: picks.stopped ? "stopped" : "on",
+        used: {
+          goodRate: share(picks.arms.used.matched, picks.arms.used.total),
+          badRate: share(picks.bad, picks.likes),
+          returnRate: share(picks.arms.used.returned, picks.arms.used.total),
+        },
+        control: {
+          goodRate: share(picks.arms.control.matched, picks.arms.control.total),
+          badRate: picks.badRateElsewhere,
+          returnRate: share(picks.arms.control.returned, picks.arms.control.total),
+        },
+      },
       reminders: {
         members: timing.arms.used.total + timing.arms.control.total,
         status: timing.stopped ? "stopped" : "on",

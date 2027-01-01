@@ -164,6 +164,7 @@ export class AccountService {
       db.collection(COLLECTIONS.LIKES).deleteMany({ $or: [{ fromUserId: userId }, { toUserId: userId }] }),
       db.collection(COLLECTIONS.PASSES).deleteMany({ $or: [{ fromUserId: userId }, { toUserId: userId }] }),
       db.collection(COLLECTIONS.CHAT_STARTERS).deleteMany({ $or: [{ viewer: userId }, { other: userId }] }),
+      db.collection(COLLECTIONS.CHAT_TURNS).deleteMany({ $or: [{ viewer: userId }, { other: userId }] }),
       db.collection(COLLECTIONS.SHOWN_CARDS).deleteMany({ $or: [{ viewer: userId }, { candidate: userId }] }),
       db.collection(COLLECTIONS.BLOCKS).deleteMany({
         $or: [{ blockerUserId: userId }, { blockedUserId: userId }],
@@ -176,6 +177,8 @@ export class AccountService {
       db.collection(COLLECTIONS.MEMBER_PHONES).deleteMany({ userId }),
       db.collection(COLLECTIONS.LIVE_AVAILABILITY).deleteMany({ userId }),
       db.collection(COLLECTIONS.REMINDER_PLANS).deleteMany({ userId }),
+      db.collection(COLLECTIONS.COMEBACKS).deleteMany({ userId }),
+      db.collection(COLLECTIONS.DAILY_PICKS).deleteMany({ $or: [{ member: userId }, { other: userId }] }),
       db.collection(COLLECTIONS.DAILY_ACTIVITY).deleteMany({ userId }),
       db.collection(COLLECTIONS.STAFF_NOTES).deleteMany({ userId }),
       db.collection(COLLECTIONS.APPEALS).deleteMany({ userId }),

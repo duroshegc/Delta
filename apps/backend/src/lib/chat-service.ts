@@ -33,6 +33,7 @@ import {
   ValidationError,
 } from "../utils/errors";
 import { runEvery } from "./jobs";
+import { noteTurn, yourTurn } from "./your-turn";
 import { PushService } from "./push-service";
 import { SafetyService } from "./safety-service";
 import { deleteFile, isChatMedia, linksTo } from "./storage";
@@ -179,6 +180,12 @@ export class ChatService {
     const items = await Promise.all(
       page.map((conversation) => this.conversationToListItem(conversation, userId)),
     );
+    if (!cursor) {
+      const reachable = page.filter((_, index) => items[index]!.otherUser);
+      for (const [index, id] of (await yourTurn(this.db, userId, reachable)).entries()) {
+        items.find((item) => item.id === String(id))!.yourTurn = index + 1;
+      }
+    }
 
     // Only reorder the new-match carousel. Keep every existing chat in
     // its chronological slot, including unread and call conversations.
@@ -586,6 +593,7 @@ export class ChatService {
         } : {}),
       },
     );
+    await noteTurn(this.db, conversation._id, senderId, now);
   }
 
   private async updateConversation(

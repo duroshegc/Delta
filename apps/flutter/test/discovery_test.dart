@@ -88,6 +88,7 @@ class _FakeDiscovery implements DiscoveryApi {
               photos: [
                 for (final i in [1, 2]) DiscoveryPhoto(id: '$name$i', url: 'https://img/$name$i'),
               ],
+              pick: name == 'Ben',
               comment: name == 'Cleo' ? (text: 'Nice dog', photoUrl: null) : null,
             ),
         ],
@@ -281,6 +282,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.comments.last, 'Cleo Cleo1 Same dog?');
     expect(find.text('Dev, 30'), findsOneWidget);
+  });
+
+  testWidgets("today's pick is marked on the card and in the profile", (tester) async {
+    await open(tester, _FakeDiscovery(5));
+    expect(find.text('Pick of the day'), findsOneWidget);
+    await tester.tap(find.byTooltip('View full profile').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('Picked for you both today'), findsOneWidget);
   });
 
   testWidgets('undo brings the last person back, and a retry repeats the same request', (tester) async {

@@ -12,6 +12,7 @@ export type LiveMatchEventType =
   | "ticket_update"
   | "session_update"
   | "surprise_call"
+  | "match"
   | "message"
   | "message_update"
   | "read"
@@ -114,6 +115,11 @@ export const liveMatchEvents = {
       type: "surprise_call",
       timestamp: new Date().toISOString(),
     });
+  },
+
+  /** Tells the app to get its matches again. */
+  publishMatch(userId: ObjectId): void {
+    this.publish(this.topicForUser(userId), { type: "match", timestamp: new Date().toISOString() });
   },
 
   /** So a message shows up without the other person having to ask for it. */

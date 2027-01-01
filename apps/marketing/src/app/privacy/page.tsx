@@ -20,9 +20,9 @@ export default function PrivacyPage() {
       <p>You give us:</p>
       <ul>
         <li><strong>Account:</strong> name, email address and password. We store the password only as a hash, which we cannot read.</li>
-        <li><strong>Profile:</strong> date of birth, gender, who you want to meet, bio, answers to prompts, interests, languages, city and country, and travel destination. Who you want to meet can reveal your sexual orientation. You choose to share it so that we can suggest people.</li>
+        <li><strong>Profile:</strong> date of birth, gender, who you want to meet, bio, answers to prompts, interests, languages, city and country, travel destination, and which of your preferences are dealbreakers. Who you want to meet can reveal your sexual orientation. You choose to share it so that we can suggest people.</li>
         <li><strong>Photos and videos:</strong> profile photos, a verification video if you make one, and clips you attach to a report. Photos and voice messages you send in a chat. We remove the location and camera details from photos.</li>
-        <li><strong>What you do with others:</strong> messages, comments on photos, reactions, when you read a message, likes, passes, matches, blocks, reports and appeals. On which days and at which hours you use Delta, for 100 days.</li>
+        <li><strong>What you do with others:</strong> messages, comments on photos, reactions, when you read a message, likes, passes, matches, private feedback on a match, blocks, reports and appeals. On which days and at which hours you use Delta, for 100 days.</li>
         <li><strong>Waitlist:</strong> email address, and your name and region if you enter them.</li>
       </ul>
       <p>The app collects:</p>
@@ -39,10 +39,10 @@ export default function PrivacyPage() {
       <h2>What we use it for</h2>
       <ul>
         <li><strong>To run Delta:</strong> your account, profile, matches, chats, calls, purchases, notifications and support.</li>
-        <li><strong>To suggest people:</strong> we use interests, languages, location, likes, passes, matches, recent activity, patterns among members who liked some of the same people, whether chats started, when messages are sent and answered, which suggested first message was sent and whether it was answered, the private feedback you can give on a match, the preferences you mark as dealbreakers, the topics you pick for a call, call length, blocks and reports. We do not use the content of messages or your spending, except that a Boost shows the buyer&apos;s profile to more people while it lasts. We also learn which of your photos gets the most likes, and show it first on your card. You can switch that off in Settings.</li>
-        <li><strong>To remind you at a good time:</strong> we use the hours at which you usually open Delta to choose when to send a Power Hour reminder. You can switch these reminders off in Settings.</li>
+        <li><strong>To suggest people and chats:</strong> we automatically choose whom and what to show you, and in which order, from your profile, your location, and what you and other members do in Delta, such as likes, passes, matches, when messages are sent and answered, private feedback on a match, calls, blocks and reports. We do not use the content of messages or your spending for this, except that a Boost shows the buyer&apos;s profile to more people while it lasts. You can keep your photos in your own order in Settings.</li>
+        <li><strong>To remind you at a good time:</strong> we use when you are usually in Delta to time Power Hour reminders, and to let you know after a while away that a message, match or like is waiting. You can switch these notifications off in Settings.</li>
         <li><strong>To keep people safe:</strong> our team reviews profile photos, verification videos, reports and appeals. We look at photos and voice messages from a chat only if someone in it reports the other. A comment on a photo is only for the person in it, and our team sees it if that person reports you.</li>
-        <li><strong>To prevent scams and fake profiles:</strong> we automatically check messages and comments on photos from the last 30 days for signs such as asking for money, moving to another app early on or sending the same text to many people. We count reports, blocks and very short calls, look for activity that is very different from other members, such as liking or writing to far more people or being active around the clock, and compare pictures, not faces, to find the same photo on another account. If someone shows several signs, a person on our team looks at them and sees the messages that counted. Nobody loses their account through this check alone.</li>
+        <li><strong>To prevent scams and fake profiles:</strong> we automatically check activity, photos, and recent messages and comments for signs of scams and copied profiles. We compare pictures, not faces. If something looks wrong, a person on our team looks at it and sees the messages concerned. Nobody loses their account through this check alone.</li>
         <li><strong>To improve Delta:</strong> we use usage data to see what works, and crash reports to fix errors.</li>
         <li><strong>To meet legal duties.</strong></li>
       </ul>
@@ -86,7 +86,7 @@ export default function PrivacyPage() {
         <li>Account, profile, photos, messages, likes and matches: until you delete them or your account. Passes: 30 days.</li>
         <li>Messages you unsend: they disappear from the chat at once. We keep them for up to 30 days, or as long as a report about the chat, so that people cannot hide abuse.</li>
         <li>Verification video: until the check is done.</li>
-        <li>Which profiles we showed you: 60 days. The days you used the app: 100 days.</li>
+        <li>What we suggested to you: 60 days. The days you used the app: 100 days.</li>
         <li>The random number for your phone: one year after you last used it. On reports you made, as long as the report.</li>
         <li>Notification identifier: until you sign out.</li>
         <li>That you are open to surprise calls: until that period ends or you stop.</li>

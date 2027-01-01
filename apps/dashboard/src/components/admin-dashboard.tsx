@@ -1458,7 +1458,7 @@ function WalletView({
 }
 
 function AnalyticsView({ data }: { data: AdminDataset }) {
-  const { growth, datingFunnel, liveMatchFunnel, operational, trends, safety, ranking } = data.analytics;
+  const { growth, datingFunnel, liveMatchFunnel, operational, trends, safety, ranking, bestHour } = data.analytics;
   return (
     <div className="view-stack">
       <section className="metric-grid overview-grid">
@@ -1495,6 +1495,7 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
             ["99% within", unit(operational.p99, " ms")],
           ]} />
         </div>
+        {bestHour && <BestHourPanel best={bestHour} />}
         <RankingPanel title="Discovery ranking" ranking={ranking.discovery} good="Swipes that lead to a real chat" returns />
         <RankingPanel title="Call matching" ranking={ranking.calls} good="Calls that go well" />
         {ranking.discovery.conversation && ranking.calls.conversation && (
@@ -1567,12 +1568,50 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
             trials={[["Discovery", "Swipes that lead to a real chat", ranking.discovery.bestPhoto]]}
           />
         )}
+        {ranking.yourTurn && (
+          <TrialPanel
+            title="Your turn"
+            subtitle="Brings back chats in which the other person waits for an answer"
+            before={[["Chats brought back", formatNumber(ranking.yourTurn.chats)]]}
+            trials={[["Chats", "Answered within three days", ranking.yourTurn]]}
+            after={[
+              ["Went on after that: with / without", `${percent(ranking.yourTurn.wentOnRate.used)} / ${percent(ranking.yourTurn.wentOnRate.control)}`],
+              ["Order", ranking.yourTurn.learned ? "Learned from members" : "Standard"],
+            ]}
+          />
+        )}
+        {ranking.dailyPicks && (
+          <div className="panel">
+            <PanelHeader
+              title="Pick of the day"
+              subtitle="Two verified members who may like each other, each first in the other's deck"
+              icon={Heart}
+            />
+            <InfoList rows={[
+              ["Status", ranking.dailyPicks.status === "stopped" ? "Off: members did worse with it" : "On"],
+              ["Picks seen", formatNumber(ranking.dailyPicks.seen)],
+              ["Matched with each other: shown / not shown", `${percent(ranking.dailyPicks.used.goodRate)} / ${percent(ranking.dailyPicks.control.goodRate)}`],
+              ["Both wrote", percent(ranking.dailyPicks.chatRate)],
+              ["Back the next day: shown / not shown", `${percent(ranking.dailyPicks.used.returnRate)} / ${percent(ranking.dailyPicks.control.returnRate)}`],
+              ["Likes that end in a block or report: picks / others", `${percent(ranking.dailyPicks.used.badRate)} / ${percent(ranking.dailyPicks.control.badRate)}`],
+            ]} />
+          </div>
+        )}
         {ranking.reminders && (
           <TrialPanel
             title="Reminder times"
             subtitle="Sends the first Power Hour reminder when each member usually opens Delta"
             before={[["Members with a habit, reminded", formatNumber(ranking.reminders.members)]]}
             trials={[["Reminders", "Came to Power Hour", ranking.reminders]]}
+          />
+        )}
+        {ranking.comebacks && (
+          <TrialPanel
+            title="Comebacks"
+            subtitle="One notification for members who stay away longer than they usually do, if something waits for them"
+            before={[["Members invited back", formatNumber(ranking.comebacks.members)]]}
+            trials={[["Invitations", "Back within three days", ranking.comebacks]]}
+            after={[["Switched notifications off: with / without", `${percent(ranking.comebacks.offRate.used)} / ${percent(ranking.comebacks.offRate.control)}`]]}
           />
         )}
         {ranking.chatStarters && (
@@ -1914,6 +1953,38 @@ function InfoTile({ label, value, detail }: { label: string; value: string; deta
 
 function BooleanTile({ label, enabled }: { label: string; enabled: boolean }) {
   return <InfoTile label={label} value={enabled ? "Allowed" : "Restricted"} />;
+}
+
+const clock = (hour: number) => `${hour % 12 || 12} ${hour < 12 ? "AM" : "PM"}`;
+
+function BestHourPanel({ best }: { best: NonNullable<AdminDataset["analytics"]["bestHour"]> }) {
+  const { current, busiest, hours, members, timeZone, advice } = best;
+  const text = advice === "waiting" || busiest === null
+    ? "Needs 100 members and two weeks to go by"
+    : advice === "good"
+      ? "Power Hour is at a good time"
+      : `${clock(busiest)} would reach more members${current === null ? "" : ` than ${clock(current)}`}`;
+  const at = (hour: number | null) => (hour === null ? undefined : hours[hour]);
+  return (
+    <div className="panel">
+      <PanelHeader title="Best time for Power Hour" subtitle={text} icon={Clock3} />
+      <ChartBox>
+        <BarChart data={hours.map(({ hour, share }) => ({ label: clock(hour), share: Math.round(share * 1000) / 10 }))}>
+          <CartesianGrid stroke="rgba(160,160,184,0.12)" vertical={false} />
+          <XAxis dataKey="label" tick={{ fill: "#A0A0B8", fontSize: 11 }} tickLine={false} axisLine={false} />
+          <YAxis unit="%" tick={{ fill: "#A0A0B8", fontSize: 11 }} tickLine={false} axisLine={false} />
+          <Tooltip contentStyle={tooltipStyle} />
+          <Bar name="Members there (%)" dataKey="share" fill="#00D4AA" radius={[6, 6, 0, 0]} />
+        </BarChart>
+      </ChartBox>
+      <InfoList rows={[
+        ["Learned from", `${formatNumber(members)} members, 28 days`],
+        ["Members there: current hour without the offer / busiest", `${percent(at(current)?.share ?? null)} / ${percent(at(busiest)?.share ?? null)}`],
+        ["Paid calls in the busiest hour, 28 days", at(busiest) ? formatNumber(at(busiest)!.paidCalls) : "–"],
+        ["Clock", timeZone],
+      ]} />
+    </div>
+  );
 }
 
 function RankingPanel({ title, ranking, good, returns = false }: { title: string; ranking: Ranking; good: string; returns?: boolean }) {

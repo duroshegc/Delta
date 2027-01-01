@@ -227,6 +227,22 @@ In simulations members get 5 to 20% more likes after 100 decisions, and 13 to 33
 - One card in ten keeps the member's own order, and the dashboard compares likes and chats.
 - Members can switch it off: `preferences.privacy.bestPhotoFirst`.
 
+### Pick of the day
+
+`lib/daily-picks.ts` pairs members once a day (UTC) with someone they are likely to like and who is likely to like them
+back. Each comes first in the other's deck, with `pick: true`. Likes, passes and comments work as on any card.
+
+- Both sides count: how much better someone scores than the other options of that member, with the learned weights.
+  The best pair goes first, and everyone is the pick of one person at most.
+- Only verified members who were here in the last seven days, suit each other's age, gender and distance, and have no
+  open scam check. Anyone who liked, passed, matched or blocked the other is left out, so a pick gives no like away.
+- It is over after a day, and not shown with a paid filter on. There is no notification.
+- In simulations of a week it changed nothing with 100 members of each side nearby. With 500 there were 6 to 13%
+  more matches, and with 1,000 15 to 41%, as it makes sure that both see each other on the same day.
+- One pair in ten is made but not shown. The dashboard compares the two. No picks are made while members come back the
+  next day less often with them, or likes of picks end in a block or report more often than other likes.
+- The ranking does not learn from these cards, as they come first whatever their score.
+
 ### Chat starters
 
 `GET /conversations/:id/starters` offers three first messages for an empty chat, and `lib/chat-starters.ts` learns which
@@ -238,6 +254,43 @@ ones get an answer. They are general questions, and ones about an interest both 
   picked more often. The offers are kept for 60 days (`chat_starters`), by id and without their text.
 - One chat in ten gets the usual three. The dashboard compares in how many chats both wrote, and the learning is
   switched off when members do worse with it.
+
+### Your turn
+
+`lib/your-turn.ts` brings back up to three chats in which the other person wrote last and got no answer for 1 to 14
+days. They get `yourTurn` in `GET /conversations` (1 comes first), and the app puts them above the other chats.
+
+- Each waiting message is brought back once, for three days or until an answer. There is no notification, and the
+  other person is not told. Calls, deleted messages and people with an open scam check are left out.
+- The order goes by how recent the message is, whether both wrote, how long the chat is, a long call between them and
+  how recently the other person was here. What they wrote is not read.
+- Every six hours the weights are learned from which ones were answered, and went on. They are used only if they
+  predict later answers better than the standard ones.
+- One in ten is noted in `chat_turns` but not brought back. The dashboard compares the two, and it is switched off when
+  fewer are answered with it, or more end in a block or report.
+
+### Comebacks
+
+`lib/comebacks.ts` sends one notification to a member who stays away longer than they usually do (3 to 21 days), and only
+if something new waits for them: an unread message, else a match, else a like.
+
+- What is usual is learned from the gaps between their own visits. With few of those it leans on everyone's. Someone
+  who comes once a week is not missed after four days.
+- It is sent at the hour they usually come, between 9:00 and 21:00 on their phone, and never in an hour in which Power
+  Hour sends something. There is no second one until they have been back (`comebacks`, kept for 60 days).
+- Nothing is counted from people who are blocked, gone or have an open scam check. Likes do not say who it was.
+- It follows the Messages and Matches switches in the app.
+- One member in ten gets none. The dashboard compares who came back within three days, and it is switched off when
+  fewer do with it, or more switch their notifications off.
+
+### Best time for Power Hour
+
+`lib/best-hour.ts` shows at which hours members are in Delta, on the clock of `POWER_HOUR_TIMEZONE`, from the last 28
+days. The dashboard suggests another time once it is at least 15% busier by far more than chance, with 100 members and
+14 days to go by. It never changes the time by itself.
+
+- Every member counts the same. Power Hour draws people, so its own hour is judged by the ones around it.
+- The number of paid calls in each hour is shown too, as those would become free.
 
 ### Comments on photos
 

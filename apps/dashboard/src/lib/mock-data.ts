@@ -88,6 +88,28 @@ export const mockAnalytics: Analytics = {
     },
     relatedInterests: { profiles: 4210, strongest: [["camping", "hiking"], ["painting", "pottery"], ["jazz", "vinyl"]] },
     taste: { accuracy: 0.57, members: 312, likes: 18200 },
+    yourTurn: {
+      chats: 6100,
+      learned: true,
+      wentOnRate: { used: 0.14, control: 0.08 },
+      status: "on",
+      used: { goodRate: 0.24, badRate: 0.006, returnRate: null },
+      control: { goodRate: 0.13, badRate: 0.006, returnRate: null },
+    },
+    dailyPicks: {
+      seen: 9200,
+      chatRate: 0.05,
+      status: "on",
+      used: { goodRate: 0.11, badRate: 0.004, returnRate: 0.52 },
+      control: { goodRate: 0.03, badRate: 0.005, returnRate: 0.49 },
+    },
+    comebacks: {
+      members: 940,
+      offRate: { used: 0.02, control: 0.02 },
+      status: "on",
+      used: { goodRate: 0.21, badRate: null, returnRate: null },
+      control: { goodRate: 0.15, badRate: null, returnRate: null },
+    },
     reminders: {
       members: 1840,
       status: "on",
@@ -101,6 +123,15 @@ export const mockAnalytics: Analytics = {
       used: { goodRate: 0.41, badRate: 0.01, returnRate: null },
       control: { goodRate: 0.36, badRate: 0.011, returnRate: null },
     },
+  },
+  bestHour: {
+    timeZone: "America/New_York",
+    members: 2140,
+    hours: [8, 5, 3, 2, 1, 1, 3, 6, 8, 8, 9, 10, 13, 12, 10, 11, 13, 16, 20, 26, 29, 24, 20, 13]
+      .map((share, hour) => ({ hour, share: share / 100, paidCalls: Math.round(share * 2.3) })),
+    current: 21,
+    busiest: 20,
+    advice: "move",
   },
   liveMatchFunnel: {
     sessions: 3890,

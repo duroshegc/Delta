@@ -7,6 +7,7 @@ import { InMemoryDb } from "./helpers/in-memory-db.ts";
 import { AdminService } from "../src/lib/admin-service.ts";
 import { ChatService } from "../src/lib/chat-service.ts";
 import { DiscoveryService } from "../src/lib/discovery-service.ts";
+import { liveMatchEvents } from "../src/lib/live-match-events.ts";
 import { MatchingService } from "../src/lib/matching-service.ts";
 import { ScamRiskService } from "../src/lib/scam-risk.ts";
 import { createLikeSchema } from "../src/modules/matches/schemas.ts";
@@ -45,6 +46,20 @@ async function setUp() {
   };
   return { db, member, ada, ben, matching, like, feed, messages };
 }
+
+describe("a new match", () => {
+  it("is told at once to whoever liked first, and a like alone tells nothing", async () => {
+    const { ada, ben, like } = await setUp();
+    const events: string[] = [];
+    const stop = [ada, ben].map(({ userId }, i) =>
+      liveMatchEvents.subscribe(liveMatchEvents.topicForUser(userId), ({ type }) => events.push(`${i}:${type}`)));
+    await like(ada.userId, ben.userId);
+    assert.deepEqual(events, []);
+    await like(ben.userId, ada.userId);
+    assert.deepEqual(events, ["0:match"]);
+    stop.forEach((off) => off());
+  });
+});
 
 describe("comments on photos", () => {
   it("opens the chat with both comments once both like each other", async () => {

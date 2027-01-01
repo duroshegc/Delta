@@ -30,7 +30,10 @@ class _MatchesListScreenState extends ConsumerState<MatchesListScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(matchesProvider);
     final newMatches = state.matches.where((m) => (m.lastMessage ?? '').isEmpty).toList();
-    final conversations = state.matches.where((m) => (m.lastMessage ?? '').isNotEmpty).toList();
+    final written = state.matches.where((m) => (m.lastMessage ?? '').isNotEmpty);
+    final waiting = written.where((m) => m.yourTurn != null).toList()
+      ..sort((a, b) => a.yourTurn!.compareTo(b.yourTurn!));
+    final conversations = written.where((m) => m.yourTurn == null).toList();
 
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -116,104 +119,114 @@ class _MatchesListScreenState extends ConsumerState<MatchesListScreen> {
                           ),
                           const SizedBox(height: AppSpacing.lg),
                         ],
+                        if (waiting.isNotEmpty) ...[
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+                            child: SectionHeader(title: 'Your turn', hint: 'They wrote last'),
+                          ),
+                          for (final match in waiting) _row(match, state),
+                          const SizedBox(height: AppSpacing.lg),
+                        ],
                         if (conversations.isNotEmpty)
                           const Padding(
                             padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl),
                             child: SectionHeader(title: 'Conversations'),
                           ),
-                        ...conversations.map(
-                          (match) => Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              AppSpacing.xl,
-                              0,
-                              AppSpacing.xl,
-                              AppSpacing.sm,
-                            ),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(AppRadius.lg),
-                              onTap: () => context.push('/matches/chat/${match.matchId}'),
-                              child: Container(
-                                padding: const EdgeInsets.all(AppSpacing.md),
-                                decoration: BoxDecoration(
-                                  color: AppColors.surface,
-                                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                                  border: AppShadows.edge,
-                                  boxShadow: AppShadows.soft,
-                                ),
-                                child: Row(
-                                  children: [
-                                    DeltaAvatar(
-                                      name: match.displayName,
-                                      uri: match.photoUrl,
-                                      size: 56,
-                                    ),
-                                    const SizedBox(width: AppSpacing.md),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  match.displayName,
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: AppTypography.h3,
-                                                ),
-                                              ),
-                                              Text(
-                                                formatRelative(match.lastMessageAt),
-                                                style: AppTypography.caption.copyWith(
-                                                  color: AppColors.textSecondary,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  state.typing.contains(match.matchId)
-                                                      ? 'Writing…'
-                                                      : match.lastMessage ?? '',
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: AppTypography.body.copyWith(
-                                                    color: match.unread
-                                                        ? AppColors.textPrimary
-                                                        : AppColors.textSecondary,
-                                                    fontWeight: match.unread
-                                                        ? FontWeight.w600
-                                                        : FontWeight.w400,
-                                                  ),
-                                                ),
-                                              ),
-                                              if (match.unread)
-                                                Container(
-                                                  width: 9,
-                                                  height: 9,
-                                                  margin: const EdgeInsets.only(left: 8),
-                                                  decoration: BoxDecoration(
-                                                    color: AppColors.primary,
-                                                    shape: BoxShape.circle,
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
+                        for (final match in conversations) _row(match, state),
+                      ],
+                    ),
+                  ),
+      ),
+    );
+  }
+
+  Widget _row(MatchSummary match, MatchesState state) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        0,
+        AppSpacing.xl,
+        AppSpacing.sm,
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        onTap: () => context.push('/matches/chat/${match.matchId}'),
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: AppShadows.edge,
+            boxShadow: AppShadows.soft,
+          ),
+          child: Row(
+            children: [
+              DeltaAvatar(
+                name: match.displayName,
+                uri: match.photoUrl,
+                size: 56,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            match.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.h3,
+                          ),
+                        ),
+                        Text(
+                          formatRelative(match.lastMessageAt),
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.textSecondary,
                           ),
                         ),
                       ],
                     ),
-                  ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            state.typing.contains(match.matchId)
+                                ? 'Writing…'
+                                : match.lastMessage ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.body.copyWith(
+                              color: match.unread
+                                  ? AppColors.textPrimary
+                                  : AppColors.textSecondary,
+                              fontWeight: match.unread
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                        if (match.unread)
+                          Container(
+                            width: 9,
+                            height: 9,
+                            margin: const EdgeInsets.only(left: 8),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

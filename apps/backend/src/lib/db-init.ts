@@ -1,6 +1,9 @@
 import { CARD_TTL_SECONDS } from "./ranking-model";
 import { OFFER_TTL_SECONDS } from "./chat-starters";
 import { PLAN_TTL_SECONDS } from "./reminder-timing";
+import { PICK_TTL_SECONDS } from "./daily-picks";
+import { TURN_TTL_SECONDS } from "./your-turn";
+import { COMEBACK_TTL_SECONDS } from "./comebacks";
 import { Db } from "mongodb";
 import type { IndexSpecification } from "mongodb";
 import { logger } from "../config";
@@ -50,6 +53,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { visibility: 1 } },
       { key: { visibility: 1, lastActiveAt: -1 } },
       { key: { "plan.until": 1 }, sparse: true },
+      { key: { lastActiveAt: 1 } },
       { key: { updatedAt: 1 } },
       { key: { country: 1, visibility: 1 } },
     ]);
@@ -336,6 +340,15 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { shownAt: 1 }, expireAfterSeconds: OFFER_TTL_SECONDS },
     ]);
 
+    // Which quiet chats were brought back
+    await ensureCollection(db, COLLECTIONS.CHAT_TURNS);
+    await createIndexes(db, COLLECTIONS.CHAT_TURNS, [
+      { key: { viewer: 1, messageId: 1 }, unique: true },
+      { key: { conversationId: 1 } },
+      { key: { other: 1 } },
+      { key: { shownAt: 1 }, expireAfterSeconds: TURN_TTL_SECONDS },
+    ]);
+
     // Which Power Hour reminders went out
     await ensureCollection(db, COLLECTIONS.POWER_HOUR_REMINDERS);
     await createIndexes(db, COLLECTIONS.POWER_HOUR_REMINDERS, [
@@ -348,6 +361,21 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { sendAt: 1 } },
       { key: { userId: 1 } },
       { key: { startsAt: 1 }, expireAfterSeconds: PLAN_TTL_SECONDS },
+    ]);
+
+    // Who was invited back after a while away
+    await ensureCollection(db, COLLECTIONS.COMEBACKS);
+    await createIndexes(db, COLLECTIONS.COMEBACKS, [
+      { key: { userId: 1 } },
+      { key: { sentAt: 1 }, expireAfterSeconds: COMEBACK_TTL_SECONDS },
+    ]);
+
+    // Who was picked for whom
+    await ensureCollection(db, COLLECTIONS.DAILY_PICKS);
+    await createIndexes(db, COLLECTIONS.DAILY_PICKS, [
+      { key: { member: 1, createdAt: -1 } },
+      { key: { other: 1 } },
+      { key: { createdAt: 1 }, expireAfterSeconds: PICK_TTL_SECONDS },
     ]);
 
     // One entry per member per day, for active users and retention

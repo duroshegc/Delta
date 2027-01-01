@@ -1,3 +1,4 @@
+import { liveMatchEvents } from "./live-match-events";
 import { spend } from "./discovery-perks";
 import { WalletService } from "./wallet-service";
 /**
@@ -154,6 +155,7 @@ export class MatchingService {
 
       matched = true;
       matchItem = await this.matchToListItem(match, fromUserId);
+      liveMatchEvents.publishMatch(toUserId);
       // The one who just liked sees it on the screen.
       new PushService(this.db).notify(toUserId, {
         kind: "matches",
