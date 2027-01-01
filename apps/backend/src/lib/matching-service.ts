@@ -1,4 +1,5 @@
 import { liveMatchEvents } from "./live-match-events";
+import { dropPlans } from "./drop-plans";
 import { spend } from "./discovery-perks";
 import { WalletService } from "./wallet-service";
 /**
@@ -305,6 +306,7 @@ export class MatchingService {
         { matchId },
         { $set: { status: "closed", updatedAt: unmatchedAt } },
       );
+    await dropPlans(this.db, match.participants[0]!, match.participants[1]!);
 
     return {
       id: matchId.toString(),

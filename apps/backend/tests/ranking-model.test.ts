@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ObjectId } from "mongodb";
 import { InMemoryDb } from "./helpers/in-memory-db.ts";
+import { approvePhoto, talk } from "./helpers/live.ts";
 import { COLLECTIONS } from "../src/types/database.ts";
 import {
   STANDARD_CALL_WEIGHTS, STANDARD_WEIGHTS, clearlyLower, learnWeights, trainCalls, recordDecision, recordShown, scoreOf, trainRanking, weightsFor,
@@ -11,7 +12,6 @@ import {
 } from "../src/lib/ranking-model.ts";
 import { reciprocalScores } from "../src/lib/recommendations.ts";
 import { conversationFit, liveConversationFit } from "../src/lib/conversation-fit.ts";
-import { bestPartner } from "../src/lib/queue-pairing.ts";
 import { DiscoveryService } from "../src/lib/discovery-service.ts";
 import { SafetyService } from "../src/lib/safety-service.ts";
 import { MatchingService } from "../src/lib/matching-service.ts";
@@ -316,7 +316,7 @@ describe("learned ranking", () => {
     const member = (end: string) => new ObjectId("a".repeat(20) + end);
     assert.equal((await weightsFor(db as any, "discovery", member("0001"))).arm, "learned");
     const control = await weightsFor(db as any, "discovery", member("000a"));
-    assert.deepEqual([control.full, control.arm], [STANDARD_WEIGHTS, "holdout"]);
+    assert.deepEqual([control.weights.interests, control.arm], [STANDARD_WEIGHTS.interests, "holdout"]);
     const { ranking } = await new InsightsService(db as any).getAnalytics();
     assert.equal(ranking.discovery.status, "learned");
     assert.equal(ranking.discovery.examples, 2400);
@@ -483,8 +483,6 @@ describe("better outcomes", () => {
     assert.equal(model.trials!.reciprocal!.stopped, "outcomes");
     const ranking = await weightsFor(db as any, "calls", new ObjectId());
     assert.equal(ranking.weights.reciprocal, 0);
-    assert.equal(ranking.full.reciprocal, 0);
-    assert.equal(model.typical, STANDARD_CALL_WEIGHTS.topics);
     assert.equal(ranking.trials.reciprocal, undefined);
     const { ranking: analytics } = await new InsightsService(db as any).getAnalytics();
     assert.equal(analytics.calls.reciprocal.status, "stopped");
@@ -603,61 +601,34 @@ describe("better outcomes", () => {
 });
 
 describe("smarter live calls", () => {
-  it("optimizes disjoint pairs, then combined fit, and preserves queue order on ties", () => {
-    assert.equal(bestPartner([10, 9, 6], (i, j) => i === 0 && j === 1 ? 9 : 0), 2);
-    assert.equal(bestPartner([10, 9, 6], (i, j) => i === 0 && j === 1 ? 0 : null), 2);
-    assert.equal(bestPartner([10, 10, 10], () => 1), 0);
-    assert.equal(bestPartner([10, 9, 6], () => null), 0);
-  });
-
-  it("leaves a viable pair in the queue and never claims the other tickets", async () => {
+  it("uses distinct recent partners, and not calls to matches", async () => {
     const same = { interests: ["music"] };
-    const { db, ids, search, service } = await room(same, same, same, { interests: ["chess"] });
-    const { ticket } = await search(0);
-    const tickets = ids.slice(1).map((userId) => ({ ...ticket, _id: new ObjectId(), userId }));
-    await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).insertMany(tickets);
-    await db.collection(COLLECTIONS.BLOCKS).insertOne({ blockerUserId: ids[1], blockedUserId: ids[3] });
-    await db.collection(COLLECTIONS.REPORTS).insertOne({ reporterUserId: ids[3], reportedUserId: ids[2] });
-    const first = await service.getStatus(ids[0]!, ticket._id);
-    assert.ok(first.session!.participants.some((id) => id.equals(ids[3]!)));
-    assert.equal(await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).countDocuments({ status: "searching" }), 2);
-    const next = await service.getStatus(ids[1]!, tickets[0]!._id);
-    assert.ok(next.session!.participants.some((id) => id.equals(ids[2]!)));
-  });
-
-  it("uses distinct recent partners only for the current call mode", async () => {
-    const same = { interests: ["music"] };
-    const { db, ids } = await room(same, same, same, same);
+    const { db, ids } = await room([same, same, same, same]);
     const now = Date.now();
-    const session = (id: ObjectId) => ({ participants: [ids[0], id], status: "completed", mode: "random",
+    const session = (id: ObjectId, mode: string) => ({ participants: [ids[0], id], status: "completed", mode,
       startedAt: new Date(now - 2e8 - 200000), endedAt: new Date(now - 2e8), durationSeconds: 200 });
-    await db.collection(COLLECTIONS.LIVE_SESSIONS).insertMany([ids[1]!, ids[1]!, ids[2]!, ids[3]!].map(session));
-    const signal = async (mode: "random" | "interests", omitted: ObjectId[] = []) =>
-      (await liveConversationFit(db as any, ids[0]!, mode, [], omitted, now))(["music"]);
-    assert.ok(await signal("random") > 0);
-    assert.equal(await signal("interests"), 0);
-    assert.equal(await signal("random", [ids[3]!]), 0);
+    const signal = async (omitted: ObjectId[] = []) =>
+      (await liveConversationFit(db as any, ids[0]!, [], omitted, now))(["music"]);
+    const calls = db.collection(COLLECTIONS.LIVE_SESSIONS);
+    await calls.insertMany(ids.slice(1).map((id) => session(id, "direct")));
+    assert.equal(await signal(), 0);
+    // Calls from before members chose each other count as well.
+    await calls.insertMany([[ids[1]!, "hello"], [ids[1]!, "hello"], [ids[2]!, "random"], [ids[3]!, "interests"]]
+      .map(([id, mode]) => session(id as ObjectId, mode as string)));
+    assert.ok(await signal() > 0);
+    assert.equal(await signal([ids[3]!]), 0);
   });
 
-  async function room(...members: { interests: string[]; languages?: string[] }[]) {
+  async function room(members: { interests: string[]; languages?: string[] }[], viewer = new ObjectId()) {
     const db = new InMemoryDb();
-    const ids = members.map(() => new ObjectId());
+    const ids = members.map((_, i) => i ? new ObjectId() : viewer);
     await db.collection(COLLECTIONS.PROFILES).insertMany(members.map((more, i) => profile(ids[i]!, `P${i}`, {
       gender: "female", dateOfBirth: new Date("1995-01-01"), locationUpdatedAt: new Date(), ...more })));
+    await approvePhoto(db, ...ids);
     const service = new LiveMatchService(db as any, () => ({ active: true }) as any);
-    const search = (i: number, mode: "random" | "interests" = "random") => service.search({
-      userId: ids[i]!, mode, scope: "worldwide", interests: mode === "random" ? [] : ["music"],
-      idempotencyKey: String(new ObjectId()) });
-    const met = (a: number, b: number, more: object) => db.collection(COLLECTIONS.LIVE_SESSIONS).insertOne({
-      participants: [ids[a], ids[b]], status: "completed", createdAt: new Date(Date.now() - 3_600_000), ...more });
-    return { db, ids, service, search, met };
+    for (const userId of ids) await service.setAvailability(userId, 30);
+    return { db, ids, service };
   }
-  const learned = (db: InMemoryDb, weights: object | null = STANDARD_CALL_WEIGHTS) =>
-    db.collection(COLLECTIONS.RANKING_MODELS).insertOne({ _id: "calls", weights, typical: 10 } as any);
-  const busy = (db: InMemoryDb) => db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).insertMany(
-    Array.from({ length: 20 }, () => ({ mode: "random", status: "matched", createdAt: new Date() })));
-  /** One search in ten is in the control group, by the id of its ticket. */
-  const isControl = (ticket: { _id: ObjectId }) => parseInt(String(ticket._id).slice(-4), 16) % 10 === 0;
 
   it("learns from both sides of earlier calls, leaving out the unclear ones", async () => {
     const db = new InMemoryDb();
@@ -676,140 +647,37 @@ describe("smarter live calls", () => {
     const model = await trainCalls(db as any, new Date(now));
     assert.equal(model.examples, 3200);
     assert.ok(model.weights!.affinity! > 2 * STANDARD_CALL_WEIGHTS.affinity);
-    assert.ok(model.typical! > 0);
-    // Calls picked with learned weights do not raise the bar for the next ones.
-    await db.collection(COLLECTIONS.LIVE_SESSIONS).insertMany(calls.map((call) => ({ ...call, arm: "learned",
-      signals: { topics: 1, history: 1, collaborative: 1, affinity: 1, language: 1 } })));
-    const { weights, typical } = await trainCalls(db as any, new Date(now));
-    const scores = calls.map((call) => scoreOf(call.signals, weights ?? STANDARD_CALL_WEIGHTS)).sort((a, b) => a - b);
-    assert.equal(typical, scores[Math.floor(scores.length / 2)]);
   });
 
   it("stores why two people met, without sending it to the app", async () => {
-    const { db, search } = await room({ interests: ["music"] }, { interests: ["music"] });
-    await search(0);
-    const { session } = await search(1);
-    const stored = await db.collection(COLLECTIONS.LIVE_SESSIONS).findOne({ _id: session!._id });
+    const { db, ids, service } = await room([{ interests: ["music"] }, { interests: ["music"] }]);
+    const session = await talk(service, ids[0]!, ids[1]!);
+    const stored = await db.collection(COLLECTIONS.LIVE_SESSIONS).findOne({ _id: session._id });
     assert.equal(stored!.arm, "standard");
     assert.ok(stored!.signals.topics > 0.9);
     const { serializeSession } = await import("../src/lib/live-match-events.ts");
-    assert.equal("signals" in serializeSession(session!), false);
+    assert.equal("signals" in serializeSession(session), false);
   });
 
-  it("uses the waiting member's preferences to break live ties only outside the trial control", async () => {
+  it("shows people first who tend to like someone like the viewer, except in the trial control", async () => {
     for (const control of [false, true]) {
       const same = { interests: ["music"] };
-      const { db, ids, service, search } = await room(same, same, same);
-      const { ticket } = await search(0);
-      // Supply a known ticket id so the trial arm is deterministic.
-      const _id = new ObjectId((control ? 4 : 44).toString(16).padStart(24, "0"));
-      const tickets = db.collection(COLLECTIONS.LIVE_MATCH_TICKETS);
-      await tickets.deleteOne({ _id: ticket._id });
-      await tickets.insertMany([
-        { ...ticket, _id },
-        { ...ticket, _id: new ObjectId(), userId: ids[1], createdAt: new Date(+ticket.createdAt - 1000) },
-        { ...ticket, _id: new ObjectId(), userId: ids[2] },
-      ]);
+      // A known id decides who is in which half of the trial.
+      const { db, ids, service } = await room([same, same, same], new ObjectId((control ? 4 : 44).toString(16).padStart(24, "0")));
       await seedLikes(db, ids[1]!, "chess");
       await seedLikes(db, ids[2]!, "music");
-      const { session } = await service.getStatus(ids[0]!, _id);
-      assert.ok(session!.participants.some((p) => p.equals(ids[control ? 1 : 2]!)));
-      assert.equal(session!.reciprocal, control ? "control" : "used");
-      assert.equal(session!.signals!.reciprocal! > 0, !control);
+      const { people } = await service.people(ids[0]!);
+      assert.deepEqual(people.map((p) => p.displayName), control ? ["P1", "P2"] : ["P2", "P1"]);
+      const session = await talk(service, ids[0]!, ids[2]!);
+      assert.equal(session.reciprocal, control ? "control" : "used");
+      assert.ok(session.signals!.reciprocal! > 0, "recorded either way, to learn from");
     }
   });
 
-  it("waits one check for a better match, only at busy times and only once learned", async () => {
-    for (const [name, prepare] of [
-      ["quiet", async (db: InMemoryDb) => { await learned(db); }],
-      ["nothing learned", async (db: InMemoryDb) => { await learned(db, null); await busy(db); }],
-    ] as const) {
-      const { db, search } = await room({ interests: ["chess"] }, { interests: ["music"] });
-      await prepare(db);
-      await search(0);
-      assert.ok((await search(1)).session, name);
-    }
-    const seen = { control: 0, held: 0 };
-    while (!seen.control || !seen.held) {
-      const { db, ids, service, search } = await room({ interests: ["chess"] }, { interests: ["music"] });
-      await learned(db);
-      await busy(db);
-      const first = await search(0);
-      const second = await search(1);
-      if (isControl(second.ticket)) {
-        assert.ok(second.session);
-        seen.control++;
-        continue;
-      }
-      assert.equal(second.session, undefined);
-      await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).updateOne(
-        { _id: first.ticket._id }, { $set: { createdAt: new Date(Date.now() - 4_000) } });
-      assert.ok((await service.getStatus(ids[1]!, second.ticket._id)).session);
-      seen.held++;
-    }
-  });
-
-  it("does not hold back a good match", async () => {
-    const { db, search } = await room({ interests: ["music"] }, { interests: ["music"] });
-    await learned(db);
-    await busy(db);
-    await search(0);
-    assert.ok((await search(1)).session);
-  });
-
-  it("brings back someone who was skipped only if nobody else is there, and never for delts", async () => {
-    const same = { interests: ["music"] };
-    const { ids, search, met } = await room(same, same, { interests: ["chess"] });
-    await met(0, 1, { decisions: { [String(ids[0])]: "skip" } });
-    // Paid searches first: these two do not meet.
-    await search(1, "interests");
-    assert.equal((await search(0, "interests")).session, undefined);
-    await search(1);
-    assert.ok((await search(0)).session, "nobody else");
-
-    const next = await room(same, same, { interests: ["chess"] });
-    await next.db.collection(COLLECTIONS.BLOCKS).insertOne({ blockerUserId: next.ids[1], blockedUserId: next.ids[2] });
-    await next.met(0, 1, { decisions: { [String(next.ids[1])]: "skip" } });
-    await next.search(1);
-    await next.search(2);
-    const { session } = await next.search(0);
-    assert.ok(session!.participants.some((id) => id.equals(next.ids[2]!)));
-  });
-
-  describe("and languages", () => {
-    const speaks = (...languages: string[]) => ({ interests: ["music"], languages });
-    const wait = (db: InMemoryDb, ticket: { _id: ObjectId }, ms: number) =>
-      db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).updateOne(
-        { _id: ticket._id }, { $set: { createdAt: new Date(Date.now() - ms) } });
-
-    it("finds someone to talk to first, even if someone else waited longer", async () => {
-      const { db, ids, search } = await room(speaks("ja"), speaks("fr", "en"), speaks("en", "es"));
-      const first = await search(0);
-      await wait(db, first.ticket, 7_000);
-      assert.equal((await search(1)).session, undefined);
-      const { session } = await search(2);
-      assert.ok(session!.participants.some((id) => id.equals(ids[1]!)));
-    });
-
-    it("lets a surprise call go ahead without a common language after eight seconds", async () => {
-      const { db, ids, service, search } = await room(speaks("ja"), speaks("fr"));
-      const { ticket } = await search(0);
-      assert.equal((await search(1)).session, undefined);
-      await wait(db, ticket, 8_000);
-      assert.ok((await service.getStatus(ids[0]!, ticket._id)).session);
-    });
-
-    it("never sells a call without one, and does not hold back people who have not said", async () => {
-      const apart = await room(speaks("ja"), speaks("fr"));
-      const { ticket } = await apart.search(0, "interests");
-      await wait(apart.db, ticket, 60_000);
-      assert.equal((await apart.search(1, "interests")).session, undefined);
-      for (const mode of ["random", "interests"] as const) {
-        const unknown = await room(speaks("ja"), { interests: ["music"] });
-        await unknown.search(0, mode);
-        assert.ok((await unknown.search(1, mode)).session, mode);
-      }
-    });
+  it("does not hold back people who have not said which languages they speak", async () => {
+    const { ids, service } = await room([{ interests: ["music"], languages: ["ja"] }, { interests: ["music"] },
+      { interests: ["music"], languages: ["fr"] }]);
+    assert.deepEqual((await service.people(ids[0]!)).people.map((p) => p.displayName), ["P1"]);
   });
 
   it("puts people the viewer can talk to first in discovery, leaving the score alone", async () => {
@@ -833,12 +701,5 @@ describe("smarter live calls", () => {
     assert.deepEqual(parse([]).data?.languages, []);
     assert.equal(parse(["English"]).success, false);
     assert.equal(parse(["en", "fr", "de", "es", "it", "pt"]).success, false);
-  });
-
-  it("never pairs people after a report", async () => {
-    const { db, ids, search } = await room({ interests: ["music"] }, { interests: ["music"] });
-    await db.collection(COLLECTIONS.REPORTS).insertOne({ reporterUserId: ids[1], reportedUserId: ids[0], createdAt: new Date() });
-    await search(0);
-    assert.equal((await search(1)).session, undefined);
   });
 });

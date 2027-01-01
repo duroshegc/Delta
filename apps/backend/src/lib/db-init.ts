@@ -4,6 +4,7 @@ import { PLAN_TTL_SECONDS } from "./reminder-timing";
 import { PICK_TTL_SECONDS } from "./daily-picks";
 import { TURN_TTL_SECONDS } from "./your-turn";
 import { COMEBACK_TTL_SECONDS } from "./comebacks";
+import { KnownPeopleService } from "./known-people";
 import { Db } from "mongodb";
 import type { IndexSpecification } from "mongodb";
 import { logger } from "../config";
@@ -180,20 +181,28 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { userId: 1 } },
       { key: { userId: 1, status: 1 } },
       { key: { status: 1 } },
-      { key: { region: 1, intent: 1, status: 1, createdAt: 1 } },
-      { key: { poolKeys: 1 } },
+      { key: { to: 1, status: 1, expiresAt: 1 } },
       { key: { sessionId: 1 } },
       { key: { createdAt: 1 } },
       { key: { expiresAt: 1 }, expireAfterSeconds: 86400 },
     ]);
 
-    // People open to surprise calls. Each entry goes when its period ends
+    // People who are ready to talk. Each entry goes when its period ends
     await ensureCollection(db, COLLECTIONS.LIVE_AVAILABILITY);
     await createIndexes(db, COLLECTIONS.LIVE_AVAILABILITY, [
       { key: { userId: 1 }, unique: true },
       { key: { lastSeenAt: -1 } },
-      { key: { "ring.ticketId": 1 } },
       { key: { until: 1 }, expireAfterSeconds: 0 },
+    ]);
+
+    // Invitations to a call, and the times people agreed on. Gone 30 days after they end
+    await ensureCollection(db, COLLECTIONS.CALL_PLANS);
+    await createIndexes(db, COLLECTIONS.CALL_PLANS, [
+      { key: { pairKey: 1 }, unique: true, partialFilterExpression: { live: true }, name: "one_plan_per_pair" },
+      { key: { participants: 1, live: 1 } },
+      { key: { from: 1, createdAt: -1 } },
+      { key: { status: 1, at: 1 } },
+      { key: { expiresAt: 1 }, expireAfterSeconds: 30 * 24 * 60 * 60 },
     ]);
 
     // Live Sessions Collection
@@ -244,6 +253,15 @@ export async function initializeDatabase(db: Db): Promise<void> {
     await ensureCollection(db, COLLECTIONS.KEPT_ACCOUNTS);
 
     // Not by a TTL index, as those of reported members stay longer
+    // Members who hide from people they know, scrambled
+    await ensureCollection(db, COLLECTIONS.KNOWN_PEOPLE);
+    await createIndexes(db, COLLECTIONS.KNOWN_PEOPLE, [
+      { key: { userId: 1 }, unique: true }, { key: { members: 1 } }, { key: { contacts: 1 } }, { key: { byHand: 1 } },
+    ]);
+    await ensureCollection(db, COLLECTIONS.MEMBER_CONTACTS);
+    await createIndexes(db, COLLECTIONS.MEMBER_CONTACTS, [{ key: { userId: 1, kind: 1 }, unique: true }, { key: { hash: 1 } }]);
+    await new KnownPeopleService(db).addMissingEmails();
+
     await ensureCollection(db, COLLECTIONS.SIGN_INS);
     await createIndexes(db, COLLECTIONS.SIGN_INS, [{ key: { userId: 1, at: -1 } }, { key: { at: 1 } }]);
 
@@ -438,6 +456,8 @@ interface IndexOptions {
   unique?: boolean;
   sparse?: boolean;
   expireAfterSeconds?: number;
+  partialFilterExpression?: object;
+  name?: string;
 }
 
 async function createIndexes(

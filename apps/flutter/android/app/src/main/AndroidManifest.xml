@@ -9,6 +9,8 @@
     <!-- To ring on a locked phone. See CallRing.kt. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Only if they hide from people they know -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <!-- Analytics brings these along. We show no ads. -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />

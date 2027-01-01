@@ -284,7 +284,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                   Text('Dealbreakers', style: AppTypography.h3),
                   const SizedBox(height: AppSpacing.sm),
                   const Text(
-                    'Require these preferences for new connections, including random calls. '
+                    'Require these preferences for new connections, including calls with someone new. '
                     'This also limits who can see you in Discovery. Your search filters still apply.',
                   ),
                   for (final option in const {
@@ -296,7 +296,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: Text(option.value),
                       subtitle: option.key == 'distance'
-                          ? const Text('Random calls go by the last location each of you shared.')
+                          ? const Text('Calls go by the last location each of you shared.')
                           : null,
                       value: _strict.contains(option.key),
                       onChanged: (on) => setState(() {

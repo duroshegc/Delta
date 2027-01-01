@@ -61,7 +61,7 @@ export type Ranking = {
   }[] | null;
   topThree?: { members: number; standard: number; learned: number } | null;
   policy?: Record<"baseline" | "current", {
-    total: number; good: number; abandoned: number; unanswered: number; missedRings: number; waitP90: Known;
+    total: number; good: number; abandoned: number; unanswered: number; waitP90: Known;
   }> | null;
   frontViews?: { viewed: number; good: number } | null;
   /** Only for discovery. Waits until it predicts better than chance. */
@@ -471,8 +471,8 @@ export type BlogPost = {
 /** The rules the API works by. Changing them takes a new version of the API. */
 export type SystemSettings = {
   likes: { weekday: number; weekend: number };
-  delts: { welcome: number; weekly: number; weeklyUpTo: number; interestCall: number };
-  calls: { freeFirstDay: number; freeDaily: number; extraRandom: number; powerHour: string | null };
+  delts: { welcome: number; weekly: number; weeklyUpTo: number };
+  calls: { freeFirstDay: number; freeDaily: number; extra: number; powerHour: string | null };
   perks: Record<string, number>;
   packages: Array<{ name: string; delts: number; priceUsd: number }>;
   trust: Array<{ label: string; below: number }>;

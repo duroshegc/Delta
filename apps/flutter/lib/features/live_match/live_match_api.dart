@@ -6,32 +6,7 @@ import '../../core/api/api_client.dart';
 import '../../core/config/env.dart';
 import '../../core/providers.dart';
 import '../../core/storage/token_storage.dart';
-import '../wallet/wallet_provider.dart';
 import 'call_allowance.dart';
-
-/// What someone asked for: anyone at all, or a person who shares an interest.
-class LiveSearch {
-  const LiveSearch.random({this.worldwide = false, this.agreedCost = 0}) : interests = const [];
-  const LiveSearch.interests(
-    this.interests, {
-    this.worldwide = false,
-    this.agreedCost = interestCallCost,
-  });
-
-  /// The delts the member was shown. The server refuses to charge more.
-  final int agreedCost;
-
-  LiveSearch at(int cost) => isRandom
-      ? LiveSearch.random(worldwide: worldwide, agreedCost: cost)
-      : LiveSearch.interests(interests, worldwide: worldwide, agreedCost: cost);
-
-  final bool worldwide;
-
-  /// Empty for a random call, which leaves nothing to choose.
-  final List<String> interests;
-
-  bool get isRandom => interests.isEmpty;
-}
 
 /// Where you stand with someone you met on a call.
 class LiveConnection {
@@ -140,10 +115,13 @@ class DirectCall {
   final LiveKitTokenResult token;
 }
 
-/// What a surprise caller is like, without saying who they are.
-class CallerHint {
-  const CallerHint({
+/// Someone who is ready to talk right now, or who says hello to you.
+class LivePerson {
+  const LivePerson({
+    required this.userId,
+    required this.name,
     required this.age,
+    this.photos = const [],
     this.city,
     this.country,
     this.interests = const [],
@@ -152,7 +130,12 @@ class CallerHint {
     this.verified = false,
   });
 
+  final String userId;
+  final String name;
   final int age;
+
+  /// The ones our team approved. There is always at least one.
+  final List<String> photos;
   final String? city;
   final String? country;
   final List<String> interests;
@@ -160,21 +143,27 @@ class CallerHint {
   final String? intent;
   final bool verified;
 
-  static CallerHint? fromJson(Object? json) {
-    if (json is! Map || json['age'] is! num) return null;
-    return CallerHint(
+  String get title => '$name, $age';
+
+  factory LivePerson.fromJson(Map<String, dynamic> json) {
+    List<String> strings(String key) => [for (final item in (json[key] as List?) ?? const []) '$item'];
+    return LivePerson(
+      userId: '${json['userId']}',
+      name: '${json['displayName']}',
       age: (json['age'] as num).toInt(),
+      photos: strings('photos'),
       city: json['city'] as String?,
       country: json['country'] as String?,
-      interests: [for (final topic in (json['interests'] as List?) ?? const []) '$topic'],
-      languages: [for (final code in (json['languages'] as List?) ?? const []) '$code'],
+      interests: strings('interests'),
+      languages: strings('languages'),
       intent: json['intent'] as String?,
       verified: json['verified'] == true,
     );
   }
 }
 
-/// Who is calling you right now: a match, or someone new you are open to.
+/// Who wants to talk to you right now: a match who calls, or someone new who
+/// says hello.
 class IncomingCall {
   const IncomingCall({
     required this.sessionId,
@@ -182,23 +171,19 @@ class IncomingCall {
     required this.callerId,
     required this.callerName,
     this.callerPhotoUrl,
-  })  : surprise = false,
-        hint = null;
+  }) : person = null;
 
-  /// Who it is stays a surprise. Until it is answered there is no call yet,
-  /// only the search of the person who is waiting.
-  const IncomingCall.surprise(String ticketId, {this.hint})
+  /// There is no call yet. It starts if you say hello back.
+  IncomingCall.hello(String ticketId, LivePerson this.person)
       : sessionId = ticketId,
         conversationId = '',
-        callerId = '',
-        callerName = 'Surprise call',
-        callerPhotoUrl = null,
-        surprise = true;
+        callerId = person.userId,
+        callerName = person.name,
+        callerPhotoUrl = person.photos.firstOrNull;
 
-  final bool surprise;
-
-  /// Something to go by before answering. Never a name or photo.
-  final CallerHint? hint;
+  /// Set for a hello.
+  final LivePerson? person;
+  bool get hello => person != null;
 
   final String sessionId;
   final String conversationId;
@@ -229,18 +214,42 @@ class LiveMatchApi {
     return '$prefix-${DateTime.now().millisecondsSinceEpoch}-$rand';
   }
 
-  Future<LiveMatchResult> search(LiveSearch search) async {
+  /// Who is ready to talk, or null while you are not ready yourself.
+  Future<List<LivePerson>?> people() async {
+    final res = await _client.dio.get<Map<String, dynamic>>('/live-match/people');
+    if (res.data?['openUntil'] == null) return null;
+    return [
+      for (final person in res.data!['people'] as List) LivePerson.fromJson(person as Map<String, dynamic>),
+    ];
+  }
+
+  /// Asks someone for a call. It starts once they say hello back, or at once if
+  /// they said it first. The server refuses to charge more than [agreedCost].
+  Future<LiveMatchResult> hello(String userId, {required int agreedCost}) async {
     final res = await _client.dio.post<Map<String, dynamic>>(
-      '/live-match/search',
+      '/live-match/hello',
       data: {
-        if (!search.isRandom) 'scope': search.worldwide ? 'worldwide' : 'country',
-        'mode': search.isRandom ? 'random' : 'interests',
-        'interests': search.interests,
-        'agreedCost': search.agreedCost,
-        'idempotencyKey': _idempotencyKey('live-search'),
+        'userId': userId,
+        'agreedCost': agreedCost,
+        'idempotencyKey': _idempotencyKey('live-hello'),
       },
     );
     return LiveMatchResult.fromJson(res.data!);
+  }
+
+  /// Goes into a call both said hello to. Ends it for both when that fails, so
+  /// that they don't wait for someone who is not coming.
+  Future<LiveKitTokenResult> join(String sessionId) async {
+    try {
+      final token = await createLiveKitToken(sessionId);
+      if (token.url.isEmpty || token.url == 'development') {
+        throw Exception('Video calls are not available right now. You have not been charged.');
+      }
+      return token;
+    } catch (_) {
+      leave(sessionId).ignore();
+      rethrow;
+    }
   }
 
   Future<CallAllowance> allowance() async {
@@ -308,29 +317,29 @@ class LiveMatchApi {
     }
   }
 
-  /// What is ringing now. [ready] says that the app is open and its user is
-  /// free, which is the only time surprise calls ring.
+  /// Who wants to talk now. [ready] says that the app is open and its user is
+  /// free, which is the only time others can say hello.
   Future<({IncomingCall? call, DateTime? openUntil})> checkIn({required bool ready}) async {
     final res = await _client.dio.get<Map<String, dynamic>>(
       '/live-match/incoming',
       queryParameters: {if (ready) 'ready': 'true'},
     );
     final call = res.data?['call'];
-    final surprise = res.data?['surprise'];
+    final hello = res.data?['hello'];
     return (
       call: call is Map<String, dynamic>
           ? IncomingCall.fromJson(call)
-          : surprise is Map
-              ? IncomingCall.surprise(
-                  '${surprise['ticketId']}',
-                  hint: CallerHint.fromJson(surprise['caller']),
+          : hello is Map
+              ? IncomingCall.hello(
+                  '${hello['ticketId']}',
+                  LivePerson.fromJson(hello['from'] as Map<String, dynamic>),
                 )
               : null,
       openUntil: DateTime.tryParse('${res.data?['openUntil']}')?.toLocal(),
     );
   }
 
-  /// Opens you to surprise calls for a while, or stops them with 0.
+  /// Shows you to others who are ready to talk for a while, or stops with 0.
   Future<DateTime?> setAvailability(int minutes) async {
     final res = await _client.dio.post<Map<String, dynamic>>(
       '/live-match/availability',
@@ -339,16 +348,17 @@ class LiveMatchApi {
     return DateTime.tryParse('${res.data?['openUntil']}')?.toLocal();
   }
 
-  Future<LiveSession> answerSurprise(String ticketId) async {
+  Future<LiveSession> answerHello(String ticketId) async {
     final res = await _client.dio.post<Map<String, dynamic>>(
-      '/live-match/surprise/answer',
+      '/live-match/hello/answer',
       data: {'ticketId': ticketId},
     );
     return LiveSession.fromJson(res.data!);
   }
 
-  Future<void> declineSurprise(String ticketId) async {
-    await _client.dio.post<dynamic>('/live-match/surprise/decline', data: {'ticketId': ticketId});
+  /// They only see that nobody answered.
+  Future<void> declineHello(String ticketId) async {
+    await _client.dio.post<dynamic>('/live-match/hello/decline', data: {'ticketId': ticketId});
   }
 
   Future<LiveKitTokenResult> createLiveKitToken(String sessionId) async {

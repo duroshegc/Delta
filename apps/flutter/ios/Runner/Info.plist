@@ -25,11 +25,13 @@
 		<key>CFBundleVersion</key>
 		<string>$(FLUTTER_BUILD_NUMBER)</string>
 		<key>NSCameraUsageDescription</key>
-		<string>Delta uses your camera for live video matching, photos for your profile and chats, and the video that verifies your profile.</string>
+		<string>Delta uses your camera for video calls, photos for your profile and chats, and the video that verifies your profile.</string>
+		<key>NSContactsUsageDescription</key>
+		<string>Delta uses your contacts to keep you and the people you know from seeing each other. Names never leave your phone, and nobody is told.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
-		<string>Delta updates your approximate profile location to find nearby people in discovery and apply distance limits before live calls.</string>
+		<string>Delta updates your approximate profile location to show you people nearby and how far away they are.</string>
 		<key>NSMicrophoneUsageDescription</key>
-		<string>Delta uses your microphone for live video matching and voice messages.</string>
+		<string>Delta uses your microphone for video calls and voice messages.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
 		<string>Delta accesses your photos so you can add them to your profile and send them to your matches.</string>
 		<key>FIREBASE_ANALYTICS_COLLECTION_ENABLED</key>

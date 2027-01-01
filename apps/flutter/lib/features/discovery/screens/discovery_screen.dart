@@ -269,7 +269,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                                     : 'Nobody else here for now',
                                 message: unread
                                     ? 'You have unread messages from your matches.'
-                                    : 'Try a free surprise call or choose a shared interest.',
+                                    : 'See who is ready to talk right now, and say hello.',
                                 actionLabel: unread ? 'Read messages' : 'Go live',
                                 onAction: () => context.go(unread ? '/matches' : '/live'),
                               )

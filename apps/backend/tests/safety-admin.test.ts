@@ -57,11 +57,7 @@ describe("safety and admin", () => {
 
     await assert.rejects(
       () =>
-        new LiveMatchService(db as any).search({
-          userId: users.bob,
-          interests: ["music"],
-          idempotencyKey: "blocked-live-search",
-        }),
+        new LiveMatchService(db as any).setAvailability(users.bob, 30),
       AuthorizationError,
     );
   });

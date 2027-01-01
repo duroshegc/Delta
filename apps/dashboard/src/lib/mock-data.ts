@@ -776,8 +776,8 @@ const mockScamRisks: ScamRisk[] = [
 
 const mockSettings: SystemSettings = {
   likes: { weekday: 20, weekend: 30 },
-  delts: { welcome: 30, weekly: 10, weeklyUpTo: 30, interestCall: 10 },
-  calls: { freeFirstDay: 10, freeDaily: 5, extraRandom: 3, powerHour: "21:00-22:00 America/New_York" },
+  delts: { welcome: 30, weekly: 10, weeklyUpTo: 30 },
+  calls: { freeFirstDay: 10, freeDaily: 5, extra: 10, powerHour: "21:00-22:00 America/New_York" },
   perks: { likes: 5, undo: 2, reveal: 10, filters: 10, boost: 15, super_like: 3, travel: 20 },
   packages: [{ name: "Starter", delts: 100, priceUsd: 4.99 }],
   trust: [{ label: "No live calls", below: 50 }],

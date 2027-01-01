@@ -12,7 +12,6 @@ import { buyPerk } from "../src/lib/discovery-perks.ts";
 import { WalletService } from "../src/lib/wallet-service.ts";
 import { ChatService } from "../src/lib/chat-service.ts";
 import { collaborativeScores, diverseTop } from "../src/lib/recommendations.ts";
-import { buildPoolKeys } from "../src/lib/live-match-service.ts";
 import { topicAffinity } from "../src/lib/topic-affinity.ts";
 import { profileUpdateSchema } from "../src/modules/profiles/schemas.ts";
 import { interestSimilarities } from "../src/lib/interest-model.ts";
@@ -106,9 +105,7 @@ describe("matching and discovery", () => {
     assert.equal(await score(91 * 1440), 0);
   });
 
-  it("uses the same topic keys in live search and discovery", () => {
-    const pool = (tag: string) => buildPoolKeys("interests", "US", "serious", [tag]);
-    assert.deepEqual(pool("  LIVE   music"), pool("Live music"));
+  it("ignores capitals and extra spaces in topics", () => {
     assert.equal(interestSimilarities(["Live   music"], [["live music"]])?.[0], 1);
   });
 

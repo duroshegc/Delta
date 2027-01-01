@@ -14,9 +14,9 @@ import '../auth/auth_provider.dart';
 import 'call_permissions.dart';
 import 'live_match_api.dart';
 
-/// Until when this member is open to surprise calls, or null. The server
-/// decides, and switches it off when a call goes unanswered.
-class SurpriseCalls extends Notifier<DateTime?> {
+/// Until when this member is ready to talk, or null. The server decides, and
+/// switches it off when they don't react to a hello.
+class ReadyToTalk extends Notifier<DateTime?> {
   Timer? _end;
 
   /// Goes up with every change made here, so that an answer the server gave
@@ -54,17 +54,58 @@ class SurpriseCalls extends Notifier<DateTime?> {
   }
 }
 
-final surpriseCallsProvider = NotifierProvider<SurpriseCalls, DateTime?>(SurpriseCalls.new);
+final readyToTalkProvider = NotifierProvider<ReadyToTalk, DateTime?>(ReadyToTalk.new);
 
-/// Where someone says that they can be rung, and for how long.
-class SurpriseCallsCard extends ConsumerStatefulWidget {
-  const SurpriseCallsCard({super.key});
+/// Others who are ready to talk right now. Looked at again every few seconds
+/// while a screen shows it.
+class PeopleHere extends AsyncNotifier<List<LivePerson>> {
+  static const _every = Duration(seconds: 5);
 
   @override
-  ConsumerState<SurpriseCallsCard> createState() => _SurpriseCallsCardState();
+  Future<List<LivePerson>> build() async {
+    if (!ref.watch(readyToTalkProvider.select((until) => until != null))) return const [];
+    Timer? timer;
+    void stop() {
+      timer?.cancel();
+      timer = null;
+    }
+
+    void start() => timer ??= Timer.periodic(_every, (_) => _look());
+    ref
+      ..onCancel(stop)
+      ..onResume(start)
+      ..onDispose(stop);
+    start();
+    return await ref.read(liveMatchApiProvider).people() ?? const [];
+  }
+
+  Future<void> _look() async {
+    // The server takes every look as a sign that they are there.
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (life != null && life != AppLifecycleState.resumed) return;
+    try {
+      final people = await ref.read(liveMatchApiProvider).people();
+      if (ref.mounted && people != null) state = AsyncData(people);
+    } catch (_) {
+      // Looked at again shortly.
+    }
+  }
 }
 
-class _SurpriseCallsCardState extends ConsumerState<SurpriseCallsCard> {
+final peopleHereProvider = AsyncNotifierProvider.autoDispose<PeopleHere, List<LivePerson>>(
+  PeopleHere.new,
+  retry: (_, _) => null,
+);
+
+/// Where someone says that they are ready to talk, and for how long.
+class ReadyCard extends ConsumerStatefulWidget {
+  const ReadyCard({super.key});
+
+  @override
+  ConsumerState<ReadyCard> createState() => _ReadyCardState();
+}
+
+class _ReadyCardState extends ConsumerState<ReadyCard> {
   static const _periods = {30: '30 minutes', 60: '1 hour', 120: '2 hours'};
   bool _saving = false;
 
@@ -76,7 +117,7 @@ class _SurpriseCallsCardState extends ConsumerState<SurpriseCallsCard> {
       // Now, so that the prompts don't cover the call.
       if (minutes > 0) await askForCallPermissions();
       if (!mounted) return;
-      await ref.read(surpriseCallsProvider.notifier).openFor(minutes);
+      await ref.read(readyToTalkProvider.notifier).openFor(minutes);
     } catch (err) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -89,7 +130,7 @@ class _SurpriseCallsCardState extends ConsumerState<SurpriseCallsCard> {
 
   @override
   Widget build(BuildContext context) {
-    final until = ref.watch(surpriseCallsProvider);
+    final until = ref.watch(readyToTalkProvider);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -102,7 +143,7 @@ class _SurpriseCallsCardState extends ConsumerState<SurpriseCallsCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(
-            until == null ? Icons.notifications_none_rounded : Icons.notifications_active_rounded,
+            until == null ? Icons.waving_hand_outlined : Icons.waving_hand_rounded,
             color: AppColors.liveDim,
             size: 28,
           ),
@@ -113,15 +154,15 @@ class _SurpriseCallsCardState extends ConsumerState<SurpriseCallsCard> {
               children: [
                 Text(
                   until == null
-                      ? 'Open to surprise calls?'
-                      : 'Open to calls until ${DateFormat.jm().format(until)}',
+                      ? 'Ready to talk?'
+                      : 'Ready until ${DateFormat.jm().format(until)}',
                   style: AppTypography.h3,
                 ),
                 const SizedBox(height: 2),
                 Text(
                   until == null
-                      ? 'Let someone who wants to meet ring you. Only while Delta is open, and free to answer.'
-                      : 'We only ring while Delta is open. If you miss a call, this turns off.',
+                      ? "See who else is ready right now. They see your name, photos and age, and you see theirs."
+                      : 'Others can say hello while Delta is open. If you miss one, this turns off.',
                   style: AppTypography.body.copyWith(color: AppColors.textSecondary),
                 ),
                 const SizedBox(height: AppSpacing.md),

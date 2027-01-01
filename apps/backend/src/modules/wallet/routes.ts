@@ -219,7 +219,7 @@ export const walletRoutes = new Elysia({ prefix: "/wallet" })
     async (context) => {
       const { user, body } = context as any;
       const validatedBody = createReservationSchema.parse(body);
-      if (validatedBody.action === "live_match") throw new ValidationError("Start a live search to reserve delts");
+      if (validatedBody.action === "live_match") throw new ValidationError("Say hello to someone to reserve delts");
       const walletService = new WalletService(getDatabase());
       const result = await walletService.createReservation({
         userId: new ObjectId(user.userId),

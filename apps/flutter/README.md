@@ -8,7 +8,7 @@ The Delta app for iOS and Android.
 - **Onboarding:** Name, Birth date (18+ validation), Gender / Interested in / Dating intent.
 - **Discovery:** Animated swipe card deck (like, pass, super-like) with distance and shared interests, match screen, feed pagination, nobody shown once the likes of the day are used up.
 - **Matches & Chat:** New matches rail, conversation list, messages with photos, voice notes, reactions, replies, unsending, typing and read status, free video calls to a match, unmatch, report handoff. Calls ring while the app is open, and as a notification otherwise once push is set up.
-- **Live Match:** One-to-one video calls with LiveKit. Surprise calls are free and leave nothing to choose; calls about shared interests cost 10 delts. During or after a call you can add, skip, report or block the other person. Two people who add each other become a match and can chat.
+- **Live Match:** One-to-one video calls with LiveKit. Members who are ready to talk see who else is, and choose who they say hello to. The call starts once the other person says hello back, never before. Five a day are free, then whoever asks pays 10 delts. With someone who is not there they can agree on a time (`call_plans.dart`); both are reminded, and at that time, too, both have to say hello. During or after a call you can add, skip, report or block the other person. Two people who add each other become a match and can chat.
 - **Profile:** Your profile as others see it, a short video check for the verified badge, and an editor with a 6-slot photo grid (upload/delete through the API, picked with `image_picker`), bio & identity editor.
 - **Wallet:** Balance, weekly free delts, token packages and the monthly plans Delta Plus and Pro, bought through the App Store or Google Play, transaction history.
 - **Appearance:** System, light or dark, each in a solid, frosted glass or liquid glass look (clear, floating controls with lit rims). Kept on the device. Colours live in `lib/core/theme/app_colors.dart`; `test/theme_test.dart` checks that text stays readable in all of them.
@@ -108,7 +108,7 @@ On Android the channels are made in `MainActivity.kt`. Calls and messages pop up
 ### Calls while Delta is closed
 
 A call from a match rings like a phone call, also when Delta is closed or the phone is locked. Older versions of the
-app, and surprise calls, do not do this.
+app, and hellos from someone new, do not do this.
 
 - **iPhone:** `CallRing.swift` shows the iPhone's own call screen. Firebase cannot send the push for it, so the API
   sends it to Apple itself (`apns.ts`), with the same "Delta push" key in `APNS_KEY`, `APNS_KEY_ID` and
@@ -156,17 +156,17 @@ they have their own, `splash-icon-android12.png`.
 `call_stage.dart` lays out a call. The person, the Add button and the controls fade out after five
 seconds of video, and a tap on the video brings them back. They stay while there is no video and
 while a screen reader is on. Flutter reports one as soon as anything reads the accessibility tree, UI
-automation included, so expect them to stay in such tests. A surprise call shows age, place, interests
-and languages before it is answered, but no name or photo. Tapping the small picture swaps it with the
+automation included, so expect them to stay in such tests. A hello shows the name,
+photos, age, place, interests and languages before it is answered. Tapping the small picture swaps it with the
 full-screen one.
 
 A call with a match can shrink into a corner of the app, with the arrow at the top or the Back button, so
 that people can answer messages meanwhile. `call_layer.dart` shows it above all screens, and
 `ongoing_call.dart` holds it: it is not a route. Voice messages, the camera and other calls have to wait
-until it is over (`busyWithCall`). Random and surprise calls stay on the whole screen.
+until it is over (`busyWithCall`). Calls with someone new stay on the whole screen.
 
 During any call, leaving the app keeps the other person in a small window over other apps. On Android the Back
-button does the same in random and surprise calls. Closing that window ends the call. See `call_pip.dart`, `CallPip.kt` and
+button does the same in calls with someone new. Closing that window ends the call. See `call_pip.dart`, `CallPip.kt` and
 `CallPip.swift`. On iPhones before iOS 18 your own camera pauses meanwhile, and the other person sees that it
 is off. The `voip` background mode is there for the camera: tell App Review that it is for video calls.
 

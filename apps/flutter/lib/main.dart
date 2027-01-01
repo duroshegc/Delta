@@ -12,9 +12,11 @@ import 'core/theme/appearance.dart';
 import 'features/auth/auth_provider.dart';
 import 'features/auth/opening_layer.dart';
 import 'features/live_match/call_layer.dart';
+import 'features/live_match/call_plans.dart';
 import 'features/live_match/incoming_call.dart';
 import 'features/live_match/ongoing_call.dart';
 import 'features/live_match/power_hour_alert.dart';
+import 'features/settings/known_people.dart';
 import 'features/settings/usage_prompt.dart';
 import 'features/wallet/store.dart';
 import 'navigation/app_router.dart';
@@ -89,6 +91,7 @@ class _DeltaAppState extends ConsumerState<DeltaApp> with WidgetsBindingObserver
   }
 
   Future<void> _afterSignIn() async {
+    ref.read(knownPeopleProvider.notifier).keepUp();
     final router = ref.read(appRouterProvider);
     await ref.read(pushProvider).start((path) {
       // Or it would open behind the call.
@@ -119,7 +122,7 @@ class _DeltaAppState extends ConsumerState<DeltaApp> with WidgetsBindingObserver
       routerConfig: ref.watch(appRouterProvider),
       // Calls go above the opening animation. Everything else waits under it.
       builder: (_, child) => IncomingCallLayer(
-        child: OpeningLayer(child: CallLayer(child: PowerHourAlertLayer(child: child!))),
+        child: OpeningLayer(child: CallLayer(child: PowerHourAlertLayer(child: CallPlanAlertLayer(child: child!)))),
       ),
     );
   }

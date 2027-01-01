@@ -33,7 +33,6 @@ class LiveRoomScreen extends ConsumerStatefulWidget {
     required this.token,
     required this.serverUrl,
     this.partnerId,
-    this.search = const LiveSearch.random(),
     this.direct,
   });
 
@@ -41,9 +40,6 @@ class LiveRoomScreen extends ConsumerStatefulWidget {
   final String token;
   final String serverUrl;
   final String? partnerId;
-
-  /// What led here, so the next call can be of the same kind.
-  final LiveSearch search;
 
   /// Set when this is a call to a match, made from their chat. There is nobody
   /// to add or skip then, and it ends back in the chat.
@@ -329,7 +325,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
 
   /// Hangs up for both people.
   Future<void> _hangUp() async {
-    // The server also hears it from LiveKit, but a new search has to wait for it.
+    // The server also hears it from LiveKit, but a new call has to wait for it.
     final told = _api.leave(widget.sessionId).then((_) {}, onError: (_) {});
     // Slow while the camera is still starting. dispose() finishes the job.
     final disconnected = (_room?.disconnect() ?? Future.value())
@@ -405,25 +401,6 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     } catch (_) {
       if (mounted) context.go('/matches');
     }
-  }
-
-  /// Passes on this person. Free calls go straight to the next one; others cost
-  /// delts, so those ask first.
-  Future<void> _skip() async {
-    final keep = _choice == _Choice.add || _knewEachOther || !_met;
-    if (!keep && !await _decide(_Choice.skip)) return;
-    if (!mounted) return;
-    if (widget.search.agreedCost == 0) {
-      await _searchAgain(widget.search);
-    } else {
-      await _end();
-    }
-  }
-
-  Future<void> _searchAgain(LiveSearch search) async {
-    setState(() => _deciding = _leaving = true);
-    await _hangUp();
-    if (mounted) context.pushReplacement('/live/searching', extra: search);
   }
 
   Future<void> _report() async {
@@ -591,12 +568,6 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                 label: 'Flip',
                 onTap: live && _cameraEnabled ? _flipCamera : null,
               ),
-              if (live && widget.direct == null)
-                CallControl(
-                  icon: Icons.skip_next_rounded,
-                  label: 'Next',
-                  onTap: _deciding ? null : _skip,
-                ),
               CallControl(
                 icon: Icons.call_end_rounded,
                 label: 'End',
@@ -656,11 +627,6 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
   }
 
   Widget _afterCall() {
-    final search = widget.search;
-    final cost = ref.watch(callAllowanceProvider).value?.cost(random: search.isRandom) ??
-        (search.isRandom ? search.agreedCost : interestCallCost);
-    final balance = ref.watch(walletProvider).balance?.balance;
-    final short = balance != null && balance < cost;
     final partner = _partner;
     final name = _name ?? 'them';
     final (title, message) = switch (_choice) {
@@ -714,17 +680,10 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                       _quietButton('Skip', () => _decide(_Choice.skip)),
                     ] else ...[
                       PrimaryButton(
-                        title: short
-                            ? 'Top up for another call'
-                            : cost == 0
-                                ? 'Meet someone else'
-                                : 'Meet someone else, $cost delts',
+                        title: "See who's here",
                         tone: ButtonTone.live,
-                        loading: _deciding,
-                        onPressed: short ? () => context.push('/live/packages') : () => _searchAgain(search.at(cost)),
+                        onPressed: () => context.go('/live'),
                       ),
-                      const SizedBox(height: AppSpacing.md),
-                      _quietButton('Done', () => context.go('/live')),
                     ],
                     if (widget.partnerId != null) ...[
                       const SizedBox(height: AppSpacing.md),

@@ -1783,7 +1783,6 @@ function SettingsView({ settings }: { settings: SystemSettings }) {
           <InfoList rows={[
             ["On joining", String(delts.welcome)],
             ["Every week", `${delts.weekly}, up to ${delts.weeklyUpTo}`],
-            ["Call by shared interests", String(delts.interestCall)],
           ]} />
         </div>
         <div className="panel">
@@ -1793,12 +1792,12 @@ function SettingsView({ settings }: { settings: SystemSettings }) {
       </section>
       <section className="content-grid">
         <div className="panel">
-          <PanelHeader title="Live calls" subtitle="Random calls a day, and what is free" icon={Coins} />
+          <PanelHeader title="Live calls" subtitle="Calls a day with someone new, and what is free" icon={Coins} />
           <InfoList rows={[
             ["Power Hour, every call free", calls?.powerHour ?? "Off"],
-            ["Free random calls, first day", String(calls?.freeFirstDay ?? "–")],
-            ["Free random calls, after that", String(calls?.freeDaily ?? "–")],
-            ["Another random call", `${calls?.extraRandom ?? "–"} delts`],
+            ["Free calls, first day", String(calls?.freeFirstDay ?? "–")],
+            ["Free calls, after that", String(calls?.freeDaily ?? "–")],
+            ["Another call", `${calls?.extra ?? "–"} delts`],
           ]} />
         </div>
         <div className="panel">
@@ -2053,13 +2052,12 @@ function RankingPanel({ title, ranking, good, returns = false }: { title: string
       const label = group === "baseline" ? "Baseline" : "Current";
       outcomes.push([
         returns ? `${label} · contact on two occasions within a week (${sample} viewers)`
-          : `${label} · successful calls per search (${sample} searches, past day)`,
+          : `${label} · successful calls per hello (${sample} hellos, past day)`,
         percent(row.good / row.total),
       ]);
       if (!returns) {
         outcomes.push(
-          [`${label} · no pairing / unanswered`, `${percent(row.abandoned / row.total)} / ${percent(row.unanswered / row.total)}`],
-          [`${label} · unanswered surprise rings`, formatNumber(row.missedRings)],
+          [`${label} · no answer / missed`, `${percent(row.abandoned / row.total)} / ${percent(row.unanswered / row.total)}`],
           [`${label} · 90th percentile wait`, row.waitP90 == null ? "–" : `${row.waitP90}s`],
         );
       }

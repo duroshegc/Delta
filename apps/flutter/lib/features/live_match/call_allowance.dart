@@ -7,9 +7,6 @@ import '../auth/auth_provider.dart';
 import '../wallet/wallet_provider.dart';
 import 'live_match_api.dart';
 
-// Keep in sync with EXTRA_RANDOM_COST on the server.
-const extraRandomCost = 3;
-
 /// A daily window in which every call is free. The server decides when it is,
 /// and has the last word on what a call costs.
 class PowerHour {
@@ -50,36 +47,37 @@ class PowerHour {
   }
 }
 
-/// How many surprise calls are still free today, and when Power Hour is.
+/// How many calls with someone new are still free today, and when Power Hour is.
+/// Only whoever says hello first uses them up.
 class CallAllowance {
   const CallAllowance({
     required this.limit,
     required this.left,
     required this.resetsAt,
+    this.price = callCost,
     this.powerHour,
   });
 
   final int limit;
   final int left;
   final DateTime resetsAt;
+
+  /// Of a call once the free ones are used up
+  final int price;
   final PowerHour? powerHour;
 
   factory CallAllowance.fromJson(Map<String, dynamic> json) => CallAllowance(
         limit: (json['limit'] as num).toInt(),
         left: (json['left'] as num).toInt(),
         resetsAt: DateTime.parse('${json['resetsAt']}').toLocal(),
+        price: (json['cost'] as num?)?.toInt() ?? callCost,
         powerHour: PowerHour.fromJson(json['powerHour']),
       );
 
   bool get free => powerHour?.active ?? false;
 
-  int cost({required bool random}) => free
-      ? 0
-      : !random
-          ? interestCallCost
-          : left > 0
-              ? 0
-              : extraRandomCost;
+  /// What saying hello costs now, if the call starts.
+  int get cost => free || left > 0 ? 0 : price;
 }
 
 final callAllowanceProvider = FutureProvider.autoDispose<CallAllowance>(

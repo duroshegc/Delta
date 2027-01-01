@@ -30,7 +30,7 @@ Confidence doesn’t come before the conversation. It comes from having it.
 
 ## So we start with hello
 
-Delta is built around private video calls between two people. No audience. No paid gifts between members. You can take a surprise call, talk about something you both love, or call a match. Once a day, calls are free for an hour, and everyone who feels like talking shows up together.
+Delta is built around private video calls between two people. No audience. No paid gifts between members. You see who is ready to talk, with their photos and age, and choose who you say hello to. The call starts only when they say hello back. If they are not around, you can agree on a time. Once a day, calls are free for an hour, and everyone who feels like talking shows up together.
 
 You can leave at any moment, and block or report from the call itself. Our team checks profile photos before others see them.
 

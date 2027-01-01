@@ -11,7 +11,8 @@ export type LiveMatchEventType =
   | "connected"
   | "ticket_update"
   | "session_update"
-  | "surprise_call"
+  | "hello"
+  | "plans"
   | "match"
   | "message"
   | "message_update"
@@ -109,12 +110,14 @@ export const liveMatchEvents = {
     this.publish(this.topicForSession(session.sessionId), event);
   },
 
-  /** Tells the app to ask what is ringing. Says nothing about who it is. */
-  publishSurpriseCall(userId: ObjectId): void {
-    this.publish(this.topicForUser(userId), {
-      type: "surprise_call",
-      timestamp: new Date().toISOString(),
-    });
+  /** Tells the app to ask who said hello. */
+  publishHello(userId: ObjectId): void {
+    this.publish(this.topicForUser(userId), { type: "hello", timestamp: new Date().toISOString() });
+  },
+
+  /** An invitation to a call came, changed or is gone. The app asks what there is now. */
+  publishPlans(userId: ObjectId): void {
+    this.publish(this.topicForUser(userId), { type: "plans", timestamp: new Date().toISOString() });
   },
 
   /** Tells the app to get its matches again. */
@@ -159,11 +162,8 @@ export function serializeTicket(ticket: LiveMatchTicket) {
     id: ticket._id.toString(),
     userId: ticket.userId.toString(),
     status: ticket.status,
-    mode: ticket.mode ?? "interests",
-    region: ticket.region,
-    intent: ticket.intent,
-    interests: ticket.interests,
-    poolKeys: ticket.poolKeys,
+    mode: ticket.mode,
+    to: ticket.to?.toString(),
     powerHour: ticket.powerHour ?? false,
     reservationId: ticket.reservationId?.toString(),
     matchedTicketId: ticket.matchedTicketId?.toString(),
@@ -186,8 +186,6 @@ export function serializeSession(session: LiveSession) {
     billingStatus: session.billingStatus,
     powerHour: session.powerHour ?? false,
     mode: session.mode ?? "interests",
-    region: session.region,
-    intent: session.intent,
     interest: session.interest,
     joinedParticipants: session.joinedParticipants.map((id) => id.toString()),
     startedAt: session.startedAt,

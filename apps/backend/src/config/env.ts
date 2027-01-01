@@ -48,6 +48,9 @@ const envSchema = z.object({
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_REFRESH_SECRET: z.string().min(32),
 
+  /** Scrambles the contacts of members who hide from people they know. Changing it makes them all useless. */
+  CONTACT_HASH_SECRET: z.string().min(32),
+
   // Email (Zoho SMTP)
   SMTP_HOST: z.string().default("smtp.zoho.com"),
   SMTP_PORT: z.string().default("465").transform(Number),

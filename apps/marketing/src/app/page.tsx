@@ -64,7 +64,7 @@ export default function HomePage() {
           <dl className="costs">
             <div><dt>Messages and calls with matches</dt><dd>Free</dd></div>
             <div><dt>20 likes a day once verified</dt><dd>Free</dd></div>
-            <div><dt>Call about a shared interest</dt><dd>10 delts</dd></div>
+            <div><dt>5 calls a day with someone new</dt><dd>Free</dd></div>
             <div><dt>Super Like</dt><dd>3 delts</dd></div>
             <div><dt>Delta Plus, first month $1.99</dt><dd>$3.99 a month</dd></div>
           </dl>

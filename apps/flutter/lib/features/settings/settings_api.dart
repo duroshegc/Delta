@@ -8,6 +8,7 @@ class UserPreferences {
   const UserPreferences({
     this.showDistance = true,
     this.bestPhotoFirst = true,
+    this.callInvites = true,
     this.matches = true,
     this.messages = true,
     this.calls = true,
@@ -18,6 +19,9 @@ class UserPreferences {
 
   /// Others first see the photo that gets the most likes.
   final bool bestPhotoFirst;
+
+  /// People they have not matched with may invite them to a call.
+  final bool callInvites;
 
   /// What to be notified about
   final bool matches;
@@ -31,6 +35,7 @@ class UserPreferences {
     return UserPreferences(
       showDistance: privacy?['showDistance'] != false,
       bestPhotoFirst: privacy?['bestPhotoFirst'] != false,
+      callInvites: privacy?['callInvites'] != false,
       matches: notifications?['matches'] != false,
       messages: notifications?['messages'] != false,
       calls: notifications?['liveMatch'] != false,

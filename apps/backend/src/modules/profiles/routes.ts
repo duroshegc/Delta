@@ -5,6 +5,7 @@ import { getDatabase } from "../../config/database";
 import { logger } from "../../config/logger";
 import { requireAuth } from "../../middleware/auth";
 import { setTravel, travelRequest, trip } from "../../lib/travel";
+import { KnownPeopleService } from "../../lib/known-people";
 import { SafetyService } from "../../lib/safety-service";
 import {
   NotFoundError,
@@ -63,7 +64,8 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
         new SafetyService(db).getBlockedUserIds(new ObjectId(user.userId)),
       ]);
 
-      if (!profile || blocked.some((id) => id.equals(userId))) {
+      if (!profile || blocked.some((id) => id.equals(userId)) ||
+        await new KnownPeopleService(db).isHidden(new ObjectId(user.userId), userId)) {
         throw new NotFoundError("Profile not found");
       }
 

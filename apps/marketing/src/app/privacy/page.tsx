@@ -22,24 +22,25 @@ export default function PrivacyPage() {
         <li><strong>Account:</strong> name, email address and password. We store the password only as a hash, which we cannot read.</li>
         <li><strong>Profile:</strong> date of birth, gender, who you want to meet, bio, answers to prompts, interests, languages, city and country, travel destination, and which of your preferences are dealbreakers. Who you want to meet can reveal your sexual orientation. You choose to share it so that we can suggest people.</li>
         <li><strong>Photos and videos:</strong> profile photos, a verification video if you make one, and clips you attach to a report. Photos and voice messages you send in a chat. We remove the location and camera details from photos.</li>
-        <li><strong>What you do with others:</strong> messages, comments on photos, reactions, when you read a message, likes, passes, matches, private feedback on a match, blocks, reports and appeals. On which days and at which hours you use Delta, for 100 days.</li>
+        <li><strong>What you do with others:</strong> messages, comments on photos, reactions, when you read a message, likes, passes, matches, invitations to calls and the times you agree on, private feedback on a match, blocks, reports and appeals. On which days and at which hours you use Delta, for 100 days.</li>
         <li><strong>Waitlist:</strong> email address, and your name and region if you enter them.</li>
       </ul>
       <p>The app collects:</p>
       <ul>
-        <li><strong>Location:</strong> with your permission, your position, for suggestions and at the start of a refined live search. Free surprise calls do not need it. We never send your coordinates to other members. They can see your city, and your distance unless you hide it in Settings.</li>
+        <li><strong>Location:</strong> with your permission, your position, for suggestions. We never send your coordinates to other members. They can see your city, and your distance unless you hide it in Settings.</li>
         <li><strong>Calls:</strong> who took part, when, how long and what it cost. We do not record calls.</li>
         <li><strong>Purchases:</strong> what you bought, your delts balance, your plan and when it renews, and refunds. Apple or Google takes the payment. We never see your card.</li>
         <li><strong>Usage data, only if you allow it:</strong> which screens and features of the app you use, your kind of phone, language and approximate region, with a random number for the installation. It never includes your name, photos, messages, interests or who you talk to.</li>
         <li><strong>Crash reports:</strong> what went wrong in the app, on what kind of phone and version, with a random number for the installation. You can switch them off in Settings.</li>
         <li><strong>Phone and use:</strong> an identifier for notifications if you allow them, your time zone, a random number that the app makes for your phone, the days you use the app, your IP address and server logs.</li>
       </ul>
-      <p>The app asks before it uses your camera, microphone, photos, location or notifications. We do not use advertising identifiers or track you across other companies&apos; apps and websites.</p>
+      <p>The app asks before it uses your camera, microphone, photos, contacts, location or notifications. We do not use advertising identifiers or track you across other companies&apos; apps and websites.</p>
 
       <h2>What we use it for</h2>
       <ul>
         <li><strong>To run Delta:</strong> your account, profile, matches, chats, calls, purchases, notifications and support.</li>
         <li><strong>To suggest people and chats:</strong> we automatically choose whom and what to show you, and in which order, from your profile, your location, and what you and other members do in Delta, such as likes, passes, matches, when messages are sent and answered, private feedback on a match, calls, blocks and reports. We do not use the content of messages or your spending for this, except that a Boost shows the buyer&apos;s profile to more people while it lasts. You can keep your photos in your own order in Settings.</li>
+        <li><strong>To keep you apart from people you know:</strong> if you turn on &quot;Hide me from people I know&quot;, we use scrambled copies of your contacts&apos; phone numbers and emails only to keep you apart. We delete them when you turn it off.</li>
         <li><strong>To remind you at a good time:</strong> we use when you are usually in Delta to time Power Hour reminders, and to let you know after a while away that a message, match or like is waiting. You can switch these notifications off in Settings.</li>
         <li><strong>To keep people safe:</strong> our team reviews profile photos, verification videos, reports and appeals. We look at photos and voice messages from a chat only if someone in it reports the other. A comment on a photo is only for the person in it, and our team sees it if that person reports you.</li>
         <li><strong>To prevent scams and fake profiles:</strong> we automatically check activity, photos, and recent messages and comments for signs of scams and copied profiles. We compare pictures, not faces. If something looks wrong, a person on our team looks at it and sees the messages concerned. Nobody loses their account through this check alone.</li>
@@ -92,7 +93,7 @@ export default function PrivacyPage() {
         <li>The random number for your phone: one year after you last used it. On reports you made, as long as the report.</li>
         <li>The IP address you sign up or sign in from: 90 days, or as long as a report about you needs it. Our safety team sees it only on critical reports, to pass it on to the police or NCMEC.</li>
         <li>Notification identifier: until you sign out.</li>
-        <li>That you are open to surprise calls: until that period ends or you stop.</li>
+        <li>That you are ready to talk: until that period ends or you stop. Invitations to calls: 30 days after they end.</li>
         <li>Usage data: up to 14 months. Crash reports: 90 days.</li>
         <li>Server logs: for a short time, until newer entries replace them.</li>
         <li>Waitlist: until you ask us to remove you, or we no longer need it.</li>
@@ -107,7 +108,7 @@ export default function PrivacyPage() {
       <h2>Your choices and rights</h2>
       <ul>
         <li>Change your profile, email address and privacy settings in the app at any time.</li>
-        <li>Withdraw consent for location, camera, microphone, photos or notifications in your phone&apos;s settings, and for usage data in Delta&apos;s Settings. Remove a profile detail to stop us using it.</li>
+        <li>Withdraw consent for location, camera, microphone, photos, contacts or notifications in your phone&apos;s settings, and for usage data in Delta&apos;s Settings. Remove a profile detail to stop us using it.</li>
         <li>Depending on where you live, you can ask for a copy of your data, correction, deletion or a limit on its use, or object to its use. Write to <Email subject="Privacy request" />. We may check that the account is yours, and we answer within 30 days. We never treat you worse for asking.</li>
         <li>You can complain to the data protection authority where you live.</li>
       </ul>

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ObjectId } from "mongodb";
 import { InMemoryDb } from "./helpers/in-memory-db.ts";
+import { approvePhoto, sayHello } from "./helpers/live.ts";
 import { COLLECTIONS as C } from "../src/types/database.ts";
 import { DAY_MS, dayOf } from "../src/lib/activity.ts";
 import { ChatService } from "../src/lib/chat-service.ts";
@@ -15,7 +16,6 @@ import { buildParticipantKey, MatchingService } from "../src/lib/matching-servic
 import { calibration, connectionDays, mutualLift, WEEK } from "../src/lib/matching-policy.ts";
 import { personalWeights } from "../src/lib/personal-weights.ts";
 import { preferenceShift } from "../src/lib/preference-shift.ts";
-import { bestPartner, scarcity } from "../src/lib/queue-pairing.ts";
 import { scoreOf, STANDARD_WEIGHTS, trainCalls, trainRanking } from "../src/lib/ranking-model.ts";
 import { rhythmFit, rhythmOf, rhythmScores } from "../src/lib/reply-rhythm.ts";
 import { SafetyService } from "../src/lib/safety-service.ts";
@@ -50,61 +50,36 @@ async function room(...members: object[]) {
   const ids = members.map(() => new ObjectId());
   await db.collection(C.PROFILES).insertMany(members.map((more, i) => person(ids[i]!, `P${i}`, more)));
   for (const userId of ids) await new WalletService(db as any).ensureWallet(userId);
+  await approvePhoto(db, ...ids);
   const service = new LiveMatchService(db as any);
-  const search = (i: number, more = {}) => service.search({ userId: ids[i]!, mode: "random", interests: [],
-    idempotencyKey: String(new ObjectId()), ...more });
-  const usedUp = (i: number) => db.collection(C.LIVE_SESSIONS).insertMany(Array.from({ length: 5 }, () => ({
-    sessionId: String(new ObjectId()), mode: "random", status: "completed", participants: [ids[i], new ObjectId()],
-    createdAt: new Date(0), startedAt: new Date() })));
-  return { db, ids, service, search, usedUp };
+  for (const userId of ids) await service.setAvailability(userId, 30);
+  const hello = (from: number, to: number) => sayHello(service, ids[from]!, ids[to]!);
+  const sees = async (viewer: number) => (await service.people(ids[viewer]!)).people.map((other) => other.displayName);
+  return { db, ids, service, hello, sees };
 }
-
-describe("calls someone pays for", () => {
-  for (const [name, apart] of [["skipped", {}], ["without a common language", { languages: ["fr"] }]] as const) {
-    it(`never go to a person ${name}, whoever of the two pays`, async () => {
-      for (const payer of [0, 1]) {
-        const { db, ids, service, search, usedUp } = await room({ languages: ["en"] }, { languages: ["en"], ...apart });
-        if (name === "skipped") await db.collection(C.LIVE_SESSIONS).insertOne({ sessionId: "before", mode: "random",
-          participants: ids, status: "completed", createdAt: new Date(Date.now() - HOUR), decisions: { [String(ids[1])]: "skip" } });
-        await usedUp(payer);
-        const first = await search(0, { agreedCost: 3 });
-        const second = await search(1, { agreedCost: 3 });
-        // Waiting longer does not change it.
-        await db.collection(C.LIVE_MATCH_TICKETS).updateMany({}, { $set: { createdAt: new Date(Date.now() - 60_000) } });
-        assert.equal((await service.getStatus(ids[0]!, first.ticket._id)).session, undefined);
-        // Without delts it is still better than nobody.
-        await db.collection(C.LIVE_MATCH_TICKETS).updateMany({}, { $unset: { reservationId: "" } });
-        db.collection(C.LIVE_SESSIONS).docs = db.collection(C.LIVE_SESSIONS).docs.filter((s) => s.sessionId === "before");
-        assert.ok((await service.getStatus(ids[1]!, second.ticket._id)).session);
-      }
-    });
-  }
-});
 
 describe("one call at a time", () => {
   const busy = (member: ObjectId) => ({ sessionId: String(new ObjectId()), participants: [member, new ObjectId()],
     joinedParticipants: [], status: "active", mode: "direct", createdAt: new Date() });
 
   it("leaves out people on any kind of call, and tells the caller to finish theirs", async () => {
-    const { db, ids, service, search } = await room({}, {});
-    const { ticket } = await search(0);
+    const { db, ids, service, hello, sees } = await room({}, {}, {});
+    const { ticket } = await hello(0, 1);
     await db.collection(C.LIVE_SESSIONS).insertOne(busy(ids[0]!));
-    assert.equal((await search(1)).session, undefined);
-    assert.equal((await service.getStatus(ids[0]!, ticket._id)).session, undefined);
-    const wallets = new WalletService(db as any);
-    await assert.rejects(search(0, { mode: "interests", interests: ["music"] }), /Finish your other call/);
-    assert.equal((await wallets.getWallet(ids[0]!)).wallet.reservedBalance, 0);
+    assert.deepEqual(await sees(1), ["P2"]);
+    await assert.rejects(hello(0, 2), /Finish your other call/);
+    await assert.rejects(service.answerHello(ids[1]!, ticket._id), /another call/);
     db.collection(C.LIVE_SESSIONS).docs.length = 0;
-    assert.ok((await service.getStatus(ids[0]!, ticket._id)).session);
+    assert.ok(await service.answerHello(ids[1]!, ticket._id), "the hello still stands");
   });
 
-  it("starts only one when a match calls while a search finds someone", async () => {
+  it("starts only one when a match calls while someone says hello back", async () => {
     for (let round = 0; round < 5; round++) {
-      const { db, ids, service, search } = await room({}, {}, {});
+      const { db, ids, service, hello } = await room({}, {}, {});
       await new MatchingService(db as any).matchAfterCall(ids[0]!, ids[2]!);
       const { conversations } = await new ChatService(db as any).listConversations(ids[0]!, 5);
-      await search(0);
-      await Promise.allSettled([search(1), service.call(ids[2]!, new ObjectId(conversations[0]!.id))]);
+      const { ticket } = await hello(0, 1);
+      await Promise.allSettled([service.answerHello(ids[1]!, ticket._id), service.call(ids[2]!, new ObjectId(conversations[0]!.id))]);
       const calls = db.collection(C.LIVE_SESSIONS).docs.filter((s) => s.participants.some((p: ObjectId) => p.equals(ids[0]!)));
       assert.equal(calls.length, 1);
     }
@@ -131,10 +106,10 @@ describe("what someone said afterwards", () => {
       await db.collection(C.PROFILES).insertOne(person(partner, "P", { interests: ["chess"] }));
       await db.collection(C.MATCHES).insertOne({ participants: [viewer, partner], status: "active", matchedAt: at,
         participantKey: buildParticipantKey(viewer, partner), ...more(viewer, partner, at) });
-      await db.collection(C.LIVE_SESSIONS).insertOne({ participants: [viewer, partner], mode: "random", status: "completed",
+      await db.collection(C.LIVE_SESSIONS).insertOne({ participants: [viewer, partner], mode: "hello", status: "completed",
         startedAt: new Date(+at - 220_000), endedAt: at, durationSeconds: 220, signals: { topics: 0.8 } });
     }
-    return (await liveConversationFit(db as any, viewer, "random", ["music"], []))(["chess"]);
+    return (await liveConversationFit(db as any, viewer, ["music"], []))(["chess"]);
   }
 
   it("turns long calls into misses, and never gives away the other person's answer", async () => {
@@ -194,35 +169,30 @@ describe("dealbreakers", () => {
       }
     });
 
-    it(`hold for random and surprise calls: ${rule}`, async () => {
+    it(`hold for calls: ${rule}`, async () => {
       for (const strictOne of [0, 1]) {
-        const { db, ids, service, search } = await room({}, {}, {});
-        await db.collection(C.PROFILES).updateMany({ userId: { $in: ids.slice(0, 2) } }, { $set: theirs });
-        await db.collection(C.PROFILES).updateOne({ userId: ids[strictOne] }, { $set: { location: near, intent: "serious", ...strict } });
-        await service.setAvailability(ids[2]!, 30);
-        await db.collection(C.PROFILES).updateOne({ userId: ids[2] }, { $set: theirs });
-        const { ticket } = await search(strictOne);
-        assert.equal((await search(1 - strictOne)).session, undefined);
-        await service.getStatus(ids[strictOne]!, ticket._id);
-        assert.equal((await service.checkIn(ids[2]!, true)).surprise, null);
-        await db.collection(C.PROFILES).updateMany({}, { $unset: { dealbreakers: "" } });
-        assert.ok((await service.getStatus(ids[strictOne]!, ticket._id)).session);
+        const { db, service, hello, sees } = await room(
+          ...[0, 1].map((i) => i === strictOne ? { location: near, intent: "serious", ...strict } : theirs));
+        for (const viewer of [0, 1]) {
+          assert.deepEqual(await sees(viewer), []);
+          await assert.rejects(hello(viewer, 1 - viewer), /not here any more/);
+        }
+        await db.collection(C.PROFILES).updateMany({}, { $unset: { dealbreakers: "" }, $set: { ageRange: { min: 18, max: 60 } } });
+        assert.ok((await hello(0, 1)).ticket);
       }
     });
   }
 
-  it("are checked again when a surprise call is answered", async () => {
-    const { db, ids, service, search } = await room({}, {});
-    await service.setAvailability(ids[1]!, 30);
-    const { ticket } = await search(0);
-    await service.getStatus(ids[0]!, ticket._id);
-    await db.collection(C.PROFILES).updateOne({ userId: ids[0] }, { $set: { dealbreakers: ["age"], ageRange: { min: 40, max: 50 } } });
-    await assert.rejects(service.answerSurprise(ids[1]!, ticket._id), /no longer waiting/);
+  it("are checked again when a hello is answered", async () => {
+    const { db, ids, service, hello } = await room({}, {});
+    const { ticket } = await hello(0, 1);
+    await db.collection(C.PROFILES).updateOne({ userId: ids[0] }, { $set: { dealbreakers: ["distance"] } });
+    await db.collection(C.PROFILES).updateOne({ userId: ids[1] }, { $set: { location: far } });
+    await assert.rejects(service.answerHello(ids[1]!, ticket._id), /no longer waiting/);
   });
 
-  it("need a location for a strict distance, before anything is charged", async () => {
-    const { search } = await room({ dealbreakers: ["distance"], location: { type: "Point", coordinates: [0, 0] } });
-    await assert.rejects(search(0), /Share your location/);
+  it("need a location for a strict distance", async () => {
+    await assert.rejects(room({ dealbreakers: ["distance"], location: { type: "Point", coordinates: [0, 0] } }), /Share your location/);
   });
 
   it("survive the wider search of a crowded deck", async () => {
@@ -326,15 +296,6 @@ describe("reply rhythm", () => {
   });
 });
 
-it("gives people with few partners the first turn, unless the other fits much better", () => {
-  // The first can talk to the third as well, the second to nobody else.
-  const scarce = scarcity(3, (i, j) => i === 0 && j === 2);
-  assert.deepEqual(scarce, [3, 6, 3]);
-  const choose = (...scores: number[]) => bestPartner(scores.map((score, i) => score + scarce[i]!), () => null);
-  assert.equal(choose(10, 9), 1);
-  assert.equal(choose(15, 9), 0);
-});
-
 it("tires of look-alikes, not of a topic, a single card or someone similar to a like", () => {
   const now = Date.now();
   const seen = (count: number, liked = false, days = 1) => Array.from({ length: count }, (_, i) => ({
@@ -410,9 +371,9 @@ describe("separate results", () => {
     assert.equal(rows.smallPool!.members.current, 120);
   });
 
-  it("count each member once for calls, and remember how someone searched", async () => {
-    const { db, search } = await room({ createdAt: new Date() }, {});
-    const { ticket } = await search(0);
+  it("count each member once for calls, and remember how many were there", async () => {
+    const { db, hello } = await room({ createdAt: new Date() }, {});
+    const { ticket } = await hello(0, 1);
     assert.deepEqual([ticket.newcomer, ticket.smallPool], [true, true]);
     const old = { ...ticket, status: "cancelled", policy: "current", createdAt: new Date(Date.now() - HOUR) };
     await db.collection(C.LIVE_MATCH_TICKETS).insertMany([1, 2, 3].map(() => ({ ...old, _id: new ObjectId() })));

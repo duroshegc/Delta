@@ -63,7 +63,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
           Text('Delta Plus and Pro', style: AppTypography.h1),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'More of Delta, every month. Messages, Power Hour and your free surprise calls stay free for everyone.',
+            'More of Delta, every month. Messages, Power Hour and your free daily calls stay free for everyone.',
             style: AppTypography.body.copyWith(color: AppColors.textSecondary),
           ),
           if (mine != null) ...[

@@ -114,8 +114,6 @@ export interface RankingModel {
   trainedAt?: Date;
   /** Null while the standard weights are at least as good */
   weights?: Values | null;
-  /** Half of the surprise calls made without learned weights score less than this */
-  typical?: number;
   /** Learned weights are held back: the members who had them did worse */
   stopped?: StopReason;
   examples?: number;
@@ -166,21 +164,11 @@ const cached = new WeakMap<Db, Map<ModelId, { expires: number; model: Promise<Ra
 export interface Ranking {
   /** To put people in order */
   weights: Values;
-  /** With everything that is tried out, also for those who go without. To compare with "typical". */
-  full: Values;
   arm: Arm;
   trials: Trials;
   /** Those that did worse */
   stopped: Trial[];
-  typical?: number;
   calibration?: Calibration;
-  fastQueue?: boolean;
-}
-
-/** Skip the optional quality hold when searches are already struggling. */
-export function queueUnderPressure(row?: ReturnType<typeof groups>["current"]) {
-  return !!row && row.total >= 100 &&
-    ((row.abandoned + row.unanswered) / row.total > 0.25 || row.missedRings > row.total / 2 || (row.waitP90 ?? 0) > 45);
 }
 
 export async function weightsFor(
@@ -188,9 +176,9 @@ export async function weightsFor(
 ): Promise<Ranking> {
   if (baseline) {
     const weights = { ...STANDARD[id], mutual: 0, availability: 0, related: 0, reciprocal: 0, conversation: 0, taste: 0, rhythm: 0, fatigue: 0 };
-    return { weights, full: weights, arm: "standard", trials: {}, stopped: [] };
+    return { weights, arm: "standard", trials: {}, stopped: [] };
   }
-  if (!db) return { weights: STANDARD[id], full: STANDARD[id], arm: "standard", trials: {}, stopped: [] };
+  if (!db) return { weights: STANDARD[id], arm: "standard", trials: {}, stopped: [] };
   if (!cached.has(db)) cached.set(db, new Map());
   let entry = cached.get(db)!.get(id);
   if (!entry || Date.now() >= entry.expires) {
@@ -204,24 +192,17 @@ export async function weightsFor(
   const model = await entry.model;
   const arm = !model?.weights ? "standard" : inHoldout(subject) ? "holdout" : "learned";
   // A model from before a signal was introduced still uses its default weight.
-  const full = { ...STANDARD[id], ...(arm === "learned" ? model!.weights : {}) };
-  const weights = { ...full };
+  const weights: Values = { ...STANDARD[id], ...(arm === "learned" ? model!.weights : {}) };
   const trials: Trials = {};
   const stopped = TRIALS.filter((trial) => model?.trials?.[trial]?.stopped);
   for (const trial of TRIALS) {
     if (!(trial in STANDARD[id])) continue;
     const on = !off.includes(trial) && !stopped.includes(trial);
     if (on) trials[trial] = goesWithout(subject, trial) ? "control" : "used";
-    else full[trial] = 0;
     if (trials[trial] !== "used") weights[trial] = 0;
   }
   if (!weights.reciprocal) weights.mutual = 0;
-  if (!full.reciprocal) full.mutual = 0;
-  return {
-    weights, full, arm, trials, stopped, calibration: model?.calibration,
-    fastQueue: queueUnderPressure(model?.policy?.current),
-    ...(arm === "learned" ? { typical: model!.typical } : {}),
-  };
+  return { weights, arm, trials, stopped, calibration: model?.calibration };
 }
 
 /** Log the offered deck. A refresh must not overwrite a card under the
@@ -606,24 +587,22 @@ async function countReturns(db: Db, arms: Arms, by: "arm" | Trial, now: Date): P
 }
 
 async function save(
-  db: Db, id: ModelId, examples: Example[], arms: Arms, trials: Record<Trial, Arms>, now: Date, usual: Values[] = [],
+  db: Db, id: ModelId, examples: Example[], arms: Arms, trials: Record<Trial, Arms>, now: Date,
   policy: ReturnType<typeof groups> = groups(), table: Calibration = {}, frontViews?: RankingModel["frontViews"],
   segments?: Segments,
 ) {
   const results = Object.fromEntries(TRIALS.map((trial) =>
     [trial, { arms: trials[trial], stopped: stopReason(trials[trial]) }])) as Required<RankingModel>["trials"];
-  // A stopped signal must not decide whether a model wins or a busy call waits.
+  // A stopped signal must not decide whether a model wins.
   const base = { ...STANDARD[id] };
   for (const trial of TRIALS) if (results[trial]?.stopped) delete base[trial];
   const settled = examples.filter((example) => example.at <= now.getTime() - DAY_MS);
   const learned = await learnWeights(settled, base);
   const stopped = stopReason(arms);
   const weights = stopped ? null : learned.weights;
-  const scores = usual.map((signals) => scoreOf(signals, weights ?? base)).sort((a, b) => a - b);
   const model = {
     trainedAt: now, examples: settled.length, arms, ...learned, weights, stopped,
     trials: results, policy, segments, calibration: table, frontViews, topThree: learned.topThree,
-    typical: scores[Math.floor(scores.length / 2)] ?? 0,
   };
   await db.collection<RankingModel>(COLLECTIONS.RANKING_MODELS)
     .updateOne({ _id: id }, { $set: model }, { upsert: true });
@@ -731,7 +710,7 @@ export async function trainRanking(db: Db, now = new Date()): Promise<RankingMod
     // Which photo came first differs per card, so it says nothing about who came back.
     ...TRIALS.filter((trial) => trial !== "bestPhoto").map((trial) => countReturns(db, trials[trial], trial, now)),
   ]);
-  return save(db, "discovery", examples, arms, trials, now, [], policy, estimates.table, frontViews, segments.table);
+  return save(db, "discovery", examples, arms, trials, now, policy, estimates.table, frontViews, segments.table);
 }
 
 /** Learns which people have a good call, from both sides of each earlier one. */
@@ -780,11 +759,7 @@ export async function trainCalls(db: Db, now = new Date()): Promise<RankingModel
       signals: session.signals!,
     }));
   });
-  // Calls that were already picked with care would raise the bar each time.
-  const usual = sessions
-    .filter((session) => session.mode === "random" && !session.answeredBy && session.arm !== "learned")
-    .map((session) => session.signals!);
-  return save(db, "calls", examples, arms, trials, now, usual, policy, estimates.table, undefined, segments);
+  return save(db, "calls", examples, arms, trials, now, policy, estimates.table, undefined, segments);
 }
 
 /** One server takes each turn. */

@@ -54,7 +54,7 @@ Live video brings back faces and voices, but the common business model is one pe
 
 We call this *selling fantasy*: a viewer pays for the feeling of closeness, and the design gives the streamer little reason to return it. This is our interpretation, not a measured result. A recent meta-analysis found the link between parasocial relationships and gifting to be large but statistically unstable ([Chokpaisan et al., 2026](https://doi.org/10.1186/s40359-026-04813-x)). Many viewers may simply enjoy the show.
 
-**Random video chat removed the performer but not the danger.** Omegle paired strangers one to one for 14 years. It closed in November 2023, days after agreeing to settle a lawsuit from an abuse victim ([NPR, 2023](https://www.npr.org/2023/11/09/1211807851/omegle-shut-down-leif-k-brooks)). Its founder said running it was “no longer sustainable, financially nor psychologically” ([TechCrunch, 2023](https://techcrunch.com/2023/11/09/omegle-shutdown/)). Talking to strangers needs safety built in from the start.
+**Random video chat removed the performer but not the danger.** Omegle paired strangers one to one for 14 years. It closed in November 2023, days after agreeing to settle a lawsuit from an abuse victim ([NPR, 2023](https://www.npr.org/2023/11/09/1211807851/omegle-shut-down-leif-k-brooks)). Its founder said running it was “no longer sustainable, financially nor psychologically” ([TechCrunch, 2023](https://techcrunch.com/2023/11/09/omegle-shutdown/)). Talking to strangers needs safety built in from the start, and a choice: each person should see who the other is and agree before the call begins.
 
 ## 5. First principles: what builds connection
 
@@ -88,18 +88,18 @@ This matters for loneliness. Among randomized trials, the most successful progra
 
 ## 6. Our approach: Delta
 
-Delta is a dating app built around private video calls between two people. Members can take a random call, a call about a shared interest, or browse profiles and call their matches.
+Delta is a dating app built around private video calls between two people. Members who are ready to talk see who else is, with photos, age and interests, and choose who to say hello to. The call starts only when the other person says hello back. They can also agree on a call for later, or browse profiles and call their matches. Delta does not connect people at random.
 
 | Principle | What Delta does | What it avoids |
 | --- | --- | --- |
-| Talk first | Random calls pair two people without either browsing a profile first | Long judging before the first word |
+| Talk first | A hello and a hello back are enough to start a call, without matching or texting first | Long judging before the first word |
 | Use voices | Every call is live video between two people, and calls are not recorded | Text threads that never become a conversation |
-| Help people go deeper | Shared-interest calls and suggested first messages give people a place to start | Leaving nervous people to invent an opener |
-| Repeat it | Five free random calls a day, and one free hour each day when everyone shows up | One high-stakes date after weeks of waiting |
+| Help people go deeper | People with a shared interest are shown first, and suggested first messages give people a place to start | Leaving nervous people to invent an opener |
+| Repeat it | Five free calls a day with someone new, and one free hour each day when everyone shows up | One high-stakes date after weeks of waiting |
 | No audience | No broadcasts, viewers or paid gifts between members | Performing for money |
-| Safety from the start | Adults only, photo review by people, video verification, and blocking and reporting inside the call | Anonymous, unmoderated pairing |
+| Safety from the start | Both people see each other’s name, photos and age and agree before a call, adults only, photo review by people, video verification, and blocking and reporting inside the call | Anonymous, unmoderated pairing |
 
-**Random does not mean fully random.** Delta’s system learns from how earlier calls went when it pairs people. Blocks apply, and people who have reported each other are never paired.
+**Who is shown first is not neutral.** Delta’s system learns from how earlier calls went when it orders the people who are ready to talk. Members make the choice. Blocks apply, and people who have reported each other are never shown to one another.
 
 **Delta also earns money, and sells some things this paper questions.** Members can pay for extra calls, more likes and higher placement in profile browsing. It also has profile browsing itself. What people pay does not feed into the learned ranking, apart from the placement they buy. Whether these features weaken the approach is a question for the study below.
 
@@ -131,12 +131,13 @@ The number of participants should come from a power calculation. Expect a small 
 
 - **Different settings.** Most studies of strangers used students, commuters or lab visitors. Romantic interest may raise the fear of rejection and change the results.
 - **Short studies.** The confidence gain in Sandstrom et al. was tracked for one week, not months.
+- **A glance still comes first.** Members see photos before they say hello, so some of the quick judging we criticize in section 3 remains. We accept this because people should know who they are about to talk to.
 - **Video is not clearly better than voice.** Kumar and Epley found that having a voice mattered. Video may add pressure about looks.
 - **Rejection can also happen live.** Being skipped on a call may hurt more than an unanswered message.
-- **Unequal risk.** Women and minorities may face more harassment in random calls. An average result could hide that.
+- **Unequal risk.** Women and minorities may face more harassment in calls with strangers. An average result could hide that.
 - **A selective review.** We chose studies to build an argument. A journal would expect a systematic search.
 
-**Distance:** Delta’s random calls are worldwide, so they may not help people know those who live near them. We assume that confidence gained in a call carries over to people nearby. The trial should measure this, for example by counting new conversations with neighbors.
+**Distance:** Delta’s calls with new people can be worldwide, so they may not help people know those who live near them. We assume that confidence gained in a call carries over to people nearby. The trial should measure this, for example by counting new conversations with neighbors.
 
 ## 9. Conclusion
 

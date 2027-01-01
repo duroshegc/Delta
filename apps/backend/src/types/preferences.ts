@@ -17,6 +17,8 @@ export interface UserPreferences {
     /** Show the photo that gets the most likes first. On unless it is false. */
     bestPhotoFirst?: boolean;
     allowProfileViews: boolean;
+    /** People they have not matched with may invite them to a call. On unless it is false. */
+    callInvites?: boolean;
   };
 
   // Notification Preferences
@@ -59,6 +61,7 @@ export const DEFAULT_PREFERENCES: Omit<
     showDistance: true,
     bestPhotoFirst: true,
     allowProfileViews: true,
+    callInvites: true,
   },
   notifications: {
     matches: true,

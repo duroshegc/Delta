@@ -6,7 +6,7 @@ import { InMemoryDb } from "./helpers/in-memory-db.ts";
 import { COLLECTIONS as C } from "../src/types/database.ts";
 import { DAY_MS, dayOf } from "../src/lib/activity.ts";
 import { buildParticipantKey } from "../src/lib/matching-service.ts";
-import { trainCalls, trainRanking, weightsFor, queueUnderPressure } from "../src/lib/ranking-model.ts";
+import { trainCalls, trainRanking, weightsFor } from "../src/lib/ranking-model.ts";
 import { availability, calibration, explore, mutualLift, policyFor, WEEK } from "../src/lib/matching-policy.ts";
 
 it("keeps first-week outcomes tied to actual exposures and excludes one-sided, late and unsafe contacts", async () => {
@@ -84,15 +84,15 @@ it("explores at most one near-tie below the first three and records the sampling
   assert.deepEqual(picked, [...front, other]);
 });
 
-it("holds entire queue windows together and isolates the standard policy from signal trials", async () => {
+it("keeps each member in one group and isolates the standard policy from signal trials", async () => {
   const before = process.env.MATCHING_BASELINE;
   try {
     process.env.MATCHING_BASELINE = "on";
     const seen = new Set();
     for (let i = 0; i < 100; i++) {
-      const start = i * 1800000;
-      assert.equal(policyFor(new Date(start)), policyFor(new Date(start + 1799999)));
-      seen.add(policyFor(new Date(start)));
+      const member = new ObjectId();
+      assert.equal(policyFor(member), policyFor(new ObjectId(String(member))));
+      seen.add(policyFor(member));
     }
     assert.equal(seen.size, 2);
     const baseline = await weightsFor(new InMemoryDb() as any, "discovery", new ObjectId(), [], true);
@@ -102,13 +102,13 @@ it("holds entire queue windows together and isolates the standard policy from si
   } finally { process.env.MATCHING_BASELINE = before; }
 });
 
-it("includes cancelled, expired and unanswered searches and skips the optional hold under pressure", async () => {
+it("includes cancelled, expired and unanswered hellos", async () => {
   const db = new InMemoryDb();
   const now = new Date(), createdAt = new Date(+now - 3600000);
   const updatedAt = new Date(+createdAt + 60000);
   for (let i = 0; i < 100; i++) {
     const sessionId = String(i);
-    const ticket = { createdAt, updatedAt, rung: i < 15 ? [new ObjectId()] : [], policy: "current", userId: new ObjectId() };
+    const ticket = { createdAt, updatedAt, policy: "current", userId: new ObjectId() };
     if (i < 25) {
       await db.collection(C.LIVE_MATCH_TICKETS).insertOne({ ...ticket, status: i ? "cancelled" : "expired" });
       continue;
@@ -119,9 +119,7 @@ it("includes cancelled, expired and unanswered searches and skips the optional h
       signals: {}, ...(i < 50 ? {} : { startedAt: updatedAt, durationSeconds: 200 }) });
   }
   const row = (await trainCalls(db as any, now)).policy!.current;
-  assert.deepEqual(row, { total: 100, good: 50, abandoned: 25, unanswered: 25, missedRings: 15, waitP90: 260 });
-  assert.equal(queueUnderPressure(row), true);
-  assert.equal(queueUnderPressure({ ...row, total: 99 }), false);
+  assert.deepEqual(row, { total: 100, good: 50, abandoned: 25, unanswered: 25, waitP90: 260 });
 });
 
 it("holds back a ranking when initial chat rates tie but repeat conversations fall", async () => {

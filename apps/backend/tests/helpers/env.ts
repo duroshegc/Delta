@@ -10,6 +10,7 @@ process.env.BETTER_AUTH_SECRET ||= "12345678901234567890123456789012";
 process.env.BETTER_AUTH_URL ||= "http://localhost:3000";
 process.env.JWT_ACCESS_SECRET ||= "12345678901234567890123456789012";
 process.env.JWT_REFRESH_SECRET ||= "12345678901234567890123456789012";
+process.env.CONTACT_HASH_SECRET ||= "12345678901234567890123456789012";
 process.env.SMTP_USER ||= "test@example.com";
 process.env.SMTP_PASSWORD ||= "password";
 process.env.SMTP_FROM_EMAIL ||= "test@example.com";

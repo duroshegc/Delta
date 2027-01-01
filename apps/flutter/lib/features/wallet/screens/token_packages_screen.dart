@@ -54,7 +54,7 @@ class _TokenPackagesScreenState extends ConsumerState<TokenPackagesScreen> {
             Text('Buy delts', style: AppTypography.h1),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              'A call about your interests costs $interestCallCost delts. Your first surprise calls each day, every call in Power Hour, and messages are free.',
+              'Once your free calls of the day are used up, a call you start costs $callCost delts. Answering, every call in Power Hour, and messages are free.',
               style: AppTypography.body.copyWith(color: AppColors.textSecondary),
             ),
             if (wallet.balance case final balance?) ...[
