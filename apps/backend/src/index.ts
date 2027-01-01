@@ -26,6 +26,7 @@ import { startPowerHourReminders } from "./lib/power-hour-reminders";
 import { startRankingTraining } from "./lib/ranking-model";
 import { startDailyPicks } from "./lib/daily-picks";
 import { startTurnTraining } from "./lib/your-turn";
+import { startComebacks } from "./lib/comebacks";
 import { startUnsentPurge } from "./lib/chat-service";
 import { startScamChecks } from "./lib/scam-risk";
 import { startStoreChecks } from "./lib/subscription-service";
@@ -253,6 +254,7 @@ async function startServer() {
     startRankingTraining(getDatabase());
     startDailyPicks(getDatabase());
     startTurnTraining(getDatabase());
+    startComebacks(getDatabase());
     startScamChecks(getDatabase());
     startUnsentPurge(getDatabase());
     startStoreChecks(getDatabase());

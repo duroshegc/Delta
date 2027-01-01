@@ -3,6 +3,7 @@ import { OFFER_TTL_SECONDS } from "./chat-starters";
 import { PLAN_TTL_SECONDS } from "./reminder-timing";
 import { PICK_TTL_SECONDS } from "./daily-picks";
 import { TURN_TTL_SECONDS } from "./your-turn";
+import { COMEBACK_TTL_SECONDS } from "./comebacks";
 import { Db } from "mongodb";
 import type { IndexSpecification } from "mongodb";
 import { logger } from "../config";
@@ -51,6 +52,7 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { interests: 1 } },
       { key: { visibility: 1 } },
       { key: { "plan.until": 1 }, sparse: true },
+      { key: { lastActiveAt: 1 } },
       { key: { updatedAt: 1 } },
       { key: { country: 1, visibility: 1 } },
     ]);
@@ -354,6 +356,13 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { sendAt: 1 } },
       { key: { userId: 1 } },
       { key: { startsAt: 1 }, expireAfterSeconds: PLAN_TTL_SECONDS },
+    ]);
+
+    // Who was invited back after a while away
+    await ensureCollection(db, COLLECTIONS.COMEBACKS);
+    await createIndexes(db, COLLECTIONS.COMEBACKS, [
+      { key: { userId: 1 } },
+      { key: { sentAt: 1 }, expireAfterSeconds: COMEBACK_TTL_SECONDS },
     ]);
 
     // Who was picked for whom

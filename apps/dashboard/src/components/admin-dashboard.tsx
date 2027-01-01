@@ -1555,6 +1555,15 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
             trials={[["Reminders", "Came to Power Hour", ranking.reminders]]}
           />
         )}
+        {ranking.comebacks && (
+          <TrialPanel
+            title="Comebacks"
+            subtitle="One notification for members who stay away longer than they usually do, if something waits for them"
+            before={[["Members invited back", formatNumber(ranking.comebacks.members)]]}
+            trials={[["Invitations", "Back within three days", ranking.comebacks]]}
+            after={[["Switched notifications off: with / without", `${percent(ranking.comebacks.offRate.used)} / ${percent(ranking.comebacks.offRate.control)}`]]}
+          />
+        )}
         {ranking.chatStarters && (
           <TrialPanel
             title="Chat starters"

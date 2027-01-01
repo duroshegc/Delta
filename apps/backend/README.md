@@ -181,6 +181,20 @@ days. They get `yourTurn` in `GET /conversations` (1 comes first), and the app p
 - One in ten is noted in `chat_turns` but not brought back. The dashboard compares the two, and it is switched off when
   fewer are answered with it, or more end in a block or report.
 
+### Comebacks
+
+`lib/comebacks.ts` sends one notification to a member who stays away longer than they usually do (3 to 21 days), and only
+if something new waits for them: an unread message, else a match, else a like.
+
+- What is usual is learned from the gaps between their own visits. With few of those it leans on everyone's. Someone
+  who comes once a week is not missed after four days.
+- It is sent at the hour they usually come, between 9:00 and 21:00 on their phone, and never in an hour in which Power
+  Hour sends something. There is no second one until they have been back (`comebacks`, kept for 60 days).
+- Nothing is counted from people who are blocked, gone or have an open scam check. Likes do not say who it was.
+- It follows the Messages and Matches switches in the app.
+- One member in ten gets none. The dashboard compares who came back within three days, and it is switched off when
+  fewer do with it, or more switch their notifications off.
+
 ### Best time for Power Hour
 
 `lib/best-hour.ts` shows at which hours members are in Delta, on the clock of `POWER_HOUR_TIMEZONE`, from the last 28

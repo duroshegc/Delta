@@ -17,6 +17,7 @@ import { learnStarters } from "./chat-starters";
 import { timingResult } from "./reminder-timing";
 import { picksResult } from "./daily-picks";
 import { currentTurns } from "./your-turn";
+import { currentComebacks } from "./comebacks";
 import { bestHour } from "./best-hour";
 import { currentTaste } from "./taste-groups";
 import { relatedInterests } from "./related-interests";
@@ -93,10 +94,10 @@ export class InsightsService {
 
   /** What discovery and live calls learned, and whether it helps those who get it. */
   private async ranking() {
-    const [links, taste, starters, timing, picks, turns] = await Promise.all([
+    const [links, taste, starters, timing, picks, turns, comebacks] = await Promise.all([
       relatedInterests(this.db), currentTaste(this.db), learnStarters(this.db, this.now),
       timingResult(this.db, this.now), picksResult(this.db, this.now),
-      currentTurns(this.db),
+      currentTurns(this.db), currentComebacks(this.db),
     ]);
     const [discovery, calls] = await Promise.all(
       (["discovery", "calls"] as const).map(async (id) => {
@@ -130,8 +131,22 @@ export class InsightsService {
     );
     const chats = (arm: { total: number; good: number; bad: number }) =>
       ({ goodRate: share(arm.good, arm.total), badRate: share(arm.bad, arm.total), returnRate: null });
+    const returning = (arm: "used" | "control") => {
+      const { total = 0, back = 0 } = comebacks?.arms[arm] ?? {};
+      return { goodRate: share(back, total), badRate: null, returnRate: null };
+    };
     return {
       discovery: discovery!, calls: calls!,
+      comebacks: {
+        members: comebacks?.arms.used.total ?? 0,
+        offRate: {
+          used: share(comebacks?.arms.used.off ?? 0, comebacks?.arms.used.total ?? 0),
+          control: share(comebacks?.arms.control.off ?? 0, comebacks?.arms.control.total ?? 0),
+        },
+        status: comebacks?.stopped ? "stopped" : "on",
+        used: returning("used"),
+        control: returning("control"),
+      },
       relatedInterests: { profiles: links.profiles, strongest: links.strongest(8) },
       taste: { accuracy: taste?.accuracy ?? null, members: taste?.members ?? 0, likes: taste?.likes ?? 0 },
       yourTurn: {

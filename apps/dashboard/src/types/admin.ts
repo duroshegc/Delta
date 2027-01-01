@@ -82,6 +82,7 @@ export type Analytics = {
     relatedInterests?: { profiles: number; strongest: [string, string][] };
     taste?: { accuracy: Known; members: number; likes: number };
     reminders?: SignalTrial & { members: number };
+    comebacks?: SignalTrial & { members: number; offRate: { used: Known; control: Known } };
     yourTurn?: SignalTrial & { chats: number; learned: boolean; wentOnRate: { used: Known; control: Known } };
     dailyPicks?: SignalTrial & { seen: number; chatRate: Known };
     chatStarters?: SignalTrial & { offers: number; best: { id: string; rate: number }[] };

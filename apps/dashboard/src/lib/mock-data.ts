@@ -103,6 +103,13 @@ export const mockAnalytics: Analytics = {
       used: { goodRate: 0.11, badRate: 0.004, returnRate: 0.52 },
       control: { goodRate: 0.03, badRate: 0.005, returnRate: 0.49 },
     },
+    comebacks: {
+      members: 940,
+      offRate: { used: 0.02, control: 0.02 },
+      status: "on",
+      used: { goodRate: 0.21, badRate: null, returnRate: null },
+      control: { goodRate: 0.15, badRate: null, returnRate: null },
+    },
     reminders: {
       members: 1840,
       status: "on",
