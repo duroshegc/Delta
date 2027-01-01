@@ -20,6 +20,7 @@ import {
 import { moderationRoutes } from "./modules/moderation/routes";
 import { adminRoutes } from "./modules/admin/routes";
 import { storeRoutes } from "./modules/store/routes";
+import { adminPostRoutes, postRoutes } from "./modules/posts/routes";
 import { waitlistRoutes } from "./modules/waitlist/routes";
 import { startEventRelay, type RelayRedis } from "./lib/event-relay";
 import { startPowerHourReminders } from "./lib/power-hour-reminders";
@@ -218,6 +219,7 @@ const app = new Elysia()
     },
   )
   .use(waitlistRoutes)
+  .use(postRoutes)
   .use(storeRoutes)
   .use(mediaFileRoutes)
   // Mount authentication routes
@@ -243,6 +245,7 @@ const app = new Elysia()
   .use(liveMatchWebSocketRoutes)
   // Mount safety and admin routes
   .use(moderationRoutes)
+  .use(adminPostRoutes)
   .use(adminRoutes);
 
 // Initialize database connection before starting server
