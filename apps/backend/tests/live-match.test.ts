@@ -827,6 +827,19 @@ describe("calling a match from the chat", () => {
     assert.equal(wallet.balance, 30);
   });
 
+  it("does not ring someone who takes a break, and stops their search", async () => {
+    const { db, users, service, conversationId } = await seedMatchedPair();
+    await service.search({ userId: users.bob, mode: "random", interests: [], idempotencyKey: "before-the-break" } as any);
+    await service.stopSearching(users.bob);
+    const tickets = await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).find({ userId: users.bob }).toArray();
+    assert.deepEqual(tickets.map((ticket) => ticket.status), ["cancelled"]);
+    const bob = { _id: users.bob };
+    await db.collection(COLLECTIONS.USERS).updateOne(bob, { $set: { pausedAt: new Date() } }, { upsert: true });
+    await assert.rejects(service.call(users.alice, conversationId), /can't take calls right now/);
+    await db.collection(COLLECTIONS.USERS).updateOne(bob, { $unset: { pausedAt: "" } });
+    assert.equal((await service.call(users.alice, conversationId)).mode, "direct");
+  });
+
   it("joins the call that is already ringing when both call at once", async () => {
     const { users, service, conversationId } = await seedMatchedPair();
     const first = await service.call(users.alice, conversationId);

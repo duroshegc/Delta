@@ -93,6 +93,11 @@ class SettingsApi {
     );
   }
 
+  /// Hides the account and signs out everywhere, until the next sign-in.
+  Future<void> takeBreak() async {
+    await _client.dio.post<dynamic>('/users/me/pause');
+  }
+
   Future<void> deleteAccount(String password) async {
     await _client.dio.delete<dynamic>(
       '/users/me',

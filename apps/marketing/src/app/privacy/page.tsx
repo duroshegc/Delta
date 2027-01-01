@@ -84,6 +84,7 @@ export default function PrivacyPage() {
       <h2>How long we keep it</h2>
       <ul>
         <li>Account, profile, photos, messages, likes and matches: until you delete them or your account. Passes: 30 days.</li>
+        <li>If you take a break in Settings, we hide your profile and keep everything until you sign in again.</li>
         <li>Messages you unsend: they disappear from the chat at once. We keep them for up to 30 days, or as long as a report about the chat, so that people cannot hide abuse.</li>
         <li>If someone reports you, you cannot remove what the report is about. What you delete is gone for other members at once, but our safety team keeps a locked copy until 30 days after the report is settled. We delete it within a day if we dismiss the report. If we had to report something to the National Center for Missing &amp; Exploited Children (NCMEC), we keep it for a year after that, as US law requires.</li>
         <li>Verification video: until the check is done.</li>

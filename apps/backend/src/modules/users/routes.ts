@@ -14,6 +14,7 @@ import {
 import { resendConfirmation, revokeAllUserSessions } from "../../lib/auth-service";
 import { PushService } from "../../lib/push-service";
 import { AccountService } from "../../lib/account-service";
+import { LiveMatchService } from "../../lib/live-match-service";
 import { sendEmailChangeEmail } from "../../lib/email";
 import { deleteFile } from "../../lib/storage";
 import { DEFAULT_PREFERENCES } from "../../types/preferences";
@@ -518,6 +519,28 @@ export const userRoutes = new Elysia({ prefix: "/users" })
         summary: "Update user preferences",
         description:
           "Update the authenticated user's privacy, notification, and discovery preferences",
+      },
+    },
+  )
+
+  // Take a break, until the next sign-in
+  .post(
+    "/me/pause",
+    async (context) => {
+      const { user } = context as any;
+      const db = getDatabase();
+      const userId = new ObjectId(user.userId);
+      await new LiveMatchService(db).stopSearching(userId);
+      await new AccountService(db).pause(userId);
+      await revokeAllUserSessions(user.userId);
+      logger.info({ userId: user.userId }, "Member takes a break");
+      return { success: true, message: "Your account is paused until you sign in again" };
+    },
+    {
+      detail: {
+        tags: ["Users"],
+        summary: "Take a break",
+        description: "Hides the profile, stops notifications and signs out everywhere. Signing in ends it.",
       },
     },
   )

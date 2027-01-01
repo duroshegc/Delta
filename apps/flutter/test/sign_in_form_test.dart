@@ -11,7 +11,13 @@ class _Auth extends AuthNotifier {
   AuthState build() => const AuthState(status: AuthStatus.unauthenticated);
 
   @override
-  Future<void> signIn(String email, String password) async => calls.add((null, email, password));
+  Future<bool> signIn(String email, String password) async {
+    calls.add((null, email, password));
+    return resumes;
+  }
+
+  /// Whether signing in ends a break
+  bool resumes = false;
 
   @override
   Future<void> signUp(String email, String password, {String? name}) async =>
@@ -69,6 +75,17 @@ void main() {
     await type(tester, 'ben@example.com', TextInputAction.next);
     await type(tester, 'Passw0rd!x', TextInputAction.done);
     expect(auth.calls, [(null, 'ben@example.com', 'Passw0rd!x')]);
+  });
+
+  testWidgets('welcomes back someone who took a break', (tester) async {
+    for (final resumes in [false, true]) {
+      final auth = await open(tester)..resumes = resumes;
+      await type(tester, 'ben@example.com', TextInputAction.next);
+      await type(tester, 'Passw0rd!x', TextInputAction.done);
+      expect(auth.calls, hasLength(1));
+      expect(find.textContaining('Welcome back!'), resumes ? findsOneWidget : findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('a password can be shown and hidden while typing', (tester) async {

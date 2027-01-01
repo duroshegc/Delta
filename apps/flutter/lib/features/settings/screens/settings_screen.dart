@@ -91,6 +91,47 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
+  Future<void> _promptBreak() async {
+    // Only for the note about the plan, so nobody waits long for it.
+    if (ref.read(walletProvider).balance == null) {
+      await ref
+          .read(walletProvider.notifier)
+          .load()
+          .timeout(const Duration(seconds: 3), onTimeout: () {});
+    }
+    if (!mounted) return;
+    final plan = ref.read(walletProvider).balance?.plan;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Take a break?'),
+        content: Text([
+          'Nobody new will see you, and you will get no notifications. '
+              'Your matches can still write to you, and your chats, likes and delts stay.',
+          'This signs you out on all your phones. Sign in again with your email and password whenever you want to come back.',
+          if (plan != null && plan.renews)
+            'This does not cancel ${plan.name}. Cancel it in '
+                '${plan.platform == 'ios' ? 'the App Store' : 'Google Play'}, or it goes on costing money.',
+        ].join('\n\n')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Take a break')),
+        ],
+      ),
+    );
+    if (sure != true) return;
+
+    try {
+      await ref.read(settingsApiProvider).takeBreak();
+      await ref.read(authProvider.notifier).logout();
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(getApiErrorMessage(err, 'Could not pause your account'))),
+      );
+    }
+  }
+
   Future<void> _promptDeleteAccount() async {
     await ref.read(walletProvider.notifier).load();
     if (!mounted) return;
@@ -104,7 +145,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Enter your password to permanently delete your account.'),
+            const Text('Enter your password to permanently delete your account. To hide for a while instead, choose Take a break.'),
             if (plan != null && plan.renews) ...[
               const SizedBox(height: AppSpacing.md),
               Text(
@@ -239,6 +280,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 () => showDialog<void>(context: context, builder: (_) => const _ChangeEmailDialog()),
               ),
               _plainRow('Sign out', AppColors.textPrimary, () => ref.read(authProvider.notifier).logout()),
+              _plainRow('Take a break', AppColors.textPrimary, _promptBreak),
               _plainRow('Delete account', AppColors.danger, _promptDeleteAccount),
             ]),
             const SizedBox(height: AppSpacing.md),

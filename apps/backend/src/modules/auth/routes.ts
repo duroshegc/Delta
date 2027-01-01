@@ -102,6 +102,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
           user: result.user,
           accessToken: result.tokens.accessToken,
           refreshToken: result.tokens.refreshToken,
+          resumed: result.resumed,
           expiresAt: result.tokens.accessTokenExpiresAt,
         },
       };

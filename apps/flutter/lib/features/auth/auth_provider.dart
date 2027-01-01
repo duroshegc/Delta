@@ -56,7 +56,8 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
-  Future<void> signIn(String email, String password) async {
+  /// True when this ended a break from Delta.
+  Future<bool> signIn(String email, String password) async {
     final storage = ref.read(tokenStorageProvider);
     final api = ref.read(authApiProvider);
     final result = await api.signIn(email, password);
@@ -65,6 +66,7 @@ class AuthNotifier extends Notifier<AuthState> {
       refreshToken: result.tokens.refreshToken,
     );
     await bootstrap();
+    return result.resumed;
   }
 
   Future<void> signUp(String email, String password, {String? name}) async {
