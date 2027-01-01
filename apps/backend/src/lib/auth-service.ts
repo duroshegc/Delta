@@ -2,6 +2,7 @@ import { ObjectId } from "mongodb";
 import { getDatabase } from "../config/database";
 import { getRedis } from "../config/redis";
 import { AccountService } from "./account-service";
+import { rememberSignIn } from "./sign-ins";
 import { SafetyService } from "./safety-service";
 import { WalletService } from "./wallet-service";
 import { logger } from "../config/logger";
@@ -45,12 +46,16 @@ export interface SignupData {
   password: string;
   name?: string;
   phoneId?: string;
+  /** Where the request came from */
+  ip?: string;
 }
 
 export interface SigninData {
   email: string;
   password: string;
   phoneId?: string;
+  /** Where the request came from */
+  ip?: string;
 }
 
 export interface AuthResult {
@@ -125,6 +130,7 @@ export async function signup(data: SignupData): Promise<AuthResult> {
   // Create session and generate tokens
   const session = await createSession(userId.toString(), data.email, user.role);
   await rememberPhone(userId, data.phoneId);
+  await rememberSignIn(db, userId, data.ip);
 
   return {
     user: {
@@ -227,6 +233,7 @@ export async function signin(data: SigninData): Promise<AuthResult> {
     user.role,
   );
   await rememberPhone(user._id, data.phoneId);
+  await rememberSignIn(db, user._id, data.ip);
 
   return {
     user: {

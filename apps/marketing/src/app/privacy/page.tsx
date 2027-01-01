@@ -89,6 +89,7 @@ export default function PrivacyPage() {
         <li>Verification video: until the check is done.</li>
         <li>What we suggested to you: 60 days. The days you used the app: 100 days.</li>
         <li>The random number for your phone: one year after you last used it. On reports you made, as long as the report.</li>
+        <li>The IP address you sign up or sign in from: 90 days, or as long as a report about you needs it. Our safety team sees it only on critical reports, to pass it on to the police or NCMEC.</li>
         <li>Notification identifier: until you sign out.</li>
         <li>That you are open to surprise calls: until that period ends or you stop.</li>
         <li>Usage data: up to 14 months. Crash reports: 90 days.</li>

@@ -2,7 +2,7 @@ import { resetPasswordPage, verifyEmailPage } from "../../lib/email-pages";
 import { Elysia, t } from "elysia";
 import { logger } from "../../config/logger";
 import { requireAuth } from "../../middleware/auth";
-import { rateLimitMiddleware } from "../../middleware/rate-limit";
+import { getClientIp, rateLimitMiddleware } from "../../middleware/rate-limit";
 import {
   appealWithPassword,
   signup,
@@ -37,7 +37,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
   // Sign up with email
   .post(
     "/signup",
-    async ({ body }) => {
+    async ({ body, request }) => {
       logger.info({ email: body.email }, "User signup attempt");
 
       // Validate password strength
@@ -51,6 +51,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
         password: body.password,
         name: body.name,
         phoneId: body.phoneId,
+        ip: getClientIp(request),
       });
 
       return {
@@ -84,13 +85,14 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
   // Sign in with email
   .post(
     "/signin",
-    async ({ body }) => {
+    async ({ body, request }) => {
       logger.info({ email: body.email }, "User signin attempt");
 
       const result = await signin({
         email: body.email,
         password: body.password,
         phoneId: body.phoneId,
+        ip: getClientIp(request),
       });
 
       return {

@@ -26,6 +26,7 @@ export const COLLECTIONS = {
   LIVE_SESSIONS: "live_sessions",
   LIVE_SESSION_EVENTS: "live_session_events",
   REPORTS: "reports",
+  SIGN_INS: "sign_ins",
   KEPT_MEDIA: "kept_media",
   KEPT_ACCOUNTS: "kept_accounts",
   BLOCKS: "blocks",

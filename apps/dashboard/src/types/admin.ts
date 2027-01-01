@@ -271,6 +271,8 @@ export type AdminReport = {
   };
   /** Passed on to the CyberTipline of NCMEC */
   ncmec?: { number: string; at: string };
+  /** From where the reported member signed in, the newest first. Only on critical reports. */
+  signIns?: Array<{ ip: string; at: string }>;
   /** What was deleted since, kept for this report */
   kept?: {
     account?: {

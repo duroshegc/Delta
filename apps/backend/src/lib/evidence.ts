@@ -15,11 +15,13 @@ import { COLLECTIONS } from "../types/database";
 import type { Like } from "../types/matching";
 import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
-import type { KeptAccount, KeptMedia, Report } from "../types/safety";
+import type { KeptAccount, KeptMedia, Report, SignIn } from "../types/safety";
 import { DAY_MS } from "./activity";
 import { runEvery } from "./jobs";
+import { signInsOf } from "./sign-ins";
 import { deleteFile, moveToPrivate } from "./storage";
 
+const SIGN_IN_MS = 90 * DAY_MS;
 const AFTER_DECISION_MS = 30 * DAY_MS;
 /** A year, leap years included */
 const AFTER_NCMEC_MS = 366 * DAY_MS;
@@ -114,12 +116,13 @@ export async function keepAccount(db: Db, userId: ObjectId, now = new Date()): P
   const stay = chats.map((chat) => chat._id).filter((id) => everything || alreadyKept.has(String(id)));
   if (!reports.length) return stay;
 
-  const [user, profile, likes] = await Promise.all([
+  const [user, profile, likes, signIns] = await Promise.all([
     db.collection(COLLECTIONS.USERS).findOne({ _id: userId }),
     db.collection<Profile>(COLLECTIONS.PROFILES).findOne({ userId }),
     db.collection<Like>(COLLECTIONS.LIKES).find({
       fromUserId: userId, toUserId: { $in: reports.map((report) => report.reporterUserId) }, comment: { $exists: true },
     }).toArray(),
+    signInsOf(db, userId),
   ]);
   await keptAccountsOf(db).updateOne({ _id: userId }, {
     $setOnInsert: {
@@ -136,6 +139,7 @@ export async function keepAccount(db: Db, userId: ObjectId, now = new Date()): P
       joinedAt: user?.createdAt,
       comments: likes.map((like) => ({ toUserId: like.toUserId, text: like.comment!.text, createdAt: like.createdAt })),
       conversationIds: everything ? chats.map((chat) => chat._id) : [],
+      signIns,
       deletedAt: now,
     },
   }, { upsert: true });
@@ -192,6 +196,20 @@ export async function purgeKept(
   return gone;
 }
 
+/** Deletes where people signed in from after 90 days, unless a report about them needs it. */
+export async function purgeSignIns(db: Db, now = new Date()): Promise<void> {
+  const signIns = db.collection<SignIn>(COLLECTIONS.SIGN_INS);
+  const old = { at: { $lt: new Date(+now - SIGN_IN_MS) } };
+  const people = new Map((await signIns.find(old).toArray()).map(({ userId }) => [String(userId), userId]));
+  if (!people.size) return;
+  const reports = await reportsOf(db).find({ reportedUserId: { $in: [...people.values()] } }).toArray();
+  const stay = reports.filter((report) => mustKeep(report, now)).map((report) => report.reportedUserId);
+  await signIns.deleteMany({ ...old, userId: { $nin: stay } });
+}
+
 export function startEvidencePurge(db: Db): () => void {
-  return runEvery(db, "kept-evidence", DAY_MS / 24, () => purgeKept(db));
+  return runEvery(db, "kept-evidence", DAY_MS / 24, async () => {
+    await purgeKept(db);
+    await purgeSignIns(db);
+  });
 }

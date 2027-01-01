@@ -379,6 +379,7 @@ function normalizeReport(report: BackendReport): AdminReport {
     evidenceMediaIds: report.evidenceMediaIds || [],
     context: { messages: [], ...report.context },
     ncmec: report.ncmec,
+    signIns: report.signIns,
     kept: report.kept,
     timeline: normalizeHistory(report.timeline),
     notes: report.notes || [],

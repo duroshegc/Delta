@@ -568,3 +568,7 @@ report is dismissed.
 Child sexual abuse material has to be reported to NCMEC at https://report.cybertip.org. After that, choose
 "Reported to NCMEC" on the report and enter the number NCMEC gave. Everything about it then stays for a
 year, as US law asks (18 U.S.C. 2258A(h)), even when the member deletes their account.
+
+`src/lib/sign-ins.ts` stores the internet address of every sign-up and sign-in for 90 days, or as long as a
+report about the member needs it. Moderators see them on critical reports only, to pass on to NCMEC or the
+police. This needs `CLIENT_IP_HEADER`, or anyone could make up an address.

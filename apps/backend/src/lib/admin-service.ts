@@ -5,6 +5,7 @@ import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
 import type { AuditLog, KeptAccount, KeptMedia, ModerationCase, Report, StaffNote, TrustScore } from "../types/safety";
 import { mustKeep } from "./evidence";
+import { signInsOf } from "./sign-ins";
 import { hashPassword } from "./password";
 import { planOf } from "./plans";
 import { byPerson, SafetyService } from "./safety-service";
@@ -222,6 +223,11 @@ export class AdminService {
             })),
           },
           ncmec: report.ncmec,
+          // Only for what may go to NCMEC or the police
+          signIns: withMessages && report.severity === "critical"
+            ? (keptAccounts.find((account) => account._id.equals(report.reportedUserId))?.signIns
+                ?? await signInsOf(this.db, report.reportedUserId)).slice(0, 20)
+            : undefined,
           kept: withMessages && mustKeep(report)
             ? describeKept(report, keptAccounts, keptMedia) : undefined,
           timeline: historyOf(item, nameOf),

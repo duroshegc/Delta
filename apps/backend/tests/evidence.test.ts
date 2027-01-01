@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { ObjectId } from "mongodb";
 import { AccountService } from "../src/lib/account-service.ts";
 import { AdminService } from "../src/lib/admin-service.ts";
-import { keepIfReported, purgeKept } from "../src/lib/evidence.ts";
+import { keepIfReported, purgeKept, purgeSignIns } from "../src/lib/evidence.ts";
 import { SafetyService } from "../src/lib/safety-service.ts";
+import { rememberSignIn } from "../src/lib/sign-ins.ts";
 import { deleteFile, useBucket } from "../src/lib/storage.ts";
 import { adminReportActionSchema } from "../src/modules/admin/schemas.ts";
 import { COLLECTIONS } from "../src/types/database.ts";
@@ -199,6 +200,38 @@ describe("evidence", () => {
     assert.equal(await purgeKept(db as any), 0);
     assert.deepEqual(originals("face"), []);
     assert.ok(files.has("private/face.jpg"));
+  });
+
+  it("keeps sign-in addresses for 90 days, or as long as a report needs them", async () => {
+    const { db, mal, ann, bea, report, act, all } = await seed();
+    const d = db as any;
+    for (const who of [mal, ann]) await rememberSignIn(d, who, "203.0.113.7", later(-91));
+    await rememberSignIn(d, ann, "2001:db8::1");
+    for (const wrong of [undefined, "", "unknown", "<script>"]) await rememberSignIn(d, bea, wrong);
+    const left = async () => (await all(COLLECTIONS.SIGN_INS)).map((row) => [String(row.userId), row.ip]).sort();
+    assert.equal((await left()).length, 3);
+
+    const { _id } = await report();
+    await purgeSignIns(d);
+    assert.deepEqual(await left(), [[String(mal), "203.0.113.7"], [String(ann), "2001:db8::1"]].sort());
+    await act(_id, "dismiss");
+    await purgeSignIns(d);
+    assert.deepEqual(await left(), [[String(ann), "2001:db8::1"]]);
+  });
+
+  it("shows sign-in addresses to moderators on critical reports only, also after the account is gone", async () => {
+    const { db, mal, report, act, erase, all, show } = await seed();
+    await rememberSignIn(db as any, mal, "203.0.113.7", later(-2));
+    await rememberSignIn(db as any, mal, "203.0.113.8");
+    const { _id } = await report();
+    assert.equal((await show(_id)).signIns, undefined);
+    await act(_id, "escalate");
+    const ips = async () => (await show(_id)).signIns.map((row: any) => row.ip);
+    assert.deepEqual(await ips(), ["203.0.113.8", "203.0.113.7"]);
+    assert.equal((await show(_id, false)).signIns, undefined);
+    await erase(mal);
+    assert.deepEqual(await all(COLLECTIONS.SIGN_INS), []);
+    assert.deepEqual(await ips(), ["203.0.113.8", "203.0.113.7"]);
   });
 
   it("asks for the number of the NCMEC report", () => {
