@@ -26,6 +26,7 @@ import {
   LogOut,
   MapPin,
   MonitorCog,
+  Newspaper,
   Radio,
   RefreshCw,
   Scale,
@@ -57,6 +58,7 @@ import {
 import { USE_MOCKS, adminApi, signOut } from "@/lib/api";
 import { useAsk } from "./ask-dialog";
 import type { AskField } from "./ask-dialog";
+import { BlogView } from "./blog-view";
 import type {
   AdminAccount,
   AdminDataset,
@@ -91,6 +93,7 @@ type ViewKey =
   | "analytics"
   | "audit"
   | "admins"
+  | "blog"
   | "settings";
 
 type OnMessage = (userId: string, name: string, kind: "note" | "warning") => void;
@@ -125,6 +128,7 @@ const navItems: NavItem[] = [
   { key: "analytics", label: "Analytics", icon: BarChart3, roles: ["super_admin", "admin", "trust_safety_manager", "finance", "analyst"] },
   { key: "audit", label: "Audit logs", icon: FileText, roles: ["super_admin", "admin", "trust_safety_manager"] },
   { key: "admins", label: "Admins", icon: UserCog, roles: ["super_admin", "admin"] },
+  { key: "blog", label: "Blog", icon: Newspaper, roles: ["super_admin", "admin"] },
   { key: "settings", label: "Settings", icon: Settings, roles: ["super_admin", "admin", "trust_safety_manager"] },
 ];
 
@@ -706,6 +710,7 @@ export function AdminDashboard() {
         {resolvedActiveView === "admins" && (
           <AdminsView accounts={data.adminAccounts} role={role} onAction={handleAdminAction} onCreate={createAdminAccount} />
         )}
+        {resolvedActiveView === "blog" && <BlogView ask={ask} onToast={setToast} />}
         {resolvedActiveView === "settings" && (
           <SettingsView settings={data.settings} />
         )}
@@ -2204,6 +2209,7 @@ function titleFor(view: ViewKey) {
     analytics: "Analytics",
     audit: "Audit logs",
     admins: "Admin management",
+    blog: "Blog",
     settings: "Settings",
   }[view];
 }

@@ -6,10 +6,12 @@ const links = [
   ["Features", "/features"],
   ["Pricing", "/pricing"],
   ["Safety", "/safety"],
+  ["Blog", "/blog"],
 ];
 
 const footer: [string, string[][]][] = [
-  ["Delta", [...links, ["Download", "/download"], ["Waitlist", "/waitlist"]]],
+  ["Delta", [["Features", "/features"], ["Pricing", "/pricing"], ["Safety", "/safety"], ["Download", "/download"], ["Waitlist", "/waitlist"]]],
+  ["Read", [["Why Delta", "/why-delta"], ["Research", "/research"], ["Blog", "/blog"]]],
   ["Rules", [["Community guidelines", "/guidelines"], ["Child safety", "/child-safety"], ["Terms", "/terms"], ["Privacy", "/privacy"]]],
   ["Help", [["Contact", "/contact"], ["Delete account", "/delete-account"]]],
 ];

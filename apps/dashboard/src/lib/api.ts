@@ -6,6 +6,7 @@ import type {
   AdminUser,
   Analytics,
   Appeal,
+  BlogPost,
   AuditLog,
   HistoryEntry,
   LiveSession,
@@ -92,6 +93,8 @@ type BackendSession = Partial<LiveSession> & {
 };
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://delta-api.crosswirex.app";
+/** The public website */
+export const SITE_URL = "https://delta.crosswirex.app";
 export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
 
 function getStoredToken() {
@@ -146,7 +149,8 @@ async function request<T>(path: string, init?: RequestInit, retry = true): Promi
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
     headers: {
-      "Content-Type": "application/json",
+      // A browser names the type of a file upload itself
+      ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init?.headers,
     },
@@ -511,6 +515,15 @@ export const adminApi = {
       method: "POST",
       body: JSON.stringify({ userId, ...body, idempotencyKey: `admin-${userId}-${Date.now()}` }),
     }),
+  posts: () => withFallback(() => request<BlogPost[]>("/admin/posts"), []),
+  savePost: (body: Pick<BlogPost, "title" | "slug" | "description" | "body" | "status">, id?: string) =>
+    request<BlogPost>(`/admin/posts${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", body: JSON.stringify(body) }),
+  uploadPostImage: (file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<{ url: string }>("/admin/posts/images", { method: "POST", body });
+  },
+  deletePost: (id: string) => request<unknown>(`/admin/posts/${id}`, { method: "DELETE" }),
   updateAdmin: (id: string, body: { role?: AdminRole; status?: "active" | "suspended"; reason: string }) =>
     request<unknown>(`/admin/admins/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
 };

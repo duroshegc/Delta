@@ -456,6 +456,18 @@ export type Appeal = {
   updatedAt: string;
 };
 
+/** An article on the website, in Markdown */
+export type BlogPost = {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  body: string;
+  status: "draft" | "published";
+  publishedAt?: string;
+  updatedAt: string;
+};
+
 /** The rules the API works by. Changing them takes a new version of the API. */
 export type SystemSettings = {
   likes: { weekday: number; weekend: number };

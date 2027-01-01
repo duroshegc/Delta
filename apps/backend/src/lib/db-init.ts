@@ -315,6 +315,13 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { createdAt: 1 } },
     ]);
 
+    // The website's blog
+    await ensureCollection(db, COLLECTIONS.POSTS);
+    await createIndexes(db, COLLECTIONS.POSTS, [
+      { key: { slug: 1 }, unique: true },
+      { key: { status: 1, publishedAt: -1 } },
+    ]);
+
     // Phones that get push notifications
     await ensureCollection(db, COLLECTIONS.DEVICES);
     await createIndexes(db, COLLECTIONS.DEVICES, [
