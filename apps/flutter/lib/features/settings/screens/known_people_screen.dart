@@ -162,9 +162,11 @@ class _KnownPeopleScreenState extends ConsumerState<KnownPeopleScreen> {
                     else
                       ListTile(
                         leading: const Icon(Icons.contacts_outlined),
-                        title: Text(people.contacts == 0
-                            ? 'No numbers or emails in your contacts'
-                            : '${people.contacts} numbers and emails from your contacts'),
+                        title: Text(switch (people.contacts) {
+                          0 => 'No numbers or emails in your contacts',
+                          1 => '1 number or email from your contacts',
+                          final count => '$count numbers and emails from your contacts',
+                        }),
                         subtitle: const Text('Kept up to date when you open Delta.'),
                       ),
                     const Divider(height: 1),

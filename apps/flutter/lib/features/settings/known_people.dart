@@ -11,6 +11,8 @@ import 'package:phone_numbers_parser/phone_numbers_parser.dart';
 import '../../core/api/api_client.dart';
 import '../../core/providers.dart';
 import '../auth/auth_provider.dart';
+import '../discovery/discovery_provider.dart';
+import '../live_match/call_plans.dart';
 
 /// "Hide me from people I know". Names never leave the phone, and numbers and
 /// addresses only scrambled, in the form lib/known-people.ts on the server compares.
@@ -130,21 +132,29 @@ class KnownPeopleNotifier extends AsyncNotifier<KnownPeople> {
   PhoneContacts get _phone => ref.read(phoneContactsProvider);
   KnownPeopleApi get _api => ref.read(knownPeopleApiProvider);
 
+  /// Other people may be seen now, so those already on the screens go.
+  void _set(KnownPeople now) {
+    state = AsyncData(now);
+    final deck = ref.read(discoveryProvider);
+    if (deck.loading || deck.cards.isNotEmpty) ref.read(discoveryProvider.notifier).show(deck.filter);
+    ref.invalidate(callPlansProvider);
+  }
+
   /// Works without the contacts too: people can be added by hand then.
   Future<void> turnOn() async {
     final hashes = await _phone.ask() ? await _phone.hashes() : <String>{};
-    state = AsyncData(await _api.setContacts(hashes));
+    _set(await _api.setContacts(hashes));
     await _storage.write(key: _key, value: _mark(hashes));
   }
 
   Future<void> turnOff() async {
-    state = AsyncData(await _api.turnOff());
+    _set(await _api.turnOff());
     await _storage.delete(key: _key);
   }
 
-  Future<void> addByHand(String hash) async => state = AsyncData(await _api.addByHand(hash));
-  Future<void> clearByHand() async => state = AsyncData(await _api.clearByHand());
-  Future<void> setPhone(String? hash) async => state = AsyncData(await _api.setPhone(hash));
+  Future<void> addByHand(String hash) async => _set(await _api.addByHand(hash));
+  Future<void> clearByHand() async => _set(await _api.clearByHand());
+  Future<void> setPhone(String? hash) async => _set(await _api.setPhone(hash));
 
   /// Sends the contacts again if they changed since. At every start, and only
   /// from a phone that turned it on.
@@ -158,7 +168,7 @@ class KnownPeopleNotifier extends AsyncNotifier<KnownPeople> {
       // Turned off on another phone meanwhile.
       if (!(await _api.get()).on) return await _storage.delete(key: _key);
       final now = await _api.setContacts(hashes);
-      if (ref.mounted) state = AsyncData(now);
+      if (ref.mounted) _set(now);
       await _storage.write(key: _key, value: mark);
     } catch (_) {
       // Tried again at the next start.

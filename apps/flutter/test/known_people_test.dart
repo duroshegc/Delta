@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:delta_flutter/features/auth/auth_provider.dart';
+import 'package:delta_flutter/features/discovery/discovery_provider.dart';
+import 'package:delta_flutter/features/live_match/call_plans.dart';
 import 'package:delta_flutter/features/settings/known_people.dart';
 import 'package:delta_flutter/features/settings/screens/known_people_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +16,28 @@ String _sha(String text) => sha256.convert(utf8.encode(text)).toString();
 class _SignedIn extends AuthNotifier {
   @override
   AuthState build() => const AuthState(status: AuthStatus.authenticated);
+}
+
+/// Someone they know is shown until they hide from their contacts.
+class _Deck implements DiscoveryApi {
+  _Deck(this.api);
+
+  final _Api api;
+  int loads = 0;
+
+  @override
+  Future<DiscoveryFeed> fetchFeed({int limit = 10, DeckFilter filter = const DeckFilter()}) async {
+    loads++;
+    return (
+      cards: [
+        for (final id in [if (!api.now.on) 'cousin', 'stranger']) DiscoveryCard(userId: id, displayName: id, age: 30),
+      ],
+      likes: null,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _Phone extends PhoneContacts {
@@ -81,10 +105,12 @@ class _Api implements KnownPeopleApi {
 void main() {
   late _Phone phone;
   late _Api api;
+  late _Deck deck;
 
   setUp(() {
     phone = _Phone();
     api = _Api();
+    deck = _Deck(api);
     FlutterSecureStorage.setMockInitialValues({});
   });
 
@@ -94,6 +120,8 @@ void main() {
         authProvider.overrideWith(_SignedIn.new),
         phoneContactsProvider.overrideWithValue(phone),
         knownPeopleApiProvider.overrideWithValue(api),
+        discoveryApiProvider.overrideWithValue(deck),
+        callPlansProvider.overrideWith((_) => const []),
       ],
       child: const MaterialApp(home: KnownPeopleScreen()),
     ));
@@ -182,5 +210,19 @@ void main() {
     phone.saved = {'d'};
     await people.keepUp();
     expect(api.sent, hasLength(2));
+  });
+
+  testWidgets('takes people they know off the cards already loaded', (tester) async {
+    final container = await open(tester);
+    List<String> shown() => [for (final card in container.read(discoveryProvider).cards) card.userId];
+    final people = container.read(knownPeopleProvider.notifier);
+    await people.addByHand('x');
+    expect(deck.loads, 0, reason: 'nothing was loaded yet');
+    await container.read(discoveryProvider.notifier).load();
+    expect(shown(), ['cousin', 'stranger']);
+    await people.turnOn();
+    expect(shown(), isNot(contains('cousin')));
+    await tester.pumpAndSettle();
+    expect(shown(), ['stranger']);
   });
 }
