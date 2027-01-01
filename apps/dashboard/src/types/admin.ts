@@ -86,6 +86,14 @@ export type Analytics = {
     dailyPicks?: SignalTrial & { seen: number; chatRate: Known };
     chatStarters?: SignalTrial & { offers: number; best: { id: string; rate: number }[] };
   };
+  bestHour?: {
+    timeZone: string;
+    members: number;
+    hours: { hour: number; share: number; paidCalls: number }[];
+    current: number | null;
+    busiest: number | null;
+    advice: "waiting" | "good" | "move";
+  };
   liveMatchFunnel: {
     sessions: number;
     searches: number;

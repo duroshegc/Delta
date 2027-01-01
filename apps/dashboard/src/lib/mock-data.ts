@@ -117,6 +117,15 @@ export const mockAnalytics: Analytics = {
       control: { goodRate: 0.36, badRate: 0.011, returnRate: null },
     },
   },
+  bestHour: {
+    timeZone: "America/New_York",
+    members: 2140,
+    hours: [8, 5, 3, 2, 1, 1, 3, 6, 8, 8, 9, 10, 13, 12, 10, 11, 13, 16, 20, 26, 29, 24, 20, 13]
+      .map((share, hour) => ({ hour, share: share / 100, paidCalls: Math.round(share * 2.3) })),
+    current: 21,
+    busiest: 20,
+    advice: "move",
+  },
   liveMatchFunnel: {
     sessions: 3890,
     searches: 5120,

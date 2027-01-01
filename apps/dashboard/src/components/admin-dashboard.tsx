@@ -1458,7 +1458,7 @@ function WalletView({
 }
 
 function AnalyticsView({ data }: { data: AdminDataset }) {
-  const { growth, datingFunnel, liveMatchFunnel, operational, trends, safety, ranking } = data.analytics;
+  const { growth, datingFunnel, liveMatchFunnel, operational, trends, safety, ranking, bestHour } = data.analytics;
   return (
     <div className="view-stack">
       <section className="metric-grid overview-grid">
@@ -1495,6 +1495,7 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
             ["99% within", unit(operational.p99, " ms")],
           ]} />
         </div>
+        {bestHour && <BestHourPanel best={bestHour} />}
         <RankingPanel title="Discovery ranking" ranking={ranking.discovery} good="Swipes that lead to a real chat" returns />
         <RankingPanel title="Call matching" ranking={ranking.calls} good="Calls that go well" />
         {ranking.relatedInterests && (
@@ -1893,6 +1894,38 @@ function InfoTile({ label, value, detail }: { label: string; value: string; deta
 
 function BooleanTile({ label, enabled }: { label: string; enabled: boolean }) {
   return <InfoTile label={label} value={enabled ? "Allowed" : "Restricted"} />;
+}
+
+const clock = (hour: number) => `${hour % 12 || 12} ${hour < 12 ? "AM" : "PM"}`;
+
+function BestHourPanel({ best }: { best: NonNullable<AdminDataset["analytics"]["bestHour"]> }) {
+  const { current, busiest, hours, members, timeZone, advice } = best;
+  const text = advice === "waiting" || busiest === null
+    ? "Needs 100 members and two weeks to go by"
+    : advice === "good"
+      ? "Power Hour is at a good time"
+      : `${clock(busiest)} would reach more members${current === null ? "" : ` than ${clock(current)}`}`;
+  const at = (hour: number | null) => (hour === null ? undefined : hours[hour]);
+  return (
+    <div className="panel">
+      <PanelHeader title="Best time for Power Hour" subtitle={text} icon={Clock3} />
+      <ChartBox>
+        <BarChart data={hours.map(({ hour, share }) => ({ label: clock(hour), share: Math.round(share * 1000) / 10 }))}>
+          <CartesianGrid stroke="rgba(160,160,184,0.12)" vertical={false} />
+          <XAxis dataKey="label" tick={{ fill: "#A0A0B8", fontSize: 11 }} tickLine={false} axisLine={false} />
+          <YAxis unit="%" tick={{ fill: "#A0A0B8", fontSize: 11 }} tickLine={false} axisLine={false} />
+          <Tooltip contentStyle={tooltipStyle} />
+          <Bar name="Members there (%)" dataKey="share" fill="#00D4AA" radius={[6, 6, 0, 0]} />
+        </BarChart>
+      </ChartBox>
+      <InfoList rows={[
+        ["Learned from", `${formatNumber(members)} members, 28 days`],
+        ["Members there: current hour without the offer / busiest", `${percent(at(current)?.share ?? null)} / ${percent(at(busiest)?.share ?? null)}`],
+        ["Paid calls in the busiest hour, 28 days", at(busiest) ? formatNumber(at(busiest)!.paidCalls) : "–"],
+        ["Clock", timeZone],
+      ]} />
+    </div>
+  );
 }
 
 function RankingPanel({ title, ranking, good, returns = false }: { title: string; ranking: Ranking; good: string; returns?: boolean }) {

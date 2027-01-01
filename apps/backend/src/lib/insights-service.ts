@@ -17,6 +17,7 @@ import { learnStarters } from "./chat-starters";
 import { timingResult } from "./reminder-timing";
 import { picksResult } from "./daily-picks";
 import { currentTurns } from "./your-turn";
+import { bestHour } from "./best-hour";
 import { currentTaste } from "./taste-groups";
 import { relatedInterests } from "./related-interests";
 import { PLANS, type Subscription, type SubscriptionPayment } from "../types/subscription";
@@ -63,7 +64,7 @@ export class InsightsService {
   }
 
   async getAnalytics() {
-    const [growth, datingFunnel, liveMatchFunnel, revenue, safety, trends, right, ranking] = await Promise.all([
+    const [growth, datingFunnel, liveMatchFunnel, revenue, safety, trends, right, ranking, hours] = await Promise.all([
       this.growth(),
       this.dating(),
       this.live(),
@@ -72,6 +73,7 @@ export class InsightsService {
       this.trends(),
       this.rightNow(),
       this.ranking(),
+      bestHour(this.db, env.POWER_HOUR, env.POWER_HOUR_TIMEZONE, this.now),
     ]);
     const { topInterests, ...rest } = growth;
     return {
@@ -83,6 +85,7 @@ export class InsightsService {
       trends,
       rightNow: right,
       ranking,
+      bestHour: hours,
       topInterests,
       operational: getRequestMetrics(),
     };

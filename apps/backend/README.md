@@ -181,6 +181,15 @@ days. They get `yourTurn` in `GET /conversations` (1 comes first), and the app p
 - One in ten is noted in `chat_turns` but not brought back. The dashboard compares the two, and it is switched off when
   fewer are answered with it, or more end in a block or report.
 
+### Best time for Power Hour
+
+`lib/best-hour.ts` shows at which hours members are in Delta, on the clock of `POWER_HOUR_TIMEZONE`, from the last 28
+days. The dashboard suggests another time once it is at least 15% busier by far more than chance, with 100 members and
+14 days to go by. It never changes the time by itself.
+
+- Every member counts the same. Power Hour draws people, so its own hour is judged by the ones around it.
+- The number of paid calls in each hour is shown too, as those would become free.
+
 ### Comments on photos
 
 `POST /likes/` takes an optional `comment: { photoId, text }` of up to 150 characters about an approved photo of the
