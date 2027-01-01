@@ -79,6 +79,7 @@ export interface Profile {
   verificationMedia?: ObjectId;
 
   // Visibility & Status
+  /** Paused while they take a break: see AccountService.pause */
   visibility: ProfileVisibility;
   /** What it goes back to after a restriction */
   visibilityBefore?: ProfileVisibility;

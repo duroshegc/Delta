@@ -6,7 +6,8 @@
 import crypto from "node:crypto";
 import { ObjectId, type Db } from "mongodb";
 import { logger } from "../config/logger";
-import { COLLECTIONS } from "../types/database";
+import { COLLECTIONS, type ProfileVisibility } from "../types/database";
+import type { Profile } from "../types/profile";
 import type { Conversation } from "../types/chat";
 import type { Media } from "../types/media";
 import type { Report } from "../types/safety";
@@ -91,6 +92,35 @@ export class AccountService {
     );
     await tokens.deleteMany({ userId: user._id });
     return { oldEmail: user.email, newEmail: request.newEmail };
+  }
+
+  /**
+   * A break: nobody new sees them and nothing is sent to their phones until they
+   * sign in again. Matches, chats, likes and delts stay. End their sessions after this.
+   */
+  async pause(userId: ObjectId, now = new Date()): Promise<void> {
+    await this.db.collection(COLLECTIONS.USERS).updateOne({ _id: userId }, { $set: { pausedAt: now, updatedAt: now } });
+    await this.switchVisibility(userId, "active", "paused");
+    await Promise.all([COLLECTIONS.DEVICES, COLLECTIONS.LIVE_AVAILABILITY, COLLECTIONS.REMINDER_PLANS]
+      .map((name) => this.db.collection(name).deleteMany({ userId })));
+  }
+
+  /** Called at every sign-in. True when a break ended with it. */
+  async resume(userId: ObjectId): Promise<boolean> {
+    const users = this.db.collection(COLLECTIONS.USERS);
+    if (!(await users.findOne({ _id: userId, pausedAt: { $exists: true } }))) return false;
+    await this.switchVisibility(userId, "paused", "active");
+    // Last, so that it is tried again if something above fails.
+    await users.updateOne({ _id: userId }, { $unset: { pausedAt: "" }, $set: { updatedAt: new Date() } });
+    return true;
+  }
+
+  /** Unfinished profiles stay hidden. Restricted ones too, and change what they go back to. */
+  private async switchVisibility(userId: ObjectId, from: ProfileVisibility, to: ProfileVisibility) {
+    const profiles = this.db.collection<Profile>(COLLECTIONS.PROFILES);
+    await profiles.updateOne({ userId, visibility: from }, { $set: { visibility: to } });
+    await profiles.updateOne(
+      { userId, visibility: "restricted", visibilityBefore: from }, { $set: { visibilityBefore: to } });
   }
 
   /**

@@ -34,10 +34,13 @@ class AuthUser {
 }
 
 class AuthSessionResult {
-  const AuthSessionResult({required this.tokens, required this.user});
+  const AuthSessionResult({required this.tokens, required this.user, this.resumed = false});
 
   final AuthTokens tokens;
   final AuthUser user;
+
+  /// Signing in ended a break from Delta.
+  final bool resumed;
 }
 
 class AuthApi {
@@ -85,6 +88,7 @@ class AuthApi {
         refreshToken: data['refreshToken'] as String,
       ),
       user: _normalizeUser(data['user'] as Map<String, dynamic>),
+      resumed: data['resumed'] == true,
     );
   }
 

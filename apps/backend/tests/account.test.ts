@@ -66,6 +66,45 @@ describe("accounts", () => {
     assert.equal(wallet?.nextAllowanceAt, undefined);
   });
 
+  it("hides someone during a break, and brings them back with everything", async () => {
+    const { db, ada, ben, service } = await seed();
+    const profiles = db.collection(COLLECTIONS.PROFILES);
+    const visibility = async () => (await profiles.findOne({ userId: ada }))?.visibility;
+    await profiles.updateOne({ userId: ada }, { $set: { visibility: "active" } });
+    await db.collection(COLLECTIONS.DEVICES).insertMany([{ userId: ada, token: "a" }, { userId: ben, token: "b" }]);
+    const count = async (name: string) => (await db.collection(name).find().toArray()).length;
+    const before = await Promise.all([COLLECTIONS.MATCHES, COLLECTIONS.LIKES, COLLECTIONS.MESSAGES, COLLECTIONS.MEDIA].map(count));
+
+    assert.equal(await service.resume(ada), false);
+    await service.pause(ada);
+    assert.equal(await visibility(), "paused");
+    assert.deepEqual((await db.collection(COLLECTIONS.DEVICES).find().toArray()).map((device) => device.token), ["b"]);
+    assert.equal(await service.resume(ada), true);
+    assert.equal(await visibility(), "active");
+    assert.equal(await service.resume(ada), false);
+    assert.deepEqual(
+      await Promise.all([COLLECTIONS.MATCHES, COLLECTIONS.LIKES, COLLECTIONS.MESSAGES, COLLECTIONS.MEDIA].map(count)), before);
+  });
+
+  it("does not undo a restriction or show an unfinished profile by taking a break", async () => {
+    const { db, ada, service } = await seed();
+    const profiles = db.collection(COLLECTIONS.PROFILES);
+    const look = async () => {
+      const profile = await profiles.findOne({ userId: ada });
+      return [profile?.visibility, profile?.visibilityBefore];
+    };
+    await profiles.updateOne({ userId: ada }, { $set: { visibility: "hidden" } });
+    await service.pause(ada);
+    assert.equal(await service.resume(ada), true);
+    assert.deepEqual(await look(), ["hidden", undefined]);
+
+    await profiles.updateOne({ userId: ada }, { $set: { visibility: "restricted", visibilityBefore: "active" } });
+    await service.pause(ada);
+    assert.deepEqual(await look(), ["restricted", "paused"]);
+    await service.resume(ada);
+    assert.deepEqual(await look(), ["restricted", "active"]);
+  });
+
   it("changes the email only once the link is opened, and only once", async () => {
     const { db, ada, service } = await seed();
     const email = async () => (await db.collection(COLLECTIONS.USERS).findOne({ _id: ada }))?.email;

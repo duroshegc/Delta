@@ -102,7 +102,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           name: _nameCtrl.text.trim().isEmpty ? null : _nameCtrl.text.trim(),
         );
       } else {
-        await auth.signIn(email, password);
+        // The one of the whole app: this screen is gone by then.
+        final messenger = ScaffoldMessenger.of(context);
+        if (await auth.signIn(email, password)) {
+          messenger.showSnackBar(const SnackBar(content: Text('Welcome back! Your break is over.')));
+        }
       }
     } catch (err) {
       if (!mounted) return;

@@ -355,6 +355,13 @@ export class LiveMatchService {
     return updatedTicket;
   }
 
+  /** Before they take a break */
+  async stopSearching(userId: ObjectId): Promise<void> {
+    for (const ticket of await this.ticketsCollection.find({ userId, status: "searching" }).toArray()) {
+      await this.closeTicket(ticket, "cancelled", "live-match-pause");
+    }
+  }
+
   /** Stops a search and gives the delts back. False when it already found someone. */
   private async closeTicket(
     ticket: LiveMatchTicket,
@@ -697,6 +704,10 @@ export class LiveMatchService {
     if (known) return known;
     const onCalls = await this.peopleOnCalls([userId, calleeId], now);
     if (onCalls.size) throw refuse(onCalls);
+    // They are taking a break, and no phone would ring.
+    if (await this.db.collection(COLLECTIONS.USERS).findOne({ _id: calleeId, pausedAt: { $exists: true } })) {
+      throw new ConflictError("They can't take calls right now. You can still write to them.");
+    }
 
     const sessionId = new ObjectId().toString();
     const roomName = `${ROOM_PREFIX}${sessionId}`;

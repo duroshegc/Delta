@@ -59,6 +59,8 @@ export interface SigninData {
 }
 
 export interface AuthResult {
+  /** This sign-in ended a break. */
+  resumed?: boolean;
   user: {
     id: string;
     email: string;
@@ -234,8 +236,10 @@ export async function signin(data: SigninData): Promise<AuthResult> {
   );
   await rememberPhone(user._id, data.phoneId);
   await rememberSignIn(db, user._id, data.ip);
+  const resumed = await new AccountService(db).resume(user._id);
 
   return {
+    resumed,
     user: {
       id: user._id.toString(),
       email: user.email,

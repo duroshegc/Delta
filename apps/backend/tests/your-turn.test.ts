@@ -67,6 +67,14 @@ describe("your turn", () => {
     assert.ok(turn.answeredAt && turn.wentOnAt);
   });
 
+  it("does not hurry anyone to answer someone who takes a break", async () => {
+    const { at, others: [ben], chats: [chat], write, turns } = await setUp();
+    await write(ben!, chat!, 2 * DAY);
+    assert.deepEqual(await turns(), [String(chat)]);
+    await at(COLLECTIONS.USERS).updateOne({ _id: ben }, { $set: { pausedAt: new Date() } });
+    assert.deepEqual(await turns(), []);
+  });
+
   it("counts calling back as an answer", async () => {
     const { at, me, others: [ben], chats: [chat], write, service, turns } = await setUp();
     await write(ben!, chat!, 2 * DAY);

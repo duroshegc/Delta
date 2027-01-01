@@ -29,7 +29,17 @@ class _Auth extends AuthNotifier {
   AuthState build() => const AuthState(status: AuthStatus.unauthenticated);
 
   @override
-  Future<void> signIn(String email, String password) async => throw error;
+  Future<bool> signIn(String email, String password) async => throw error;
+}
+
+class _SignedIn extends AuthNotifier {
+  int signOuts = 0;
+
+  @override
+  AuthState build() => const AuthState(status: AuthStatus.authenticated);
+
+  @override
+  Future<void> logout() async => signOuts++;
 }
 
 class _FakeAuthApi implements AuthApi {
@@ -51,6 +61,11 @@ class _FakeSettings implements SettingsApi {
 
   @override
   Future<bool> isEmailConfirmed() async => confirmed;
+
+  int breaks = 0;
+
+  @override
+  Future<void> takeBreak() async => breaks++;
 
   @override
   Future<void> resendConfirmation() async => sent++;
@@ -104,6 +119,38 @@ void main() {
     await signIn(tester, _refused('AUTHENTICATION_ERROR', 'Invalid email or password'));
     expect(find.text('Invalid email or password'), findsOneWidget);
     expect(find.text('Ask us to look again'), findsNothing);
+  });
+
+  testWidgets('a break signs out only once it is confirmed', (tester) async {
+    tester.view.physicalSize = const Size(1200, 5000);
+    addTearDown(tester.view.reset);
+    final api = _FakeSettings(confirmed: true);
+    final auth = _SignedIn();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsApiProvider.overrideWithValue(api),
+          authProvider.overrideWith(() => auth),
+        ],
+        child: const MaterialApp(home: SettingsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Take a break'));
+    // The wallet does not answer here.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect((api.breaks, auth.signOuts), (0, 0));
+
+    await tester.tap(find.text('Take a break'));
+    // The wallet does not answer here.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Take a break').last);
+    await tester.pumpAndSettle();
+    expect((api.breaks, auth.signOuts), (1, 1));
   });
 
   for (final confirmed in [false, true]) {

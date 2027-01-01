@@ -108,10 +108,14 @@ export async function yourTurn(
     const last = new Map((await db.collection<Message>(COLLECTIONS.MESSAGES)
       .find({ _id: { $in: quiet.map((chat) => chat.lastMessageId!) } }).toArray())
       .map((message) => [String(message._id), message]));
+    // No hurry to answer someone who takes a break
+    const paused = new Set((await db.collection(COLLECTIONS.USERS)
+      .find({ _id: { $in: quiet.flatMap((chat) => chat.participants) }, pausedAt: { $exists: true } })
+      .project({ _id: 1 }).toArray()).map((user) => String(user._id)));
     const waiting = quiet.flatMap((chat): Waiting[] => {
       const message = last.get(String(chat.lastMessageId));
       const other = chat.participants.find((id) => !id.equals(viewer));
-      return message && other && message.senderId.equals(other) && message.type !== "call"
+      return message && other && !paused.has(String(other)) && message.senderId.equals(other) && message.type !== "call"
         && !message.deletedAt && message.moderationStatus === "approved" ? [{ chat, message, other }] : [];
     });
     if (!waiting.length) return [];
