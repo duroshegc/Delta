@@ -384,7 +384,7 @@ describe("learned ranking", () => {
       assert.deepEqual(feed.candidates.map((c) => c.userId), [String(safe)]);
     }
     const matching = new MatchingService(db as any);
-    for (const member of [a, b]) await assert.rejects(matching.sendLike(viewer, member, "like"), /interaction is blocked/);
+    for (const member of [a, b]) await assert.rejects(matching.sendLike(viewer, member, "like"), /Profile not found/);
     assert.equal(await db.collection(COLLECTIONS.MATCHES).countDocuments(), 0);
   });
 

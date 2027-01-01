@@ -500,7 +500,9 @@ export class LiveMatchService {
     if ((await this.peopleOnCalls([userId], now)).size) {
       throw new ConflictError("Finish your other call first");
     }
-    await new SafetyService(this.db).assertUsersCanInteract(userId, caller.userId);
+    const safety = new SafetyService(this.db);
+    if (await safety.areKeptApart(userId, caller.userId)) throw gone();
+    await safety.assertCanMatch(userId, caller.userId);
     // Either of them may have changed their profile since it rang.
     const [own, other] = await Promise.all([userId, caller.userId].map((id) =>
       this.profilesCollection.findOne({ userId: id, visibility: "active" })));
@@ -910,16 +912,17 @@ export class LiveMatchService {
     if (Date.now() - session.startedAt.getTime() > DECISION_WINDOW_MS) {
       throw new ConflictError("This call was too long ago");
     }
-    if (decision === "add") {
-      await new SafetyService(this.db).assertUsersCanInteract(userId, otherUserId);
-    }
+    const safety = new SafetyService(this.db);
+    if (decision === "add") await safety.assertCanMatch(userId, otherUserId);
 
     const updated = await this.sessionsCollection.findOneAndUpdate(
       { _id: session._id },
       { $set: { [`decisions.${userId.toString()}`]: decision } },
       { returnDocument: "after" },
     );
-    if (updated?.participants.every((id) => updated.decisions?.[id.toString()] === "add")) {
+    // After a block or report it looks as if the other person has not added them.
+    if (updated?.participants.every((id) => updated.decisions?.[id.toString()] === "add")
+      && !(await safety.areKeptApart(userId, otherUserId))) {
       await new MatchingService(this.db).matchAfterCall(userId, otherUserId);
     }
     return this.getConnection(userId, sessionId);

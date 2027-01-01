@@ -67,6 +67,14 @@ describe("your turn", () => {
     assert.ok(turn.answeredAt && turn.wentOnAt);
   });
 
+  it("counts calling back as an answer", async () => {
+    const { at, me, others: [ben], chats: [chat], write, service, turns } = await setUp();
+    await write(ben!, chat!, 2 * DAY);
+    assert.equal((await turns()).length, 1);
+    await service.recordCall(await at(COLLECTIONS.CONVERSATIONS).findOne({ _id: chat }), me, "call-back");
+    assert.ok((await at(COLLECTIONS.CHAT_TURNS).findOne({ conversationId: chat })).answeredAt);
+  });
+
   it("gives up after three days", async () => {
     const { others: [ben], chats: [chat], write, turns } = await setUp();
     await write(ben!, chat!, 2 * DAY);

@@ -98,6 +98,7 @@ up to 16 active matches, 32 likes and 24 passes. Positive evidence halves in wei
 every 30 days. A topic needs three passes to count against it, and positive interests
 take precedence. The final selection penalizes repeated combinations of topics.
 Blocks and reports in either direction exclude a pair from discovery, likes, live search and post-call adds.
+Nobody is told: a like gets "Profile not found", and an add after a call looks as if the other person has not answered.
 
 Collaborative ranking samples up to 600 recent likes on known profiles, then checks
 up to 32 active neighbors with at least two overlapping choices. Three distinct

@@ -87,11 +87,13 @@ export class MatchingService {
     if (!targetProfile) {
       throw new NotFoundError("Profile");
     }
-    await new SafetyService(this.db).assertUsersCanInteract(fromUserId, toUserId);
-    // The deck may be older than someone's dealbreakers. Say no more than for a hidden profile.
-    if (!meetsDealbreakers(discoveryParty(fromProfile, now), discoveryParty(targetProfile, now))) {
+    const safety = new SafetyService(this.db);
+    // The deck may be older than a report or someone's dealbreakers. Say no more than for a hidden profile.
+    if (await safety.areKeptApart(fromUserId, toUserId)
+      || !meetsDealbreakers(discoveryParty(fromProfile, now), discoveryParty(targetProfile, now))) {
       throw new NotFoundError("Profile");
     }
+    await safety.assertCanMatch(fromUserId, toUserId);
 
     const existingMatch = await this.matchesCollection.findOne({
       participantKey: buildParticipantKey(fromUserId, toUserId),

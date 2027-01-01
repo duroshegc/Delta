@@ -499,6 +499,8 @@ export class ChatService {
       text,
       now,
     );
+    // Calling back is an answer too, though not a message to learn from.
+    await noteTurn(this.db, conversation._id, callerId, now);
   }
 
   private async getCall(sessionId: string): Promise<MessageListItem["call"]> {

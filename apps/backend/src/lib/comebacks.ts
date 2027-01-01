@@ -6,10 +6,12 @@ import { COLLECTIONS } from "../types/database";
 import type { Like, Match } from "../types/matching";
 import type { Profile } from "../types/profile";
 import { DAY_MS, dayOf } from "./activity";
+import { discoveryParty, meetsDealbreakers } from "./dealbreakers";
 import { runEvery } from "./jobs";
 import { powerHourAt, type PowerHour } from "./power-hour";
 import { PushService, type PushNotification } from "./push-service";
 import { clearlyLower } from "./ranking-model";
+import { SafetyService } from "./safety-service";
 import type { ActiveDay } from "./reminder-timing";
 
 /**
@@ -128,7 +130,8 @@ export function invitation(reason: Reason, count: number): PushNotification {
 /** The same member is always in the same group. */
 const inControl = (userId: ObjectId) => parseInt(String(userId).slice(-4), 16) % 10 === 7;
 
-/** What is waiting for someone. Nothing from people who are gone, blocked, or may be scammers. */
+/** What is waiting for someone. Nothing from people who are gone, blocked, or may be scammers,
+ * and no likes that Discovery would not show them. */
 async function waitingFor(
   db: Db, userId: ObjectId, lastHere: Date, wants: (reason: Reason) => boolean, now: Date,
 ): Promise<{ reason: Reason; count: number } | null> {
@@ -151,16 +154,21 @@ async function waitingFor(
   if (!found.length) return null;
 
   const people = { $in: found.map(({ from }) => from) };
-  const [users, profiles, suspects] = await Promise.all([
+  const [users, profiles, suspects, own, apart] = await Promise.all([
     db.collection(COLLECTIONS.USERS).find({ _id: people, status: "active" }).project({ _id: 1 }).toArray(),
     // A like from someone who left themselves leads nowhere.
     db.collection<Profile>(COLLECTIONS.PROFILES)
       .find({ userId: people, visibility: "active", lastActiveAt: { $gte: new Date(now.getTime() - 14 * DAY_MS) } })
-      .project({ userId: 1 }).toArray(),
+      .toArray(),
     db.collection(COLLECTIONS.SCAM_RISKS).find({ userId: people, open: true }).project({ userId: 1 }).toArray(),
+    likes.length ? db.collection<Profile>(COLLECTIONS.PROFILES).findOne({ userId }) : null,
+    likes.length ? new SafetyService(db).pairingExclusions(userId) : [],
   ]);
   const active = new Set(users.map((user) => String(user._id)));
-  const here = new Set(profiles.map((profile) => String(profile.userId)));
+  const party = own && discoveryParty(own, now);
+  const here = new Set(profiles.filter((profile) => party && meetsDealbreakers(party, discoveryParty(profile, now)))
+    .map((profile) => String(profile.userId)));
+  for (const id of apart) here.delete(String(id));
   const not = new Set([
     ...suspects.map((risk) => String(risk.userId)),
     ...blocks.flatMap((block) => [String(block.blockerUserId), String(block.blockedUserId)]),

@@ -185,8 +185,11 @@ export class SafetyService {
     return { deleted: result.deletedCount > 0 };
   }
 
-  async assertUsersCanInteract(userA: ObjectId, userB: ObjectId): Promise<void> {
-    // A report may have arrived since the deck was served or the phone rang.
+  /**
+   * Whether one of them blocked or reported the other, maybe since the deck was
+   * served or the phone rang. Never say so: it tells someone they were reported.
+   */
+  async areKeptApart(userA: ObjectId, userB: ObjectId): Promise<boolean> {
     const [blocked, reported] = await Promise.all([
       this.blocks.findOne({ $or: [
         { blockerUserId: userA, blockedUserId: userB },
@@ -197,10 +200,10 @@ export class SafetyService {
         { reporterUserId: userB, reportedUserId: userA },
       ] }, { projection: { _id: 1 } }),
     ]);
-    if (blocked || reported) {
-      throw new AuthorizationError("This interaction is blocked");
-    }
+    return Boolean(blocked || reported);
+  }
 
+  async assertCanMatch(userA: ObjectId, userB: ObjectId): Promise<void> {
     const [scoreA, scoreB] = await Promise.all([
       this.getTrustScore(userA),
       this.getTrustScore(userB),

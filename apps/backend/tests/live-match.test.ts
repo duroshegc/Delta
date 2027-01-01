@@ -107,7 +107,7 @@ describe("surprise calls", () => {
     await service.getStatus(users.alice, ticketId);
     assert.ok(await ringsBob(service, users.bob, ticketId));
     await db.collection(COLLECTIONS.REPORTS).insertOne({ reporterUserId: users.alice, reportedUserId: users.bob });
-    await assert.rejects(service.answerSurprise(users.bob, ticketId), /interaction is blocked/);
+    await assert.rejects(service.answerSurprise(users.bob, ticketId), /no longer waiting/);
     assert.equal(await db.collection(COLLECTIONS.LIVE_SESSIONS).countDocuments(), 0);
   });
 
@@ -748,6 +748,22 @@ describe("staying in touch after a call", () => {
     assert.equal(matchId, match._id.toString());
     assert.equal(db.collection(COLLECTIONS.CONVERSATIONS).docs[0]!.status, "active");
   });
+
+  for (const [what, collection, row] of [
+    ["reported", COLLECTIONS.REPORTS, (by: ObjectId, who: ObjectId) => ({ reporterUserId: by, reportedUserId: who })],
+    ["blocked", COLLECTIONS.BLOCKS, (by: ObjectId, who: ObjectId) => ({ blockerUserId: by, blockedUserId: who })],
+  ] as const) {
+    it(`does not match or tell someone who was ${what} during the call`, async () => {
+      const { db, users, service, session } = await talk();
+      await db.collection(collection).insertOne(row(users.bob, users.alice));
+      // The same answer as when the other person has not chosen yet.
+      const unanswered = { decision: "add", matchId: null };
+      assert.deepEqual(await service.decide(users.alice, session.sessionId, "add"), unanswered);
+      assert.deepEqual(await service.decide(users.bob, session.sessionId, "add"), unanswered);
+      assert.deepEqual(await service.decide(users.alice, session.sessionId, "add"), unanswered);
+      assert.equal(db.collection(COLLECTIONS.MATCHES).docs.length, 0);
+    });
+  }
 
   it("does nothing when one skips", async () => {
     const { db, users, service, session } = await talk();
