@@ -269,6 +269,24 @@ export type AdminReport = {
       media?: Array<{ url: string; mediaType: MediaReviewItem["mediaType"] }>;
     }>;
   };
+  /** Passed on to the CyberTipline of NCMEC */
+  ncmec?: { number: string; at: string };
+  /** What was deleted since, kept for this report */
+  kept?: {
+    account?: {
+      name?: string;
+      email?: string;
+      phone?: string;
+      dateOfBirth?: string;
+      gender?: string;
+      place: string;
+      bio?: string;
+      prompts?: Array<{ question: string; answer: string }>;
+      joinedAt?: string;
+      deletedAt: string;
+    };
+    media: Array<{ url: string; mediaType: MediaReviewItem["mediaType"]; keptAt: string }>;
+  };
   timeline: HistoryEntry[];
   notes: InternalNote[];
   slaDueAt: string;

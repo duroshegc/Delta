@@ -378,6 +378,8 @@ function normalizeReport(report: BackendReport): AdminReport {
     description: report.description || "",
     evidenceMediaIds: report.evidenceMediaIds || [],
     context: { messages: [], ...report.context },
+    ncmec: report.ncmec,
+    kept: report.kept,
     timeline: normalizeHistory(report.timeline),
     notes: report.notes || [],
     slaDueAt: report.slaDueAt || "",
@@ -497,7 +499,7 @@ export const adminApi = {
     request<unknown>(`/admin/users/${id}/warnings`, { method: "POST", body: JSON.stringify({ body }) }),
   decideAppeal: (id: string, body: { decision: "approved" | "rejected"; answer: string }) =>
     request<unknown>(`/admin/appeals/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  actOnReport: (id: string, body: { action: string; reason: string }) =>
+  actOnReport: (id: string, body: { action: string; reason: string; number?: string }) =>
     request<unknown>(`/admin/reports/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   decideScam: (userId: string, body: { isScam: boolean; reason: string }) =>
     request<unknown>(`/admin/scam-risks/${userId}`, { method: "POST", body: JSON.stringify(body) }),

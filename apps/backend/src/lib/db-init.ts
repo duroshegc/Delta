@@ -234,7 +234,14 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { status: 1 } },
       { key: { createdAt: 1 } },
       { key: { status: 1, severity: 1 } },
+      { key: { "context.conversationId": 1 }, sparse: true },
+      { key: { evidenceMediaIds: 1 } },
     ]);
+
+    // What reports are about, after the member deleted it
+    await ensureCollection(db, COLLECTIONS.KEPT_MEDIA);
+    await createIndexes(db, COLLECTIONS.KEPT_MEDIA, [{ key: { userId: 1 } }]);
+    await ensureCollection(db, COLLECTIONS.KEPT_ACCOUNTS);
 
     // Blocks Collection
     await ensureCollection(db, COLLECTIONS.BLOCKS);

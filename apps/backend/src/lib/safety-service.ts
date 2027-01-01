@@ -1,6 +1,6 @@
 import { ObjectId, type Collection, type Db } from "mongodb";
 import { COLLECTIONS } from "../types/database";
-import type { Message } from "../types/chat";
+import type { Conversation, Message } from "../types/chat";
 import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
 import type {
@@ -81,6 +81,13 @@ export class SafetyService {
 
     const now = new Date();
     const severity = SEVERITY_BY_CATEGORY[input.category];
+    const context = { ...input.context };
+    // From a profile or a call the app does not say so, but a chat of the two belongs to it.
+    if (!context.conversationId) {
+      const chat = await this.db.collection<Conversation>(COLLECTIONS.CONVERSATIONS)
+        .findOne({ participants: { $all: [input.reporterUserId, input.reportedUserId] } });
+      if (chat) context.conversationId = chat._id;
+    }
     const [reporterEstablished, phones] = await Promise.all([
       this.isEstablished(input.reporterUserId, now),
       this.phones.find({ userId: input.reporterUserId }).toArray(),
@@ -95,7 +102,7 @@ export class SafetyService {
       evidenceMediaIds: input.evidenceMediaIds,
       reporterEstablished,
       reporterPhones: phones.map((phone) => phone.phoneId),
-      context: input.context,
+      context,
       createdAt: now,
       updatedAt: now,
     } as Report);
@@ -112,8 +119,8 @@ export class SafetyService {
     } as ModerationCase);
     const moderationCase = (await this.cases.findOne({ _id: caseResult.insertedId }))!;
     const trustScore = await this.recalculateTrustScore(input.reportedUserId);
-    if (input.context?.conversationId) {
-      await this.reviewChatMedia(input.context.conversationId, input.reportedUserId, now);
+    if (context.conversationId) {
+      await this.reviewChatMedia(context.conversationId, input.reportedUserId, now);
     }
 
     return { report, case: moderationCase, trustScore };

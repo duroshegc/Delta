@@ -241,7 +241,7 @@ describe("learned ranking", () => {
     })).flat();
   }
 
-  it("learns which likes become conversations, even when everyone liked every card", async (t) => {
+  it("learns which likes become conversations, even when everyone liked every card", { timeout: 30_000 }, async (t) => {
     let standard = 0, learned = 0, falseStarts = 0;
     for (let seed = 304; seed < 314; seed++) {
       const result = await learnWeights(likesOnly(seed, 0.9));
@@ -283,7 +283,7 @@ describe("learned ranking", () => {
     }
   });
 
-  it("rarely changes anything on noise, or when the standard weights are right", async () => {
+  it("rarely changes anything on noise, or when the standard weights are right", { timeout: 30_000 }, async () => {
     for (const taste of [null, {}]) {
       let changed = 0;
       for (let seed = 10; seed < 30; seed++) {

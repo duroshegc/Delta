@@ -3,7 +3,8 @@ import { COLLECTIONS } from "../types/database";
 import type { Like } from "../types/matching";
 import type { Media } from "../types/media";
 import type { Profile } from "../types/profile";
-import type { AuditLog, ModerationCase, Report, StaffNote, TrustScore } from "../types/safety";
+import type { AuditLog, KeptAccount, KeptMedia, ModerationCase, Report, StaffNote, TrustScore } from "../types/safety";
+import { mustKeep } from "./evidence";
 import { hashPassword } from "./password";
 import { planOf } from "./plans";
 import { byPerson, SafetyService } from "./safety-service";
@@ -21,7 +22,7 @@ export type AdminRole =
   | "finance"
   | "analyst";
 
-export type ReportAction = "assign" | "escalate" | "resolve" | "dismiss" | "suspend_user";
+export type ReportAction = "assign" | "escalate" | "resolve" | "dismiss" | "suspend_user" | "sent_to_ncmec";
 
 export const MODERATOR_ROLES: AdminRole[] = [
   "super_admin",
@@ -157,26 +158,38 @@ export class AdminService {
       ...cases.flatMap(staffOf),
     ]);
     const nameOf = (id?: ObjectId) => (id && names.get(id.toString())) || "";
+    const reportedIds = reports.map((report) => report.reportedUserId);
+    const [keptAccounts, keptMedia] = withMessages ? await Promise.all([
+      this.db.collection<KeptAccount>(COLLECTIONS.KEPT_ACCOUNTS).find({ _id: { $in: reportedIds } }).toArray(),
+      this.db.collection<KeptMedia>(COLLECTIONS.KEPT_MEDIA).find({ $or: [
+        { userId: { $in: reportedIds } },
+        { _id: { $in: reports.flatMap((report) => report.evidenceMediaIds ?? []) } },
+      ] }).toArray(),
+    ]) : [[], []];
+    for (const { _id, name } of keptAccounts) if (name) names.set(String(_id), `${name} (deleted account)`);
 
     return Promise.all(
       reports.map(async (report: Report) => {
         const item = caseOf.get(report._id.toString());
         const conversationId = report.context?.conversationId;
-        const messages =
-          withMessages && conversationId
-            ? await this.db
-                .collection(COLLECTIONS.MESSAGES)
-                .find({ conversationId })
-                .sort({ createdAt: -1 })
-                .limit(20)
-                .toArray()
-            : withMessages
-              ? await this.commentFrom(report)
-              : [];
-        const attached = await this.db
-          .collection<Media>(COLLECTIONS.MEDIA)
-          .find({ _id: { $in: messages.flatMap((message) => message.mediaIds ?? []) } })
-          .toArray();
+        const chat = withMessages && conversationId
+          ? await this.db
+              .collection(COLLECTIONS.MESSAGES)
+              .find({ conversationId })
+              .sort({ createdAt: -1 })
+              .limit(20)
+              .toArray()
+          : [];
+        const comments = withMessages
+          ? await this.commentFrom(report, keptAccounts.find((account) => account._id.equals(report.reportedUserId)))
+          : [];
+        // A comment can be the first message of their chat too.
+        const messages: any[] = [
+          ...chat, ...comments.filter(({ comment }) => !chat.some((message) => message.text === comment)),
+        ];
+        const sent = { _id: { $in: messages.flatMap((message) => message.mediaIds ?? []) } };
+        const attached = (await Promise.all([COLLECTIONS.MEDIA, COLLECTIONS.KEPT_MEDIA]
+          .map((name) => this.db.collection<Media>(name).find(sent).toArray()))).flat();
         const attachedTo = (message: any) =>
           attached.filter((item) => (message.mediaIds ?? []).some((id: ObjectId) => id.equals(item._id)));
         return {
@@ -208,6 +221,9 @@ export class AdminService {
               createdAt: message.createdAt,
             })),
           },
+          ncmec: report.ncmec,
+          kept: withMessages && mustKeep(report)
+            ? describeKept(report, keptAccounts, keptMedia) : undefined,
           timeline: historyOf(item, nameOf),
           createdAt: report.createdAt,
           updatedAt: report.updatedAt,
@@ -216,13 +232,18 @@ export class AdminService {
     );
   }
 
-  /** What the reported member wrote about a photo of the reporter, before they had a chat. */
-  private async commentFrom(report: Report): Promise<any[]> {
+  /** What the reported member wrote about a photo of the reporter. */
+  private async commentFrom(report: Report, kept?: KeptAccount): Promise<any[]> {
+    if (kept) {
+      return kept.comments.filter((comment) => comment.toUserId.equals(report.reporterUserId)).map((comment) => ({
+        senderId: kept._id, comment: comment.text, text: `About a photo: ${comment.text}`, createdAt: comment.createdAt,
+      }));
+    }
     const likes = await this.db.collection<Like>(COLLECTIONS.LIKES)
       .find({ fromUserId: report.reportedUserId, toUserId: report.reporterUserId, comment: { $exists: true } })
       .toArray();
     return likes.map((like) => ({
-      senderId: like.fromUserId, text: `About a photo: ${like.comment!.text}`, createdAt: like.createdAt,
+      senderId: like.fromUserId, comment: like.comment!.text, text: `About a photo: ${like.comment!.text}`, createdAt: like.createdAt,
     }));
   }
 
@@ -513,6 +534,8 @@ export class AdminService {
     reportId: ObjectId;
     action: ReportAction;
     reason: string;
+    /** Of the CyberTipline report, for `sent_to_ncmec` */
+    number?: string;
   }) {
     const reports = this.db.collection<Report>(COLLECTIONS.REPORTS);
     const report = await reports.findOne({ _id: input.reportId });
@@ -530,13 +553,16 @@ export class AdminService {
 
     const now = new Date();
     const closes = input.action !== "assign" && input.action !== "escalate";
-    const severity = input.action === "escalate" ? { severity: "critical" as const } : {};
+    const toNcmec = input.action === "sent_to_ncmec";
+    if (toNcmec && !input.number) throw new ValidationError("Enter the number of the CyberTipline report");
+    const severity = input.action === "escalate" || toNcmec ? { severity: "critical" as const } : {};
     await reports.updateOne(
       { _id: report._id },
       {
         $set: {
           status: input.action === "dismiss" ? "dismissed" : closes ? "resolved" : "in_review",
           ...severity,
+          ...(toNcmec ? { ncmec: { number: input.number!, at: now } } : {}),
           updatedAt: now,
         },
       },
@@ -572,7 +598,7 @@ export class AdminService {
       action: `moderation.report.${input.action}`,
       resourceType: "report",
       resourceId: report._id.toString(),
-      metadata: { reason: input.reason },
+      metadata: { reason: input.reason, ...(toNcmec ? { number: input.number } : {}) },
     });
     return (await reports.findOne({ _id: report._id }))!;
   }
@@ -755,6 +781,22 @@ const staffOf = (item: ModerationCase) => [
   item.assignedTo,
   ...(item.history ?? []).map((entry) => entry.actorId),
 ];
+
+/** What was put away when someone deleted it. Only for moderators. */
+function describeKept(report: Report, accounts: KeptAccount[], media: KeptMedia[]) {
+  const account = accounts.find((item) => item._id.equals(report.reportedUserId));
+  const attached = new Set((report.evidenceMediaIds ?? []).map(String));
+  const files = media.filter((item) => item.userId.equals(report.reportedUserId) || attached.has(String(item._id)));
+  if (!account && !files.length) return undefined;
+  return {
+    account: account && {
+      name: account.name, email: account.email, phone: account.phone, dateOfBirth: account.dateOfBirth,
+      gender: account.gender, place: [account.city, account.country].filter(Boolean).join(", "),
+      bio: account.bio, prompts: account.prompts, joinedAt: account.joinedAt, deletedAt: account.deletedAt,
+    },
+    media: files.map((item) => ({ url: linksTo(item).url, mediaType: item.mediaType, keptAt: item.keptAt })),
+  };
+}
 
 const historyOf = (item: ModerationCase | undefined, nameOf: (id?: ObjectId) => string) =>
   (item?.history ?? [])

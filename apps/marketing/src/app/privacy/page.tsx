@@ -85,6 +85,7 @@ export default function PrivacyPage() {
       <ul>
         <li>Account, profile, photos, messages, likes and matches: until you delete them or your account. Passes: 30 days.</li>
         <li>Messages you unsend: they disappear from the chat at once. We keep them for up to 30 days, or as long as a report about the chat, so that people cannot hide abuse.</li>
+        <li>If someone reports you, you cannot remove what the report is about. What you delete is gone for other members at once, but our safety team keeps a locked copy until 30 days after the report is settled. We delete it within a day if we dismiss the report. If we had to report something to the National Center for Missing &amp; Exploited Children (NCMEC), we keep it for a year after that, as US law requires.</li>
         <li>Verification video: until the check is done.</li>
         <li>What we suggested to you: 60 days. The days you used the app: 100 days.</li>
         <li>The random number for your phone: one year after you last used it. On reports you made, as long as the report.</li>
@@ -98,7 +99,7 @@ export default function PrivacyPage() {
       <h2>Deleting your account</h2>
       <p>
         In the app, open Settings and tap Delete account. Without the app, use our <Link href="/delete-account">account deletion page</Link>,
-        which also lists the little that we keep.
+        which also lists the little that we keep, and what we keep for longer if you were reported.
       </p>
 
       <h2>Your choices and rights</h2>

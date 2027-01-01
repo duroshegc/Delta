@@ -28,6 +28,7 @@ import { startDailyPicks } from "./lib/daily-picks";
 import { startTurnTraining } from "./lib/your-turn";
 import { startComebacks } from "./lib/comebacks";
 import { startUnsentPurge } from "./lib/chat-service";
+import { startEvidencePurge } from "./lib/evidence";
 import { startScamChecks } from "./lib/scam-risk";
 import { startStoreChecks } from "./lib/subscription-service";
 import { recordRequest } from "./lib/request-metrics";
@@ -257,6 +258,7 @@ async function startServer() {
     startComebacks(getDatabase());
     startScamChecks(getDatabase());
     startUnsentPurge(getDatabase());
+    startEvidencePurge(getDatabase());
     startStoreChecks(getDatabase());
 
     // Start server
