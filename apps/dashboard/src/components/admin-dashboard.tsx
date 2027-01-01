@@ -1517,6 +1517,14 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
             trials={[["Discovery", "Swipes that lead to a real chat", ranking.discovery.bestPhoto]]}
           />
         )}
+        {ranking.reminders && (
+          <TrialPanel
+            title="Reminder times"
+            subtitle="Sends the first Power Hour reminder when each member usually opens Delta"
+            before={[["Members with a habit, reminded", formatNumber(ranking.reminders.members)]]}
+            trials={[["Reminders", "Came to Power Hour", ranking.reminders]]}
+          />
+        )}
         {ranking.chatStarters && (
           <TrialPanel
             title="Chat starters"
@@ -1893,7 +1901,9 @@ function TrialPanel({ title, subtitle, trials, before = [], after = [] }: {
     return [
       [name, { waiting: "Off until it predicts better than chance", on: "On", stopped: "Off: members did worse with it" }[status]],
       [`${good}: with / without`, versus(used.goodRate, control.goodRate)],
-      [`${name}, blocked or reported: with / without`, versus(used.badRate, control.badRate)],
+      ...(name === "Reminders" ? [] : [
+        [`${name}, blocked or reported: with / without`, versus(used.badRate, control.badRate)] as [string, string],
+      ]),
     ];
   });
   return (

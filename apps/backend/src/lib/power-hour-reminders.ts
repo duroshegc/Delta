@@ -1,7 +1,8 @@
 /**
  * Tells people about Power Hour on their phones: a few hours before, ten minutes
  * before, and when it starts. Only the last one makes a sound, and each replaces
- * the one before it, so there is never more than one on a phone.
+ * the one before it, so there is never more than one on a phone. Members with a
+ * habit get the first at the hour they usually come; see reminder-timing.ts.
  *
  * Phones do not show these while the app is open. The app has its own alert.
  */
@@ -12,6 +13,7 @@ import { COLLECTIONS } from "../types/database";
 import { currentPowerHour } from "./live-match-service";
 import type { PowerHour } from "./power-hour";
 import { PushService, type PushNotification } from "./push-service";
+import { EARLIEST, planReminders, timingResult, type ReminderPlan } from "./reminder-timing";
 
 const MINUTE = 60_000;
 /** Kept in step with power_hour_alert.dart */
@@ -24,6 +26,7 @@ type Stage = (typeof REMINDERS)[number]["stage"];
 
 /** After a restart: better not at all than this late. */
 const LATE = 3 * MINUTE;
+const PLAN_LATE = 20 * MINUTE;
 const CHECK_EVERY = 20_000;
 /** Phones where nobody opened the app for this long are left alone. */
 const DORMANT = 14 * 24 * 60 * MINUTE;
@@ -81,17 +84,8 @@ export function reminder(stage: Stage, hour: PowerHour, now: Date, utcOffset: nu
   };
 }
 
-/** Sends what is due. Safe on several servers: one of them claims each reminder. */
-export async function sendPowerHourReminders(
-  db: Db,
-  push = new PushService(db),
-  hour = currentPowerHour(),
-  now = new Date(),
-): Promise<number> {
-  const stage = push.enabled ? dueReminder(hour, now) : null;
-  if (!hour || !stage) return 0;
-
-  const _id = `${hour.startsAt.toISOString()}:${stage}`;
+/** True for one server, once. */
+async function claimStage(db: Db, _id: string, now: Date): Promise<boolean> {
   try {
     const before = await db
       .collection<{ _id: string; createdAt: Date }>(COLLECTIONS.POWER_HOUR_REMINDERS)
@@ -100,18 +94,23 @@ export async function sendPowerHourReminders(
         { $setOnInsert: { createdAt: now } },
         { upsert: true, returnDocument: "before" },
       );
-    if (before) return 0;
+    return !before;
   } catch (error: any) {
-    if (error?.code === 11000) return 0;
+    if (error?.code === 11000) return false;
     throw error;
   }
+}
 
-  let sent = 0;
+/** Phones that may be reminded at this moment, a batch at a time. */
+async function* reachable(
+  db: Db, push: PushService, hour: PowerHour, now: Date, at: Date, only: object = {},
+) {
   let last: ObjectId | undefined;
   while (true) {
     const devices = await db
       .collection(COLLECTIONS.DEVICES)
       .find({
+        ...only,
         ...(last ? { _id: { $gt: last } } : {}),
         updatedAt: { $gte: new Date(now.getTime() - DORMANT) },
         // Apps from before Power Hour do not send it.
@@ -120,11 +119,11 @@ export async function sendPowerHourReminders(
       .sort({ _id: 1 })
       .limit(BATCH)
       .toArray();
-    if (!devices.length) break;
+    if (!devices.length) return;
     last = devices.at(-1)!._id;
 
     const awake = devices.filter(
-      ({ utcOffset }) => !atNight(now, utcOffset) && !atNight(hour.startsAt, utcOffset),
+      ({ utcOffset }) => !atNight(at, utcOffset) && !atNight(hour.startsAt, utcOffset),
     );
     const users = await db
       .collection(COLLECTIONS.USERS)
@@ -134,17 +133,113 @@ export async function sendPowerHourReminders(
     const wanted = new Set(
       users.filter((user) => push.wants(user, "powerHour")).map((user) => String(user._id)),
     );
-    const to = awake.filter((device) => wanted.has(String(device.userId)));
-    for (let i = 0; i < to.length; i += AT_ONCE) {
-      const results = await Promise.allSettled(
-        to.slice(i, i + AT_ONCE).map((device) =>
-          push.deliver(device, reminder(stage, hour, now, device.utcOffset)),
-        ),
-      );
-      sent += results.filter((result) => result.status === "fulfilled" && result.value).length;
-    }
+    yield awake.filter((device) => wanted.has(String(device.userId)));
+  }
+}
+
+async function deliverAll(
+  push: PushService, devices: Record<string, any>[], stage: Stage, hour: PowerHour, now: Date,
+): Promise<number> {
+  let sent = 0;
+  for (let i = 0; i < devices.length; i += AT_ONCE) {
+    const results = await Promise.allSettled(
+      devices.slice(i, i + AT_ONCE).map((device) =>
+        push.deliver(device, reminder(stage, hour, now, device.utcOffset)),
+      ),
+    );
+    sent += results.filter((result) => result.status === "fulfilled" && result.value).length;
+  }
+  return sent;
+}
+
+/** Sends what is due. Safe on several servers: one of them claims each reminder. */
+export async function sendPowerHourReminders(
+  db: Db,
+  push = new PushService(db),
+  hour = currentPowerHour(),
+  now = new Date(),
+): Promise<number> {
+  const stage = push.enabled ? dueReminder(hour, now) : null;
+  if (!hour || !stage) return 0;
+  if (!(await claimStage(db, `${hour.startsAt.toISOString()}:${stage}`, now))) return 0;
+
+  let sent = 0;
+  for await (const devices of reachable(db, push, hour, now, now)) {
+    // Members with a habit get the early one at their own time.
+    const planned = new Set(stage !== "early" ? [] : (await db
+      .collection<ReminderPlan>(COLLECTIONS.REMINDER_PLANS)
+      .find({ _id: { $in: devices.map((device) => planId(hour, device.userId)) } })
+      .toArray()).map((plan) => String(plan.userId)));
+    sent += await deliverAll(push, devices.filter((device) => !planned.has(String(device.userId))), stage, hour, now);
   }
   logger.info({ stage, sent }, "Power Hour reminders sent");
+  return sent;
+}
+
+const planId = (hour: PowerHour, userId: ObjectId) => `${hour.startsAt.toISOString()}:${userId}`;
+
+/** Once per Power Hour, half a day ahead: decides who gets the early reminder at their own time. */
+export async function planEarlyReminders(
+  db: Db,
+  push = new PushService(db),
+  hour = currentPowerHour(),
+  now = new Date(),
+): Promise<number> {
+  if (!push.enabled || !hour) return 0;
+  const ahead = hour.startsAt.getTime() - now.getTime();
+  const usual = REMINDERS[0].before;
+  // Not close to the usual time, so that nobody is reminded twice.
+  if (ahead > EARLIEST * 60 * MINUTE || ahead < usual + 10 * MINUTE) return 0;
+  if (!(await claimStage(db, `${hour.startsAt.toISOString()}:plan`, now))) return 0;
+  if ((await timingResult(db, now)).stopped) return 0;
+
+  let planned = 0;
+  const seen = new Set<string>();
+  // Only those who would get it at the usual time too.
+  const usualTime = new Date(hour.startsAt.getTime() - usual);
+  for await (const devices of reachable(db, push, hour, now, usualTime)) {
+    const members = devices.filter(({ userId }) => !seen.has(String(userId)) && seen.add(String(userId)));
+    planned += await planReminders(db, hour, members.map(({ userId, utcOffset }) => ({
+      userId: userId as ObjectId,
+      allowed: (lead: number) => {
+        const at = hour.startsAt.getTime() - lead * 60 * MINUTE;
+        return at > now.getTime() && !atNight(new Date(at), utcOffset);
+      },
+    })));
+  }
+  logger.info({ planned }, "Power Hour reminders planned");
+  return planned;
+}
+
+/** Sends the early reminder to those whose own time has come. */
+export async function sendPlannedReminders(
+  db: Db,
+  push = new PushService(db),
+  hour = currentPowerHour(),
+  now = new Date(),
+): Promise<number> {
+  if (!push.enabled || !hour) return 0;
+  const plans = db.collection<ReminderPlan>(COLLECTIONS.REMINDER_PLANS);
+  const due = await plans
+    .find({
+      startsAt: hour.startsAt,
+      sendAt: { $lte: now, $gt: new Date(now.getTime() - PLAN_LATE) },
+      sentAt: { $exists: false },
+    })
+    .limit(BATCH)
+    .toArray();
+  let sent = 0;
+  for (let i = 0; i < due.length; i += AT_ONCE) {
+    const mine = await Promise.all(due.slice(i, i + AT_ONCE).map((plan) =>
+      plans.findOneAndUpdate({ _id: plan._id, sentAt: { $exists: false } }, { $set: { sentAt: now } })));
+    const userIds = mine.flatMap((plan) => plan?.userId ?? []);
+    if (!userIds.length) continue;
+    // They may have switched it off since it was planned.
+    for await (const devices of reachable(db, push, hour, now, now, { userId: { $in: userIds } })) {
+      sent += await deliverAll(push, devices, "early", hour, now);
+    }
+  }
+  if (sent) logger.info({ sent }, "Planned Power Hour reminders sent");
   return sent;
 }
 
@@ -154,6 +249,8 @@ export function startPowerHourReminders(db: Db): () => void {
     if (busy) return;
     busy = true;
     try {
+      await planEarlyReminders(db);
+      await sendPlannedReminders(db);
       await sendPowerHourReminders(db);
     } catch (error) {
       logger.warn({ error }, "Could not send Power Hour reminders");

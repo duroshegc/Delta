@@ -41,6 +41,7 @@ export const COLLECTIONS = {
   RANKING_MODELS: "ranking_models",
   CHAT_STARTERS: "chat_starters",
   POWER_HOUR_REMINDERS: "power_hour_reminders",
+  REMINDER_PLANS: "reminder_plans",
   DAILY_ACTIVITY: "daily_activity",
   STAFF_NOTES: "staff_notes",
   APPEALS: "appeals",

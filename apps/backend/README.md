@@ -278,6 +278,9 @@ A super like costs 3 delts (`agreedCost` on `POST /likes`) and one of the likes 
   `FCM_SERVICE_ACCOUNT_JSON` is set. Each replaces the last one and only the start makes a sound. They
   skip phones where it is between 22:00 and 9:00, now or when it starts, phones where the app was not
   opened for 14 days, and members who switched them off. While the app is open it shows its own alert.
+  Members who usually open Delta at another hour of the day get the first one then, up to 12 hours ahead
+  (`lib/reminder-timing.ts`). That takes five days of activity and a clear habit. It never adds a reminder. One in
+  ten keeps the usual time, the dashboard compares how many came to Power Hour, and it stops when fewer do.
 - `agreedCost` on a search is what the app showed. A search that would cost more is refused.
 - **Direct** calls go from one match to another, from their chat, for free. They ring for 45 seconds
   and leave an entry in the chat.

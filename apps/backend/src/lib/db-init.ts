@@ -1,5 +1,6 @@
 import { CARD_TTL_SECONDS } from "./ranking-model";
 import { OFFER_TTL_SECONDS } from "./chat-starters";
+import { PLAN_TTL_SECONDS } from "./reminder-timing";
 import { Db } from "mongodb";
 import type { IndexSpecification } from "mongodb";
 import { logger } from "../config";
@@ -334,6 +335,14 @@ export async function initializeDatabase(db: Db): Promise<void> {
     await ensureCollection(db, COLLECTIONS.POWER_HOUR_REMINDERS);
     await createIndexes(db, COLLECTIONS.POWER_HOUR_REMINDERS, [
       { key: { createdAt: 1 }, expireAfterSeconds: 7 * 24 * 60 * 60 },
+    ]);
+
+    // When to remind members with a habit of it
+    await ensureCollection(db, COLLECTIONS.REMINDER_PLANS);
+    await createIndexes(db, COLLECTIONS.REMINDER_PLANS, [
+      { key: { sendAt: 1 } },
+      { key: { userId: 1 } },
+      { key: { startsAt: 1 }, expireAfterSeconds: PLAN_TTL_SECONDS },
     ]);
 
     // One entry per member per day, for active users and retention
