@@ -199,6 +199,24 @@ export async function photoAsSquare(url: string, side: number): Promise<Buffer> 
   return sharp(opened.picture).resize(side, side, { fit: "fill" }).png().toBuffer();
 }
 
+/**
+ * Copies a file to where nobody finds it without a link that expires. Doing it
+ * twice gives the same file. Delete the old one afterwards.
+ */
+export async function moveToPrivate(fileId: string, mimeType: string): Promise<string> {
+  const target = getBucket();
+  const to = (key: string) => `private/${key.slice(key.indexOf("/") + 1)}`;
+  for (const key of fileId.endsWith(".jpg") ? [fileId, small(fileId)] : [fileId]) {
+    try {
+      await target.write(to(key), await target.read(key), { type: mimeType });
+    } catch (error) {
+      // Gone, or moved by another run. Nobody can open it then.
+      if (!isMissing(error)) throw error;
+    }
+  }
+  return to(fileId);
+}
+
 export async function deleteFile(fileId: string): Promise<void> {
   const target = getBucket();
   const keys = fileId.endsWith(".jpg") ? [fileId, small(fileId)] : [fileId];

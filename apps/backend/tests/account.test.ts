@@ -23,7 +23,7 @@ async function seed() {
     { _id: cleo, email: "cleo@example.com", status: "active" },
   );
   await add(COLLECTIONS.PROFILES, { userId: ada }, { userId: ben });
-  await add(COLLECTIONS.MEDIA, { userId: ada, fileId: "a1" }, { userId: ada, fileId: "a2" }, { userId: ben, fileId: "b1" });
+  await add(COLLECTIONS.MEDIA, { userId: ada, fileId: "a1", mediaType: "chat_image" }, { userId: ada, fileId: "a2", mediaType: "chat_image" }, { userId: ben, fileId: "b1", mediaType: "profile_image" });
   await add(COLLECTIONS.MATCHES, { participants: [ada, ben], status: "active" }, { participants: [ben, cleo], status: "active" });
   await add(COLLECTIONS.LIKES, { fromUserId: ada, toUserId: ben }, { fromUserId: ben, toUserId: ada }, { fromUserId: ben, toUserId: cleo });
   await add(

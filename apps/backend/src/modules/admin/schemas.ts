@@ -53,9 +53,11 @@ export const scamDecisionSchema = z.object({
 });
 
 export const adminReportActionSchema = z.object({
-  action: z.enum(["assign", "escalate", "resolve", "dismiss", "suspend_user"]),
+  action: z.enum(["assign", "escalate", "resolve", "dismiss", "suspend_user", "sent_to_ncmec"]),
   reason: z.string().min(3).max(500),
-});
+  /** What NCMEC gave it */
+  number: z.string().trim().regex(/^\d{4,20}$/, "Enter the number of the CyberTipline report, digits only").optional(),
+}).refine(({ action, number }) => action !== "sent_to_ncmec" || number, "Enter the number of the CyberTipline report");
 
 export const adminMessageSchema = z.object({ body: z.string().trim().min(3).max(2000) });
 

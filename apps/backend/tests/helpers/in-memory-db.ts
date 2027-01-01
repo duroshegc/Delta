@@ -218,6 +218,8 @@ function matches(doc: Document, query: Document): boolean {
             return (actual !== undefined) === value;
           case "$in":
             return Array.isArray(value) && value.some((item) => equals(actual, item));
+          case "$all":
+            return Array.isArray(value) && value.every((item) => equals(actual, item));
           case "$nin":
             return Array.isArray(value) && !value.some((item) => equals(actual, item));
           case "$ne":

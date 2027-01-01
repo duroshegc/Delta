@@ -3,6 +3,7 @@ import { Elysia, t } from "elysia";
 import { ObjectId } from "mongodb";
 import { getDatabase } from "../../config/database";
 import { logger } from "../../config/logger";
+import { keepIfReported } from "../../lib/evidence";
 import { checkNewPhoto } from "../../lib/scam-risk";
 import { AdminService, MODERATOR_ROLES } from "../../lib/admin-service";
 import { requireAuth, requireRole } from "../../middleware/auth";
@@ -361,8 +362,9 @@ export const mediaRoutes = new Elysia({ prefix: "/media" })
         throw new AuthorizationError("You can only delete your own media");
       }
 
-      // Delete the file
-      try {
+      // Delete the file, unless a report needs it. Either way it is gone for members.
+      const kept = await keepIfReported(db, media);
+      if (!kept) try {
         await deleteFile(media.fileId);
       } catch (error) {
         logger.error(

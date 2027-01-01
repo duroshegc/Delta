@@ -10,6 +10,7 @@ import { COLLECTIONS } from "../types/database";
 import type { Conversation } from "../types/chat";
 import type { Media } from "../types/media";
 import type { Report } from "../types/safety";
+import { keepAccount, keepIfReported } from "./evidence";
 import { ConflictError, NotFoundError } from "../utils/errors";
 import { requireRealEmail } from "./email-guard";
 
@@ -95,13 +96,15 @@ export class AccountService {
   /**
    * Removes everything that says who someone was. What stays is tied to an id
    * that no longer leads to a person: the delts ledger and call times, for the
-   * books, and reports with the chats they are about, for safety.
+   * books, and reports with the chats they are about, for safety. While a report
+   * about them needs it, moderators also keep who they were. See evidence.ts.
    */
   async erase(
     userId: ObjectId,
     deleteFile: (fileId: string) => Promise<void>,
   ): Promise<void> {
     const db = this.db;
+    const stay = new Set((await keepAccount(db, userId)).map(String));
     // First, so that the account is closed even if something below fails.
     await db.collection(COLLECTIONS.USERS).updateOne(
       { _id: userId },
@@ -118,14 +121,9 @@ export class AccountService {
     );
 
     const media = db.collection<Media>(COLLECTIONS.MEDIA);
-    const evidence = new Set(
-      (await db.collection<Report>(COLLECTIONS.REPORTS).find({ reporterUserId: userId }).toArray())
-        .flatMap((report) => report.evidenceMediaIds ?? [])
-        .map(String),
-    );
     for (const item of await media.find({ userId }).toArray()) {
-      if (evidence.has(item._id.toString())) continue;
       try {
+        if (await keepIfReported(db, item, new Date(), deleteFile)) continue;
         await deleteFile(item.fileId);
         await media.deleteOne({ _id: item._id });
       } catch (error) {
@@ -148,7 +146,7 @@ export class AccountService {
       ).map((report) => String(report.context?.conversationId)),
     );
     for (const conversation of conversations) {
-      if (reported.has(conversation._id.toString())) {
+      if (reported.has(conversation._id.toString()) || stay.has(conversation._id.toString())) {
         await db
           .collection(COLLECTIONS.CONVERSATIONS)
           .updateOne({ _id: conversation._id }, { $set: { status: "closed" } });

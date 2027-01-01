@@ -210,7 +210,7 @@ export const adminRoutes = new Elysia({ prefix: "/admin" })
     {
       beforeHandle: userRateLimit(RATE_LIMITS.ADMIN),
       params: t.Object({ id: t.String() }),
-      body: t.Object({ action: t.String(), reason: t.String() }),
+      body: t.Object({ action: t.String(), reason: t.String(), number: t.Optional(t.String()) }),
       detail: { tags: ["Admin"], summary: "Act on a report" },
     },
   )

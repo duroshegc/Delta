@@ -556,3 +556,15 @@ Accounts that signed in on the same phone count as one person. The app makes a r
 and sends it as `phoneId` when someone signs up, signs in or renews a session. It is kept in
 `member_phones` and on the reports themselves, so deleting an account does not undo it. Couples who
 share a phone count once too. Reinstalling the app on Android makes a new id.
+
+### Evidence
+
+Members cannot delete what a report is about. `src/lib/evidence.ts` keeps it when they delete a photo or
+their account: it is gone for everyone in the app at once, but the record moves to `kept_media`, who they
+were to `kept_accounts`, and the file to a private place. Moderators see it on the report, under "Kept
+after it was deleted". An hourly job deletes it 30 days after the report was settled, or at once when the
+report is dismissed.
+
+Child sexual abuse material has to be reported to NCMEC at https://report.cybertip.org. After that, choose
+"Reported to NCMEC" on the report and enter the number NCMEC gave. Everything about it then stays for a
+year, as US law asks (18 U.S.C. 2258A(h)), even when the member deletes their account.

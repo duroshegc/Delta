@@ -1,4 +1,6 @@
 import type { ObjectId } from "mongodb";
+import type { Media } from "./media";
+import type { ProfilePrompt } from "./profile";
 
 export type ReportCategory =
   | "harassment"
@@ -33,8 +35,39 @@ export interface Report {
     messageId?: ObjectId;
     liveSessionId?: string;
   };
+  /** Passed on to the CyberTipline of NCMEC, with the number they gave it */
+  ncmec?: { number: string; at: Date };
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** A file its owner deleted while a report needed it. Same id as it had before. See lib/evidence.ts */
+export interface KeptMedia extends Media {
+  keptFor: ObjectId[];
+  keptAt: Date;
+  /** Still to be deleted, from before it was locked away */
+  oldFileId?: string;
+}
+
+/** Who a reported member was who deleted their account. The id is that of the user. */
+export interface KeptAccount {
+  _id: ObjectId;
+  reportIds: ObjectId[];
+  name?: string;
+  email?: string;
+  phone?: string;
+  dateOfBirth?: Date;
+  gender?: string;
+  city?: string;
+  country?: string;
+  bio?: string;
+  prompts?: ProfilePrompt[];
+  joinedAt?: Date;
+  /** What they wrote about photos of those who reported them */
+  comments: Array<{ toUserId: ObjectId; text: string; createdAt: Date }>;
+  /** All their chats, after a report to NCMEC. Chats that were reported stay anyway. */
+  conversationIds: ObjectId[];
+  deletedAt: Date;
 }
 
 /** An account that signed in on a phone. The id is random, made by the app. */

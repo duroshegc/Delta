@@ -327,6 +327,21 @@ export function AdminDashboard() {
   }
 
   async function handleReportAction(reportId: string, action: string) {
+    if (action === "sent_to_ncmec") {
+      const answers = await ask({
+        title: "Reported to NCMEC",
+        text: "First report it at report.cybertip.org, and suspend the member here. Then enter the number NCMEC gave you. Everything about this report then stays for a year, as the law asks.",
+        confirm: "Save",
+        fields: [
+          { name: "number", label: "CyberTipline report number", min: 4, max: 20, hint: "Digits only" },
+          { name: "reason", label: "What was found", type: "textarea", min: 3, max: 500 },
+        ],
+      });
+      if (!answers) return;
+      await act("Reported to NCMEC: saved", () =>
+        adminApi.actOnReport(reportId, { action, reason: answers.reason, number: answers.number }));
+      return;
+    }
     const suspends = action === "suspend_user";
     const verb = suspends ? "Suspend" : capitalize(humanize(action));
     const reason = await askReason(suspends ? "Suspend the reported member" : `${verb} this report`, verb, { danger: suspends });
@@ -950,6 +965,29 @@ function MediaPlayer({ url, mediaType, by }: { url: string; mediaType: MediaRevi
   return <img className="media-full" src={url} alt={`Uploaded by ${by}`} />;
 }
 
+/** What a member deleted while this report needed it. Nobody else can see it any more. */
+function KeptEvidence({ kept: { account, media }, by }: { kept: NonNullable<AdminReport["kept"]>; by: string }) {
+  const rows: Array<[string, string | undefined]> = account ? [
+    ["Name", account.name],
+    ["Email", account.email],
+    ["Phone", account.phone],
+    ["Date of birth", account.dateOfBirth?.slice(0, 10)],
+    ["Gender", account.gender && humanize(account.gender)],
+    ["Place", account.place],
+    ["About them", account.bio],
+    ...(account.prompts ?? []).map((prompt): [string, string] => [prompt.question, prompt.answer]),
+    ["Joined", account.joinedAt && formatDate(account.joinedAt)],
+    ["Deleted their account", formatDate(account.deletedAt)],
+  ] : [];
+  return (
+    <>
+      <SectionTitle title="Kept after it was deleted" />
+      <InfoList rows={rows.filter((row): row is [string, string] => Boolean(row[1]))} />
+      {media.map((item) => <MediaPlayer key={item.url} url={item.url} mediaType={item.mediaType} by={by} />)}
+    </>
+  );
+}
+
 function ReportDetail({ report, role, onAction, onMessage, onOpenMember }: { report: AdminReport; role: AdminRole; onAction: (id: string, action: string) => void; onMessage: OnMessage; onOpenMember: (id: string) => void }) {
   return (
     <div className="panel detail-panel">
@@ -960,7 +998,7 @@ function ReportDetail({ report, role, onAction, onMessage, onOpenMember }: { rep
         <Badge label={`Priority ${report.priority}`} tone="accent" />
       </div>
       <SectionTitle title="People" />
-      <InfoList rows={[["Reporter", report.reporterName], ...(report.samePhone?.length ? [["Same phone, also reported", report.samePhone.join(", ")] as [string, string]] : []), ["Reported user", report.reportedName], ["Assigned", report.assignedTo || "Nobody yet"], ["Reported", formatDate(report.createdAt)]]} />
+      <InfoList rows={[["Reporter", report.reporterName], ...(report.samePhone?.length ? [["Same phone, also reported", report.samePhone.join(", ")] as [string, string]] : []), ["Reported user", report.reportedName], ["Assigned", report.assignedTo || "Nobody yet"], ["Reported", formatDate(report.createdAt)], ...(report.ncmec ? [["Reported to NCMEC", `${report.ncmec.number}, ${formatDate(report.ncmec.at)}`] as [string, string]] : [])]} />
       <SectionTitle title="Description" />
       <p className="body-copy">{report.description}</p>
       <SectionTitle title="Evidence" />
@@ -974,6 +1012,7 @@ function ReportDetail({ report, role, onAction, onMessage, onOpenMember }: { rep
           </Fragment>
         ))}
         </div>
+      {report.kept && <KeptEvidence kept={report.kept} by={report.reportedName} />}
       <SectionTitle title="What was done" />
       <div className="timeline">
         {report.timeline.map((entry, index) => <TimelineItem key={`${entry.createdAt}-${index}`} label={entry.label} detail={historyDetail(entry)} />)}
@@ -986,6 +1025,7 @@ function ReportDetail({ report, role, onAction, onMessage, onOpenMember }: { rep
         <ActionButton disabled={!canModerate(role)} icon={Ban} label="Suspend" onClick={() => onAction(report.id, "suspend_user")} tone="danger" />
         <ActionButton disabled={!canModerate(role)} icon={CheckCircle2} label="Resolve" onClick={() => onAction(report.id, "resolve")} />
         <ActionButton disabled={!canModerate(role)} icon={XCircle} label="Dismiss" onClick={() => onAction(report.id, "dismiss")} />
+        <ActionButton disabled={!canModerate(role)} icon={ShieldAlert} label="Reported to NCMEC" onClick={() => onAction(report.id, "sent_to_ncmec")} />
       </div>
     </div>
   );
