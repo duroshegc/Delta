@@ -6,6 +6,7 @@ import type { Like, Match, Pass } from "../types/matching";
 import type { Profile } from "../types/profile";
 import type { Block, ScamRisk } from "../types/safety";
 import { DAY_MS, dayOf } from "./activity";
+import { discoveryParty, meetsDealbreakers } from "./dealbreakers";
 import { interestSimilarities } from "./interest-model";
 import { runEvery } from "./jobs";
 import { languageSignal } from "./languages";
@@ -127,6 +128,7 @@ async function knownPairs(db: Db, ids: ObjectId[], now: Date) {
 async function optionsIn(db: Db, group: Profile[], now: Date): Promise<Option[]> {
   const { known, liked } = await knownPairs(db, group.map((profile) => profile.userId), now);
   const places = group.map((profile) => placeOf(profile, now));
+  const parties = group.map((profile) => discoveryParty(profile, now));
   const choices: { other: number; km: number }[][] = group.map(() => []);
   for (let a = 0; a < group.length; a++) {
     for (let b = a + 1; b < group.length && choices[a]!.length < MOST_OPTIONS; b++) {
@@ -134,7 +136,7 @@ async function optionsIn(db: Db, group: Profile[], now: Date): Promise<Option[]>
       if (choices[b]!.length >= MOST_OPTIONS || !suits(one, two) || !suits(two, one)) continue;
       const [[lonA, latA], [lonB, latB]] = [places[a]!, places[b]!];
       const km = calculateDistance(latA, lonA, latB, lonB);
-      if (km > Math.min(one.maxDistance, two.maxDistance)) continue;
+      if (km > Math.min(one.maxDistance, two.maxDistance) || !meetsDealbreakers(parties[a]!, parties[b]!)) continue;
       if (known.has(buildParticipantKey(one.userId, two.userId))) continue;
       choices[a]!.push({ other: b, km });
       choices[b]!.push({ other: a, km });
@@ -200,6 +202,7 @@ export async function makePicks(db: Db, now = new Date(), random = Math.random):
     .project<Profile>({
       userId: 1, gender: 1, lookingFor: 1, age: 1, ageRange: 1, maxDistance: 1, location: 1, destination: 1,
       travelUntil: 1, interests: 1, languages: 1, completionScore: 1, lastActiveAt: 1,
+      dateOfBirth: 1, intent: 1, dealbreakers: 1,
     }).toArray() : [];
   const members = profiles
     .filter((profile) => !suspects!.has(String(profile.userId)) && hasKnownLocation(profile.location))

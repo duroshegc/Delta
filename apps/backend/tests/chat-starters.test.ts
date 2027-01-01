@@ -118,7 +118,7 @@ describe("chat starters", () => {
     const add = async (arm: StarterOffer["arm"], bothWrote: boolean, days: number, extra: Partial<StarterOffer> = {}) => {
       const [viewer, other, matchId] = [new ObjectId(), new ObjectId(), new ObjectId()];
       await db.collection(COLLECTIONS.MATCHES).insertOne({
-        _id: matchId, participantKey: String(matchId), writers: bothWrote ? [viewer, other] : [viewer],
+        _id: matchId, participantKey: String(matchId), messageAuthors: bothWrote ? [viewer, other] : [viewer],
       });
       const shownAt = new Date(now.getTime() - days * DAY);
       await db.collection(COLLECTIONS.CHAT_STARTERS).insertOne({

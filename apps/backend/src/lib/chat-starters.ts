@@ -6,7 +6,7 @@ import type { Match } from "../types/matching";
 import type { Profile } from "../types/profile";
 import { DAY_MS } from "./activity";
 import { interestKey } from "./interest-model";
-import { brokenPairs, clearlyLower } from "./ranking-model";
+import { brokenPairs, clearlyLower, MemberRates } from "./ranking-model";
 import { INTEREST_GROUPS } from "./related-interests";
 import { beta } from "./sampling";
 
@@ -196,27 +196,29 @@ export async function learnStarters(db: Db, now = new Date()): Promise<StarterMo
   const arms: StarterModel["arms"] = {
     used: { total: 0, good: 0, bad: 0 }, control: { total: 0, good: 0, bad: 0 },
   };
+  const rates = { used: new MemberRates(), control: new MemberRates() };
   if (chats.size) {
     const all = [...chats.values()];
     const broken = await brokenPairs(db, { $gte: recent.$gte, $lte: now });
     for (let i = 0; i < all.length; i += 1000) {
       const matches = await db.collection<Match>(COLLECTIONS.MATCHES)
         .find({ _id: { $in: all.slice(i, i + 1000).map((offer) => offer.matchId) } })
-        .project<Pick<Match, "_id" | "participantKey" | "writers">>({ participantKey: 1, writers: 1 }).toArray();
+        .project<Pick<Match, "_id" | "participantKey" | "messageAuthors">>({ participantKey: 1, messageAuthors: 1 }).toArray();
       for (const match of matches) {
-        const arm = arms[chats.get(String(match._id))!.arm];
+        const offer = chats.get(String(match._id))!;
+        rates[offer.arm].add(offer.viewer, (match.messageAuthors?.length ?? 0) > 1, broken.has(match.participantKey));
+        const arm = arms[offer.arm];
         arm.total++;
-        if ((match.writers?.length ?? 0) > 1) arm.good++;
+        if ((match.messageAuthors?.length ?? 0) > 1) arm.good++;
         if (broken.has(match.participantKey)) arm.bad++;
       }
     }
   }
-  const rate = (arm: ArmResult, count: number) => ({ of: arm.total, count });
-  const { used, control } = arms;
+  const { used, control } = rates;
   return {
     counts, arms, offers: offers.length,
-    stopped: clearlyLower(rate(used, used.good), rate(control, control.good))
-      || clearlyLower(rate(control, control.bad), rate(used, used.bad)),
+    stopped: clearlyLower(used.rate("good"), control.rate("good"))
+      || clearlyLower(control.rate("bad"), used.rate("bad")),
   };
 }
 

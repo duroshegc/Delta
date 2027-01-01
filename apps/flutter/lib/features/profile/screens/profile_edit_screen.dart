@@ -34,6 +34,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
   String? _intent;
   late RangeValues _ages;
   late int _distanceKm;
+  late final Set<String> _strict;
 
   static const _genders = ['female', 'male', 'nonbinary', 'other'];
   static const _intents = ['serious', 'casual', 'friendship', 'networking'];
@@ -62,6 +63,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     _intent = p?.intent;
     _ages = RangeValues((p?.ageMin ?? 18).toDouble(), (p?.ageMax ?? 100).toDouble());
     _distanceKm = p?.distanceKm ?? 50;
+    _strict = {...?p?.dealbreakers};
   }
 
   @override
@@ -116,6 +118,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
             intent: _intent,
             ageRange: (min: _ages.start.round(), max: _ages.end.round()),
             distanceKm: _distanceKm,
+            dealbreakers: _strict.toList(),
           ),
         );
     try {
@@ -277,6 +280,33 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                         )
                         .toList(),
                   ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Text('Dealbreakers', style: AppTypography.h3),
+                  const SizedBox(height: AppSpacing.sm),
+                  const Text(
+                    'Require these preferences for new connections, including random calls. '
+                    'This also limits who can see you in Discovery. Your search filters still apply.',
+                  ),
+                  for (final option in const {
+                    'age': 'My age range',
+                    'distance': 'My distance limit',
+                    'intent': 'Same relationship goal',
+                  }.entries)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(option.value),
+                      subtitle: option.key == 'distance'
+                          ? const Text('Random calls go by the last location each of you shared.')
+                          : null,
+                      value: _strict.contains(option.key),
+                      onChanged: (on) => setState(() {
+                        if (on) {
+                          _strict.add(option.key);
+                        } else {
+                          _strict.remove(option.key);
+                        }
+                      }),
+                    ),
                 ],
               ),
             ),

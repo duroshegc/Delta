@@ -20,9 +20,9 @@ export default function PrivacyPage() {
       <p>You give us:</p>
       <ul>
         <li><strong>Account:</strong> name, email address and password. We store the password only as a hash, which we cannot read.</li>
-        <li><strong>Profile:</strong> date of birth, gender, who you want to meet, bio, answers to prompts, interests, languages, city and country, and travel destination. Who you want to meet can reveal your sexual orientation. You choose to share it so that we can suggest people.</li>
+        <li><strong>Profile:</strong> date of birth, gender, who you want to meet, bio, answers to prompts, interests, languages, city and country, travel destination, and which of your preferences are dealbreakers. Who you want to meet can reveal your sexual orientation. You choose to share it so that we can suggest people.</li>
         <li><strong>Photos and videos:</strong> profile photos, a verification video if you make one, and clips you attach to a report. Photos and voice messages you send in a chat. We remove the location and camera details from photos.</li>
-        <li><strong>What you do with others:</strong> messages, comments on photos, reactions, when you read a message, likes, passes, matches, blocks, reports and appeals. On which days and at which hours you use Delta, for 100 days.</li>
+        <li><strong>What you do with others:</strong> messages, comments on photos, reactions, when you read a message, likes, passes, matches, private feedback on a match, blocks, reports and appeals. On which days and at which hours you use Delta, for 100 days.</li>
         <li><strong>Waitlist:</strong> email address, and your name and region if you enter them.</li>
       </ul>
       <p>The app collects:</p>
@@ -39,7 +39,7 @@ export default function PrivacyPage() {
       <h2>What we use it for</h2>
       <ul>
         <li><strong>To run Delta:</strong> your account, profile, matches, chats, calls, purchases, notifications and support.</li>
-        <li><strong>To suggest people and chats:</strong> we automatically choose whom and what to show you, and in which order, from your profile, your location, and what you and other members do in Delta, such as likes, passes, matches, calls, blocks and reports. We do not use the content of messages or your spending for this, except that a Boost shows the buyer&apos;s profile to more people while it lasts. You can keep your photos in your own order in Settings.</li>
+        <li><strong>To suggest people and chats:</strong> we automatically choose whom and what to show you, and in which order, from your profile, your location, and what you and other members do in Delta, such as likes, passes, matches, when messages are sent and answered, private feedback on a match, calls, blocks and reports. We do not use the content of messages or your spending for this, except that a Boost shows the buyer&apos;s profile to more people while it lasts. You can keep your photos in your own order in Settings.</li>
         <li><strong>To remind you at a good time:</strong> we use when you are usually in Delta to time Power Hour reminders, and to let you know after a while away that a message, match or like is waiting. You can switch these notifications off in Settings.</li>
         <li><strong>To keep people safe:</strong> our team reviews profile photos, verification videos, reports and appeals. We look at photos and voice messages from a chat only if someone in it reports the other. A comment on a photo is only for the person in it, and our team sees it if that person reports you.</li>
         <li><strong>To prevent scams and fake profiles:</strong> we automatically check activity, photos, and recent messages and comments for signs of scams and copied profiles. We compare pictures, not faces. If something looks wrong, a person on our team looks at it and sees the messages concerned. Nobody loses their account through this check alone.</li>

@@ -12,7 +12,8 @@ import { WEEKDAY_LIKES, WEEKEND_LIKES } from "./like-allowance";
 import { RATE_LIMITS } from "../config/rate-limits";
 import { WELCOME_DELTS } from "../types/wallet";
 import { env } from "../config/env";
-import { currentModel, type Trial } from "./ranking-model";
+import { clearlyLower, currentModel, type RankingModel, type Trial } from "./ranking-model";
+import { SEGMENTS } from "./matching-policy";
 import { learnStarters } from "./chat-starters";
 import { timingResult } from "./reminder-timing";
 import { picksResult } from "./daily-picks";
@@ -102,9 +103,10 @@ export class InsightsService {
     const [discovery, calls] = await Promise.all(
       (["discovery", "calls"] as const).map(async (id) => {
         const model = await currentModel(this.db, id);
-        const arm = (name: "learned" | "holdout", arms = model?.arms) => {
+        const arm = (name: "learned" | "holdout", arms: RankingModel["arms"]) => {
           const result = arms?.[name];
           return {
+            total: result?.total ?? 0,
             goodRate: share(result?.good ?? 0, result?.total ?? 0),
             likeRate: share(result?.likes ?? 0, result?.total ?? 0),
             badRate: share(result?.bad ?? 0, result?.total ?? 0),
@@ -122,10 +124,27 @@ export class InsightsService {
           examples: model?.examples ?? 0,
           standardAccuracy: model?.standardAccuracy ?? null,
           learnedAccuracy: model?.learnedAccuracy ?? null,
-          learned: arm("learned"),
-          control: arm("holdout"),
+          learned: arm("learned", model?.arms),
+          control: arm("holdout", model?.arms),
           related: trial("related"),
-          ...(id === "discovery" ? { taste: trial("taste"), bestPhoto: trial("bestPhoto") } : {}),
+          reciprocal: trial("reciprocal"),
+          conversation: trial("conversation"),
+          personal: trial("personal"),
+          segments: model?.segments ? SEGMENTS.map((name) => {
+            const { current, baseline } = model.segments![name];
+            const [now, before] = [{ of: current.count, count: current.wins }, { of: baseline.count, count: baseline.wins }];
+            return {
+              name, members: { current: current.count, baseline: baseline.count },
+              current: share(current.wins, current.count), baseline: share(baseline.wins, baseline.count),
+              verdict: clearlyLower(now, before) ? "worse" : clearlyLower(before, now) ? "better" : "unclear",
+            };
+          }) : null,
+          topThree: model?.topThree ?? null,
+          frontViews: model?.frontViews ?? null,
+          policy: model?.policy ?? null,
+          ...(id === "discovery" ? {
+            taste: trial("taste"), bestPhoto: trial("bestPhoto"), rhythm: trial("rhythm"), fatigue: trial("fatigue"),
+          } : {}),
         };
       }),
     );
@@ -303,7 +322,7 @@ export class InsightsService {
     const messages = await this.db
       .collection(COLLECTIONS.MESSAGES)
       // A comment that came with a like is not yet a word in the chat.
-      .find({ conversationId: { $in: conversations.map((item) => item._id) }, aboutPhotoId: { $exists: false } })
+      .find({ conversationId: { $in: conversations.map((item) => item._id) }, type: { $ne: "call" }, aboutPhotoId: { $exists: false } })
       .sort({ createdAt: -1 })
       .limit(20_000)
       .project<{ conversationId: ObjectId; senderId: ObjectId }>({ conversationId: 1, senderId: 1 })

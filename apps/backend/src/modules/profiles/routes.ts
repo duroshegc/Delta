@@ -170,6 +170,7 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
           intent: profile.intent,
           lookingFor: profile.lookingFor,
           ageRange: profile.ageRange,
+          dealbreakers: profile.dealbreakers ?? [],
           maxDistance: profile.maxDistance,
           interests: profile.interests,
           languages: profile.languages ?? [],
@@ -260,6 +261,7 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
         if (validatedData.lookingFor) {
           updateData.lookingFor = validatedData.lookingFor;
         }
+        if (validatedData.dealbreakers) updateData.dealbreakers = validatedData.dealbreakers;
         if (validatedData.ageRange) {
           updateData.ageRange = validatedData.ageRange;
         }
@@ -351,6 +353,7 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
           countryProvided: Boolean(validatedData.country),
           intent: validatedData.intent,
           lookingFor: validatedData.lookingFor || ["male", "female"],
+          dealbreakers: validatedData.dealbreakers ?? [],
           ageRange: validatedData.ageRange || { min: 18, max: 100 },
           maxDistance: validatedData.maxDistance || 50,
           interests: validatedData.interests || [],
@@ -418,6 +421,9 @@ export const profileRoutes = new Elysia({ prefix: "/profiles" })
           ]),
         ),
         lookingFor: t.Optional(t.Array(t.String())),
+        dealbreakers: t.Optional(t.Array(t.Union([
+          t.Literal("age"), t.Literal("distance"), t.Literal("intent"),
+        ]), { maxItems: 3 })),
         ageRange: t.Optional(
           t.Object({
             min: t.Number({ minimum: 18, maximum: 100 }),

@@ -185,17 +185,25 @@ export class SafetyService {
     return { deleted: result.deletedCount > 0 };
   }
 
-  async assertUsersCanInteract(userA: ObjectId, userB: ObjectId): Promise<void> {
-    const blocked = await this.blocks.findOne({
-      $or: [
+  /**
+   * Whether one of them blocked or reported the other, maybe since the deck was
+   * served or the phone rang. Never say so: it tells someone they were reported.
+   */
+  async areKeptApart(userA: ObjectId, userB: ObjectId): Promise<boolean> {
+    const [blocked, reported] = await Promise.all([
+      this.blocks.findOne({ $or: [
         { blockerUserId: userA, blockedUserId: userB },
         { blockerUserId: userB, blockedUserId: userA },
-      ],
-    } as any);
-    if (blocked) {
-      throw new AuthorizationError("This interaction is blocked");
-    }
+      ] }, { projection: { _id: 1 } }),
+      this.reports.findOne({ $or: [
+        { reporterUserId: userA, reportedUserId: userB },
+        { reporterUserId: userB, reportedUserId: userA },
+      ] }, { projection: { _id: 1 } }),
+    ]);
+    return Boolean(blocked || reported);
+  }
 
+  async assertCanMatch(userA: ObjectId, userB: ObjectId): Promise<void> {
     const [scoreA, scoreB] = await Promise.all([
       this.getTrustScore(userA),
       this.getTrustScore(userB),
@@ -219,6 +227,22 @@ export class SafetyService {
     if (!trustScore.restrictions.canLiveMatch) {
       throw new AuthorizationError("Live matching is restricted for this account");
     }
+  }
+
+  /** Keep a reported pair apart in both discovery and live searches, in either direction. */
+  async pairingExclusions(userId: ObjectId): Promise<ObjectId[]> {
+    const [blocked, reports] = await Promise.all([
+      this.getBlockedUserIds(userId),
+      this.reports.find({ $or: [{ reporterUserId: userId }, { reportedUserId: userId }] })
+        .project<Pick<Report, "reporterUserId" | "reportedUserId">>({ reporterUserId: 1, reportedUserId: 1 })
+        .toArray(),
+    ]);
+    const excluded = new Map(blocked.map((id) => [String(id), id]));
+    for (const { reporterUserId, reportedUserId } of reports) {
+      const other = reporterUserId.equals(userId) ? reportedUserId : reporterUserId;
+      excluded.set(String(other), other);
+    }
+    return [...excluded.values()];
   }
 
   async getBlockedUserIds(userId: ObjectId): Promise<ObjectId[]> {

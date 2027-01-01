@@ -49,10 +49,15 @@ describe("surprise calls", () => {
       [surprise?.caller?.country, surprise?.caller?.interests, surprise?.caller?.verified],
       ["US", ["music", "travel"], true],
     );
-    assert.doesNotMatch(JSON.stringify(surprise), /Alice|photo|coordinates/i, "stays a surprise");
+    assert.doesNotMatch(JSON.stringify(surprise), /Alice|photo|coordinates|signals|ranking|reciprocal/i, "stays a surprise");
     assert.equal(await ringsBob(service, users.bob, ticketId), true, "keeps ringing");
 
+    const ring = (await db.collection(COLLECTIONS.LIVE_AVAILABILITY).findOne({ userId: users.bob }))!.ring;
     const session = await service.answerSurprise(users.bob, ticketId);
+    assert.ok(session.signals);
+    assert.deepEqual(session.signals, ring.ranking.signals);
+    assert.equal(session.arm, ring.ranking.arm);
+    assert.equal(session.reciprocal, ring.ranking.trials.reciprocal);
     assert.equal((await service.getStatus(users.alice, ticketId)).session?.sessionId, session.sessionId);
     await assert.rejects(service.answerSurprise(users.bob, ticketId), /no longer waiting/);
     await service.handleParticipantJoined({ sessionId: session.sessionId, userId: users.alice });
@@ -93,6 +98,18 @@ describe("surprise calls", () => {
       assert.equal(entry?.ring, undefined);
     });
   }
+
+  it("does not connect a pair reported while the surprise call was ringing", async () => {
+    const { db, users } = await seedLiveMatchDb();
+    const service = new LiveMatchService(db as any);
+    await service.setAvailability(users.bob, 30);
+    const ticketId = await waiting(service, users.alice);
+    await service.getStatus(users.alice, ticketId);
+    assert.ok(await ringsBob(service, users.bob, ticketId));
+    await db.collection(COLLECTIONS.REPORTS).insertOne({ reporterUserId: users.alice, reportedUserId: users.bob });
+    await assert.rejects(service.answerSurprise(users.bob, ticketId), /no longer waiting/);
+    assert.equal(await db.collection(COLLECTIONS.LIVE_SESSIONS).countDocuments(), 0);
+  });
 
   it("moves on after Not now, and leaves that person alone for a while", async () => {
     const { db, users } = await seedLiveMatchDb();
@@ -731,6 +748,22 @@ describe("staying in touch after a call", () => {
     assert.equal(matchId, match._id.toString());
     assert.equal(db.collection(COLLECTIONS.CONVERSATIONS).docs[0]!.status, "active");
   });
+
+  for (const [what, collection, row] of [
+    ["reported", COLLECTIONS.REPORTS, (by: ObjectId, who: ObjectId) => ({ reporterUserId: by, reportedUserId: who })],
+    ["blocked", COLLECTIONS.BLOCKS, (by: ObjectId, who: ObjectId) => ({ blockerUserId: by, blockedUserId: who })],
+  ] as const) {
+    it(`does not match or tell someone who was ${what} during the call`, async () => {
+      const { db, users, service, session } = await talk();
+      await db.collection(collection).insertOne(row(users.bob, users.alice));
+      // The same answer as when the other person has not chosen yet.
+      const unanswered = { decision: "add", matchId: null };
+      assert.deepEqual(await service.decide(users.alice, session.sessionId, "add"), unanswered);
+      assert.deepEqual(await service.decide(users.bob, session.sessionId, "add"), unanswered);
+      assert.deepEqual(await service.decide(users.alice, session.sessionId, "add"), unanswered);
+      assert.equal(db.collection(COLLECTIONS.MATCHES).docs.length, 0);
+    });
+  }
 
   it("does nothing when one skips", async () => {
     const { db, users, service, session } = await talk();

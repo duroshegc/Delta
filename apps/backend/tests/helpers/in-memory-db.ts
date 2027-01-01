@@ -186,7 +186,7 @@ class InMemoryCursor<T extends Document> {
       const projected: Document = {};
       for (const [key, include] of Object.entries(projection)) {
         if (include) {
-          projected[key] = getPath(doc, key);
+          setPath(projected, key, getPath(doc, key));
         }
       }
       if (projection._id !== 0 && doc._id) {
@@ -204,6 +204,7 @@ class InMemoryCursor<T extends Document> {
 
 function matches(doc: Document, query: Document): boolean {
   return Object.entries(query).every(([key, expected]) => {
+    if (key === "$and") return Array.isArray(expected) && expected.every((branch) => matches(doc, branch));
     if (key === "$or") {
       return Array.isArray(expected) && expected.some((branch) => matches(doc, branch));
     }
@@ -326,6 +327,10 @@ function applyUpdate(doc: Document, update: Document, isInsert: boolean): void {
     }
   }
 
+  for (const [key, value] of Object.entries(update.$min ?? {})) {
+    const old = getPath(doc, key);
+    if (old === undefined || old > (value as Date)) setPath(doc, key, clone(value));
+  }
   if (update.$inc) {
     for (const [key, value] of Object.entries(update.$inc)) {
       setPath(doc, key, (getPath(doc, key) || 0) + Number(value));

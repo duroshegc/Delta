@@ -348,6 +348,13 @@ class MatchesApi {
     return parseMessage(res.data ?? const <String, dynamic>{});
   }
 
+  Future<void> rateConnection(String conversationId, bool? enjoyed) async {
+    await _client.dio.post<dynamic>(
+      '/conversations/$conversationId/feedback',
+      data: {'enjoyed': enjoyed},
+    );
+  }
+
   Future<void> unmatch(String conversationId) async {
     final res = await _client.dio.get<Map<String, dynamic>>('/conversations');
     final list = ((res.data?['conversations'] as List?) ?? const [])

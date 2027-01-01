@@ -14,6 +14,7 @@ import { requireAuth } from "../../middleware/auth";
 import { buyPerk, perkRequest } from "../../lib/discovery-perks";
 import { trip } from "../../lib/travel";
 import { DiscoveryService } from "../../lib/discovery-service";
+import { recordView } from "../../lib/ranking-model";
 import { discoveryFeedQuerySchema } from "./schemas";
 import { ValidationError } from "../../utils/errors";
 import { logger } from "../../config/logger";
@@ -39,6 +40,13 @@ function createDiscoveryService(db: Db) {
 
 export const discoveryRoutes = new Elysia({ prefix: "/discovery" })
   .use(requireAuth)
+  .post("/view", async ({ user, body }) => {
+    await recordView(getDatabase(), new ObjectId(user.userId), new ObjectId(body.targetUserId));
+    return { success: true };
+  }, {
+    beforeHandle: userRateLimit(RATE_LIMITS.DECK_VIEW),
+    body: t.Object({ targetUserId: t.String({ pattern: "^[0-9a-fA-F]{24}$" }) }),
+  })
   .post("/perks", async ({ user, body }) => {
     await buyPerk(getDatabase(), new ObjectId(user.userId), perkRequest.parse(body));
     return { success: true, data: { applied: true } };

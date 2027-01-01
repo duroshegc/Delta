@@ -62,6 +62,7 @@ class _Member {
         bio: 'A real bio for the test',
         interests: const ['Music', 'Food', 'Art'],
         languages: const ['en', 'yo'],
+        dealbreakers: const ['intent'],
         prompts: [
           for (final question in promptQuestions.take(promptCount))
             ProfilePrompt(question: question, answer: 'A long enough answer'),
@@ -80,6 +81,7 @@ class _Member {
     final saved = await ProfileApi(client).update(const ProfileDraft());
     expect(saved!.visible, isTrue);
     expect(saved.languages, ['en', 'yo']);
+    expect(saved.dealbreakers, ['intent']);
   }
 }
 
@@ -111,6 +113,7 @@ void main() {
     // Not verified yet.
     expect(feed.likes!.left, 5);
     expect(feed.cards.singleWhere((c) => c.userId == ben.id).languages, ['en', 'yo']);
+    await ada.client.dio.post<dynamic>('/discovery/view', data: {'targetUserId': ben.id});
     final liked = await DiscoveryApi(ada.client).swipe(ben.id, SwipeDirection.like);
     expect(liked.matched, isFalse);
     expect(liked.likes!.left, feed.likes!.left - 1);
@@ -122,6 +125,12 @@ void main() {
     final received = await MatchesApi(ben.client, ben.id).messages(chatId);
     expect(received.messages.single.text, 'hi ben');
     expect(received.messages.single.isMine, isFalse);
+    final api = MatchesApi(ada.client, ada.id);
+    await api.rateConnection(chatId, true);
+    await api.rateConnection(chatId, false);
+    final other = await ben.client.dio.get<dynamic>('/conversations');
+    expect(jsonEncode(other.data), isNot(contains('enjoyed')));
+    await api.rateConnection(chatId, null);
   }, skip: skip);
 
   test('a token refresh that was never saved does not sign anyone out', () async {

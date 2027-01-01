@@ -86,7 +86,11 @@ export class TasteGraph {
     });
     const average = values.reduce((sum, [, value]) => sum + value, 0) / values.length;
     if (!average) return scores;
-    for (const [id, value] of values) scores.set(id, value / (value + average));
+    // A few likes say less about someone's taste than many.
+    const known = seeds.length / (seeds.length + ENOUGH);
+    for (const [id, value] of values) {
+      scores.set(id, NEUTRAL_TASTE + known * (value / (value + average) - NEUTRAL_TASTE));
+    }
     return scores;
   }
 

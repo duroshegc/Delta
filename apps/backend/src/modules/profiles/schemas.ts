@@ -84,6 +84,7 @@ export const profileUpdateSchema = z.object({
     .max(5, "Cannot select more than 5 gender preferences")
     .optional(),
   ageRange: ageRangeSchema.optional(),
+  dealbreakers: z.array(z.enum(["age", "distance", "intent"])).max(3).optional(),
   maxDistance: z
     .number()
     .int()

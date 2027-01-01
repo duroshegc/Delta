@@ -66,6 +66,7 @@ class ProfileNotifier extends Notifier<ProfileState> {
         prompts: patch.prompts,
         ageRange: patch.ageRange,
         distanceKm: patch.distanceKm,
+        dealbreakers: patch.dealbreakers,
       ),
     );
   }
@@ -157,6 +158,7 @@ class ProfileNotifier extends Notifier<ProfileState> {
         prompts: state.draft.prompts ?? state.profile?.prompts,
         ageRange: state.draft.ageRange,
         distanceKm: state.draft.distanceKm,
+        dealbreakers: state.draft.dealbreakers,
       );
       final updated = await ref.read(profileApiProvider).update(merged);
       state = state.copyWith(

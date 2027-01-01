@@ -34,6 +34,26 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
   bool _locating = false;
   Timer? _expiry;
   DateTime? _scheduled;
+  DiscoveryCard? _reported;
+
+  void _confirmView(DiscoveryState state) {
+    final top = state.cards.firstOrNull;
+    if (top == null || state.doneForToday || state.filter.likedYou || top == _reported ||
+        !TickerMode.valuesOf(context).enabled || ModalRoute.isCurrentOf(context) == false) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || top == _reported || !TickerMode.valuesOf(context).enabled ||
+          ModalRoute.isCurrentOf(context) == false ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      final current = ref.read(discoveryProvider);
+      if (current.doneForToday || current.filter.likedYou || current.cards.firstOrNull != top) return;
+      _reported = top;
+      unawaited(ref.read(discoveryApiProvider).viewed(top.userId));
+    });
+  }
 
   void _scheduleExpiry(DateTime? until) {
     if (_scheduled == until) return;
@@ -56,6 +76,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     _lifecycle = AppLifecycleListener(
       onPause: () => _pausedAt = DateTime.now(),
       onResume: () {
+        setState(() {}); // Recheck the top card after the first visible frame.
         ref.read(profileProvider.notifier).refreshVerification();
         final paused = _pausedAt;
         _pausedAt = null;
@@ -129,6 +150,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(discoveryProvider);
+    _confirmView(state);
     final unread = ref.watch(matchesProvider.select((s) => s.matches.any((m) => m.unread)));
     final profile = ref.watch(profileProvider.select((s) => s.profile));
     final unverified = profile != null && !profile.verified;

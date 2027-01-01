@@ -3,6 +3,7 @@
  * Business logic for conversations, messages, and media authorization.
  */
 
+import { DAY_MS, dayOf } from "./activity";
 import { noteWritten, startersFor, type Starter } from "./chat-starters";
 import { connectionScores } from "./recommendations";
 import { logger } from "../config/logger";
@@ -45,8 +46,6 @@ interface SendMessageInput {
   /** The suggested first message it began with */
   starterId?: string;
 }
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** How long an unsent message can still be reported. The privacy policy says so too. */
 const KEEP_UNSENT_MS = 30 * DAY_MS;
@@ -306,7 +305,7 @@ export class ChatService {
       senderId,
       recipientIds,
       input.text ?? describeMedia(media.map((item) => item.mediaType)),
-      now,
+      now, moderation.status === "approved", conversation.matchStart,
     );
 
     await noteWritten(this.db, conversation, senderId, input.starterId, now).catch((error) =>
@@ -433,7 +432,7 @@ export class ChatService {
   }
 
   /** The conversation, when these two may still write to and call each other. */
-  async requireOpenChat(userId: ObjectId, conversationId: ObjectId): Promise<Conversation> {
+  async requireOpenChat(userId: ObjectId, conversationId: ObjectId): Promise<Conversation & { matchStart: Date }> {
     const conversation = await this.getConversationForParticipant(conversationId, userId);
 
     const match = await this.matchesCollection.findOne({
@@ -455,7 +454,17 @@ export class ChatService {
       throw new AuthorizationError("This interaction is blocked");
     }
 
-    return conversation;
+    return { ...conversation, matchStart: match.matchedAt };
+  }
+
+  async rateConnection(userId: ObjectId, conversationId: ObjectId, enjoyed: boolean | null) {
+    const chat = await this.requireOpenChat(userId, conversationId);
+    const field = `feedback.${userId}`;
+    const result = await this.matchesCollection.updateOne(
+      { _id: chat.matchId, participants: userId, status: "active", matchedAt: chat.matchStart },
+      enjoyed === null ? { $unset: { [field]: "" } } : { $set: { [field]: { enjoyed, at: new Date() } } },
+    );
+    if (!result.matchedCount) throw new AuthorizationError("Match is no longer active");
   }
 
   /** Leaves a trace of the call in the chat, so a missed one is not lost. */
@@ -482,7 +491,7 @@ export class ChatService {
       createdAt: now,
       updatedAt: now,
     } as Omit<Message, "_id"> as Message);
-    await this.updateConversationAfterMessage(
+    await this.updateConversation(
       conversation,
       insertedId,
       callerId,
@@ -490,6 +499,8 @@ export class ChatService {
       text,
       now,
     );
+    // Calling back is an answer too, though not a message to learn from.
+    await noteTurn(this.db, conversation._id, callerId, now);
   }
 
   private async getCall(sessionId: string): Promise<MessageListItem["call"]> {
@@ -570,13 +581,19 @@ export class ChatService {
     senderId: ObjectId,
     recipientIds: ObjectId[],
     text: string,
-    now: Date,
+    now: Date, approved: boolean, matchStart: Date,
   ): Promise<void> {
     await this.updateConversation(conversation, messageId, senderId, recipientIds, text, now);
     // Shows which matches talk, so a comment that came with a like does not count.
     await this.matchesCollection.updateOne(
-      { _id: conversation.matchId },
-      { $set: { lastMessageAt: now, updatedAt: now }, $addToSet: { writers: senderId } },
+      { _id: conversation.matchId, matchedAt: matchStart, status: "active" },
+      {
+        $set: { lastMessageAt: now, updatedAt: now },
+        $addToSet: { writers: senderId, ...(approved ? { messageAuthors: senderId } : {}) },
+        ...(approved && +now - +matchStart < 7 * DAY_MS ? {
+          $min: { [`messageTimes.${senderId}_${dayOf(now)}`]: now },
+        } : {}),
+      },
     );
     await noteTurn(this.db, conversation._id, senderId, now);
   }

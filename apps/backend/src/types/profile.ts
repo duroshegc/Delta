@@ -15,9 +15,12 @@ import type {
 
 export interface Profile {
   swipeCount?: number;
-  /** How many members saw this card */
+  /** Legacy count of prefetched cards. */
   timesShown?: number;
-  lastRandomRoom?: string;
+  /** Distinct confirmed deck views, excluding prefetches. */
+  timesViewed?: number;
+  /** Written with every new call, so that two calls for one member cannot start at once. */
+  lastRoom?: string;
   extraLikes?: number;
   extraLikesUntil?: Date;
   revealUntil?: Date;
@@ -56,6 +59,8 @@ export interface Profile {
     max: number; // 18-100
   };
   maxDistance: number; // in kilometers
+  /** Preferences nobody may miss, in both directions. The others only affect the order. */
+  dealbreakers?: ("age" | "distance" | "intent")[];
 
   // Interests & Prompts
   interests: string[]; // 3-10 tags
@@ -149,6 +154,7 @@ export interface ProfileUpdateRequest {
     max: number;
   };
   maxDistance?: number;
+  dealbreakers?: Profile["dealbreakers"];
   interests?: string[];
   prompts?: ProfilePrompt[];
 }

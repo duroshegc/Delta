@@ -1498,6 +1498,56 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
         {bestHour && <BestHourPanel best={bestHour} />}
         <RankingPanel title="Discovery ranking" ranking={ranking.discovery} good="Swipes that lead to a real chat" returns />
         <RankingPanel title="Call matching" ranking={ranking.calls} good="Calls that go well" />
+        {ranking.discovery.conversation && ranking.calls.conversation && (
+          <TrialPanel
+            title="Conversation history"
+            subtitle="How often recent conversation patterns help people connect again with someone new"
+            trials={[
+              ["Discovery", "Swipes that lead to a real chat", ranking.discovery.conversation],
+              ["Calls", "Calls that go well", ranking.calls.conversation],
+            ]}
+          />
+        )}
+        {ranking.discovery.reciprocal && ranking.calls.reciprocal && (
+          <TrialPanel
+            title="Reciprocal fit"
+            subtitle="Do conversations go better when the other person's recent likes also suggest a fit?"
+            trials={[
+              ["Discovery", "Swipes that lead to a real chat", ranking.discovery.reciprocal],
+              ["Calls", "Calls that go well", ranking.calls.reciprocal],
+            ]}
+          />
+        )}
+        {ranking.discovery.segments && (
+          <SegmentPanel title="Discovery by group" subtitle="Members with contact on two occasions within a week" ranking={ranking.discovery} />
+        )}
+        {ranking.calls.segments && (
+          <SegmentPanel title="Calls by group" subtitle="Members whose latest search of the past day led to a good call" ranking={ranking.calls} />
+        )}
+        {ranking.discovery.personal && ranking.calls.personal && (
+          <TrialPanel
+            title="Personal weights"
+            subtitle="For members whose own choices predict what they like better than everyone's do"
+            trials={[
+              ["Discovery", "Swipes that lead to a real chat", ranking.discovery.personal],
+              ["Calls", "Calls that go well", ranking.calls.personal],
+            ]}
+          />
+        )}
+        {ranking.discovery.rhythm && (
+          <TrialPanel
+            title="Reply rhythm"
+            subtitle="Do chats go better between people who answer at a similar pace?"
+            trials={[["Discovery", "Swipes that lead to a real chat", ranking.discovery.rhythm]]}
+          />
+        )}
+        {ranking.discovery.fatigue && (
+          <TrialPanel
+            title="Fewer look-alikes"
+            subtitle="Profiles very similar to several that were passed on come later"
+            trials={[["Discovery", "Swipes that lead to a real chat", ranking.discovery.fatigue]]}
+          />
+        )}
         {ranking.relatedInterests && (
           <TrialPanel
             title="Related interests"
@@ -1938,7 +1988,28 @@ function BestHourPanel({ best }: { best: NonNullable<AdminDataset["analytics"]["
 }
 
 function RankingPanel({ title, ranking, good, returns = false }: { title: string; ranking: Ranking; good: string; returns?: boolean }) {
-  const { learned, control } = ranking;
+  const { learned, control, policy } = ranking;
+  const outcomes: [string, string][] = [];
+  if (policy) {
+    for (const group of ["current", "baseline"] as const) {
+      const row = policy[group];
+      if (!row.total) continue;
+      const sample = formatNumber(row.total);
+      const label = group === "baseline" ? "Baseline" : "Current";
+      outcomes.push([
+        returns ? `${label} · contact on two occasions within a week (${sample} viewers)`
+          : `${label} · successful calls per search (${sample} searches, past day)`,
+        percent(row.good / row.total),
+      ]);
+      if (!returns) {
+        outcomes.push(
+          [`${label} · no pairing / unanswered`, `${percent(row.abandoned / row.total)} / ${percent(row.unanswered / row.total)}`],
+          [`${label} · unanswered surprise rings`, formatNumber(row.missedRings)],
+          [`${label} · 90th percentile wait`, row.waitP90 == null ? "–" : `${row.waitP90}s`],
+        );
+      }
+    }
+  }
   const subtitle = {
     learned: "Uses what it learned from members",
     standard: "Standard, until the learned one predicts better",
@@ -1949,13 +2020,37 @@ function RankingPanel({ title, ranking, good, returns = false }: { title: string
     <div className="panel">
       <PanelHeader title={title} subtitle={subtitle} icon={Heart} />
       <InfoList rows={[
+        ...outcomes,
         ["Learned from", formatNumber(ranking.examples)],
-        ["Predicts right: learned / standard", versus(ranking.learnedAccuracy, ranking.standardAccuracy)],
+        ["Weighted accuracy, learned / standard", versus(ranking.learnedAccuracy, ranking.standardAccuracy)],
+        ...(ranking.topThree ? [[
+          `Top three in replay, learned / standard (${formatNumber(ranking.topThree.members)} members)`,
+          versus(ranking.topThree.learned, ranking.topThree.standard),
+        ] as [string, string]] : []),
+        ...(ranking.frontViews?.viewed ? [[
+          "First three cards viewed that led to a chat or long call",
+          `${percent(ranking.frontViews.good / ranking.frontViews.viewed)} (${formatNumber(ranking.frontViews.viewed)} views)`,
+        ] as [string, string]] : []),
         [`${good}: learned / control`, versus(learned.goodRate, control.goodRate)],
         ["Blocked or reported: learned / control", versus(learned.badRate, control.badRate)],
         ...(returns ? [["Back within a week: learned / control", versus(learned.returnRate, control.returnRate)] as [string, string]] : []),
         ["Last trained", ranking.trainedAt ? formatDate(ranking.trainedAt) : "–"],
       ]} />
+    </div>
+  );
+}
+
+/** The current and the baseline policy, for groups that an average can hide. */
+function SegmentPanel({ title, subtitle, ranking }: { title: string; subtitle: string; ranking: Ranking }) {
+  const names = { new: "First two weeks", established: "Longer members", smallPool: "Few people to choose from", largePool: "Many people to choose from" };
+  const verdicts = { better: "better than baseline", worse: "worse than baseline", unclear: "no clear difference yet" };
+  return (
+    <div className="panel">
+      <PanelHeader title={title} subtitle={subtitle} icon={Users} />
+      <InfoList rows={(ranking.segments ?? []).flatMap((row): Array<[string, string]> => [
+        [`${names[row.name]}: current / baseline`, `${percent(row.current)} / ${percent(row.baseline)}`],
+        [`${formatNumber(row.members.current)} / ${formatNumber(row.members.baseline)} members`, verdicts[row.verdict]],
+      ])} />
     </div>
   );
 }
@@ -1971,6 +2066,9 @@ function TrialPanel({ title, subtitle, trials, before = [], after = [] }: {
     const { status, used, control } = trial;
     return [
       [name, { waiting: "Off until it predicts better than chance", on: "On", stopped: "Off: members did worse with it" }[status]],
+      ...(used.total !== undefined && control.total !== undefined ? [
+        [`${name} sample, with / without`, `${formatNumber(used.total)} / ${formatNumber(control.total)}`] as [string, string],
+      ] : []),
       [`${good}: with / without`, versus(used.goodRate, control.goodRate)],
       ...(name === "Reminders" ? [] : [
         [`${name}, blocked or reported: with / without`, versus(used.badRate, control.badRate)] as [string, string],

@@ -85,6 +85,9 @@ describe("pick of the day", () => {
     assert.equal(await no(person("male", { age: 70 })), 0);
     assert.equal(await no(person("male", { ageRange: { min: 40, max: 50 } })), 0);
     assert.equal(await no(person("male", { lookingFor: ["male"] })), 0);
+    // Another goal matters only to someone who made it a dealbreaker.
+    assert.equal(await no(person("male", { intent: "casual" })), 1);
+    assert.equal(await no(person("male", { intent: "casual", dealbreakers: ["intent"] })), 0);
     assert.equal(await no(person("male", { location: { type: "Point", coordinates: [-97.7, 31.2] } })), 0);
     assert.equal(await no(person("male", { location: { type: "Point", coordinates: [0, 0] } })), 0);
     assert.equal(await no(person("male", { verificationStatus: "none" })), 0);
@@ -127,6 +130,11 @@ describe("pick of the day", () => {
     assert.ok(!(await deck(ann, {}, false)).some((card) => card.pick));
     // She went to Paris.
     assert.ok(!(await deck(ann, { location: { type: "Point", coordinates: [2.35, 48.86] } })).some((card) => card.pick));
+    // A dealbreaker set after the pick was made, by either of them, counts at once.
+    await at(COLLECTIONS.PROFILES).updateOne({ userId: mine.other }, { $set: { intent: "casual", dealbreakers: ["intent"] } });
+    assert.ok(!(await deck(ann)).some((card) => card.pick || card.userId === String(mine.other)));
+    await at(COLLECTIONS.PROFILES).updateOne({ userId: mine.other }, { $set: { dealbreakers: [] } });
+    assert.equal((await deck(ann))[0]!.pick, true);
     await discovery.pass(ann.userId, mine.other);
     assert.ok(!(await deck(ann)).some((card) => card.pick || card.userId === String(mine.other)));
   });
@@ -168,7 +176,7 @@ describe("pick of the day", () => {
         await at(COLLECTIONS.LIKES).insertOne({ fromUserId: member, toUserId: other, status: "active", createdAt: seenAt });
         await at(COLLECTIONS.MATCHES).insertOne({
           participants: [member, other], participantKey: [String(member), String(other)].sort().join(":"),
-          status: "active", writers: [member, other], matchedAt: seenAt,
+          status: "active", messageAuthors: [member, other], matchedAt: seenAt,
         });
       }
     }

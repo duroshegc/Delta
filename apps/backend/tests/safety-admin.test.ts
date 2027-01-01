@@ -13,7 +13,7 @@ import { LiveMatchService } from "../src/lib/live-match-service.ts";
 import { WalletService } from "../src/lib/wallet-service.ts";
 import { AdminService } from "../src/lib/admin-service.ts";
 import { InsightsService } from "../src/lib/insights-service.ts";
-import { AuthorizationError } from "../src/utils/errors.ts";
+import { AuthorizationError, NotFoundError } from "../src/utils/errors.ts";
 
 describe("safety and admin", () => {
   it("finds members by name, email, phone or ID", async () => {
@@ -224,7 +224,7 @@ describe("safety and admin", () => {
 
     await assert.rejects(
       () => new MatchingService(db as any).sendLike(users.bob, users.alice, "like"),
-      AuthorizationError,
+      NotFoundError,
     );
 
     const blockedIds = await new SafetyService(db as any).getBlockedUserIds(users.alice);

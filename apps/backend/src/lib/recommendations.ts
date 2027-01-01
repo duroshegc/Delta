@@ -84,42 +84,63 @@ export async function collaborativeScores(
 /**
  * How well the viewer fits what each candidate usually likes, compared with the
  * other candidates. A like that is likely to be returned is worth more to both.
- * Between -1 and 1; people who liked fewer than three others are left out.
+ * Center on the pool, then shrink sparse or stale evidence toward neutral.
+ * A direct like, duplicate or inaccessible profile cannot supply support.
  */
 export async function reciprocalScores(
   likes: Collection<Like>, profiles: Collection<Profile>,
   viewer: ObjectId, own: string[], candidates: ObjectId[], now = Date.now(),
+  blocked: ObjectId[] = [],
 ): Promise<Map<string, number>> {
   const scores = new Map<string, number>();
   if (!own.length || candidates.length < 2) return scores;
   try {
     const recent = await likes
-      .find({ fromUserId: { $in: candidates }, status: "active", createdAt: { $gte: new Date(now - 60 * DAY) } })
+      .find({ fromUserId: { $in: candidates }, status: "active",
+        createdAt: { $gte: new Date(now - 60 * DAY), $lte: new Date(now) } })
       .sort({ createdAt: -1 }).limit(1200)
-      .project<Pick<Like, "fromUserId" | "toUserId">>({ fromUserId: 1, toUserId: 1 }).toArray();
-    const choices = new Map<string, ObjectId[]>();
+      .project<Pick<Like, "fromUserId" | "toUserId" | "createdAt">>({
+        fromUserId: 1, toUserId: 1, createdAt: 1,
+      }).toArray();
+    const omit = new Set([viewer, ...blocked].map(String));
+    const choices = new Map<string, Map<string, number>>();
+    const targets = new Map<string, ObjectId>();
     for (const like of recent) {
-      // Whether they liked the viewer is counted elsewhere.
-      if (like.toUserId.equals(viewer)) continue;
-      const list = choices.get(String(like.fromUserId)) ?? [];
-      if (list.length < 12) list.push(like.toUserId);
-      choices.set(String(like.fromUserId), list);
+      const id = String(like.fromUserId);
+      const target = String(like.toUserId);
+      if (omit.has(target) || target === id) continue;
+      const list = choices.get(id) ?? new Map<string, number>();
+      if (list.size >= 12 || list.has(target)) continue;
+      list.set(target, 2 ** (-(now - like.createdAt.getTime()) / (30 * DAY)));
+      choices.set(id, list);
+      targets.set(target, like.toUserId);
     }
+    if (choices.size < 2 || targets.size < 3) return scores;
     const liked = await profiles
-      .find({ userId: { $in: [...choices.values()].flat() }, visibility: "active" })
+      .find({ userId: { $in: [...targets.values()] }, visibility: "active" })
       .project<Pick<Profile, "userId" | "interests">>({ userId: 1, interests: 1 }).toArray();
     const topics = new Map(liked.map((profile) => [String(profile.userId), profile.interests]));
+    const evidence = new Map<string, number>();
+    let sum = 0;
+    let total = 0;
     for (const [id, ids] of choices) {
-      const examples = ids.flatMap((other) => {
-        const interests = topics.get(String(other));
-        return interests?.length ? [interests] : [];
+      const examples = [...ids].flatMap(([other, weight]) => {
+        const interests = topics.get(other);
+        return interests?.length ? [{ interests, weight }] : [];
       });
       if (examples.length < 3) continue;
       const [fit] = interestSimilarities([], [own], examples) ?? [];
-      if (fit !== undefined) scores.set(id, fit);
+      if (fit === undefined) continue;
+      // Three recent examples give half strength. Unknown histories stay at zero.
+      const mass = examples.reduce((value, item) => value + item.weight, 0);
+      const confidence = mass / (mass + 3);
+      scores.set(id, fit);
+      evidence.set(id, confidence);
+      sum += fit * confidence;
+      total += confidence;
     }
-    const average = [...scores.values()].reduce((sum, value) => sum + value, 0) / (scores.size || 1);
-    for (const [id, value] of scores) scores.set(id, value - average);
+    if (scores.size < 2) return new Map();
+    for (const [id, value] of scores) scores.set(id, (value - sum / total) * evidence.get(id)!);
   } catch (error) {
     logger.warn({ error }, "Reciprocal ranking unavailable");
     scores.clear();
@@ -176,9 +197,11 @@ export async function connectionSignals(
     const matches = await db.collection<Match>(COLLECTIONS.MATCHES)
       .find({ participants: viewer, status: "active" })
       .sort({ matchedAt: -1 }).limit(48)
-      .project<Pick<Match, "participants" | "lastMessageAt">>({ participants: 1, lastMessageAt: 1 })
+      .project<Pick<Match, "participants" | "lastMessageAt" | "feedback">>({
+        participants: 1, lastMessageAt: 1, [`feedback.${viewer}`]: 1,
+      })
       .toArray();
-    const seeds = matches.filter((m) => m.lastMessageAt)
+    const seeds = matches.filter((m) => m.lastMessageAt && m.feedback?.[String(viewer)]?.enjoyed !== false)
       .flatMap((m) => m.participants).filter((id) => !omit.has(String(id))).slice(0, 16);
     const profiles = db.collection<Profile>(COLLECTIONS.PROFILES);
     const visible = await profiles

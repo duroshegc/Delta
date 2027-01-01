@@ -120,6 +120,26 @@ describe("comebacks", () => {
     assert.deepEqual(await check(), ["missed: You have a new match"]);
   });
 
+  it("does not promise a like that Discovery would not show", async () => {
+    const { db, member, like, check } = setUp();
+    const set = (userId: ObjectId, fields: object) =>
+      db.collection(COLLECTIONS.PROFILES).updateOne({ userId }, { $set: fields });
+    const [older, strict, reported, fine] = [
+      await member("older", [0]), await member("strict", [0]), await member("reported", [0]), await member("fine", [0]),
+    ];
+    const missed = await member("missed", daily);
+    const ageRange = { min: 25, max: 35 };
+    await set(missed, { age: 30, ageRange, intent: "dating", dealbreakers: ["age"] });
+    for (const id of [older, strict, reported, fine]) await set(id, { age: 30, ageRange, intent: "dating" });
+    await set(older, { age: 50 });
+    await set(strict, { intent: "friendship", dealbreakers: ["intent"] });
+    await db.collection(COLLECTIONS.REPORTS).insertOne({ reporterUserId: missed, reportedUserId: reported });
+    for (const from of [older, strict, reported]) await like(from, missed);
+    assert.deepEqual(await check(), []);
+    await like(fine, missed);
+    assert.deepEqual(await check(), ["missed: Someone likes you"]);
+  });
+
   it("learns what is usual, and stops when it does harm", async () => {
     const { db, member, like, check } = setUp();
     for (let i = 0; i < 120; i++) await member("weekly", [0, 7, 14, 21]);
