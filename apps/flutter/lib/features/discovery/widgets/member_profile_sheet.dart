@@ -98,6 +98,12 @@ class _MemberProfile extends ConsumerWidget {
                     spacing: AppSpacing.sm,
                     runSpacing: AppSpacing.sm,
                     children: [
+                      if (card.pick)
+                        const InfoChip(
+                          'Picked for you both today',
+                          icon: Icons.auto_awesome_rounded,
+                          highlight: true,
+                        ),
                       if (card.intent != null)
                         InfoChip(
                           intentLabels[card.intent] ?? card.intent!,

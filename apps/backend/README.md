@@ -139,6 +139,22 @@ In simulations members get 5 to 20% more likes after 100 decisions, and 13 to 33
 - One card in ten keeps the member's own order, and the dashboard compares likes and chats.
 - Members can switch it off: `preferences.privacy.bestPhotoFirst`.
 
+### Pick of the day
+
+`lib/daily-picks.ts` pairs members once a day (UTC) with someone they are likely to like and who is likely to like them
+back. Each comes first in the other's deck, with `pick: true`. Likes, passes and comments work as on any card.
+
+- Both sides count: how much better someone scores than the other options of that member, with the learned weights.
+  The best pair goes first, and everyone is the pick of one person at most.
+- Only verified members who were here in the last seven days, suit each other's age, gender and distance, and have no
+  open scam check. Anyone who liked, passed, matched or blocked the other is left out, so a pick gives no like away.
+- It is over after a day, and not shown with a paid filter on. There is no notification.
+- In simulations of a week it changed nothing with 100 members of each side nearby. With 500 there were 6 to 13%
+  more matches, and with 1,000 15 to 41%, as it makes sure that both see each other on the same day.
+- One pair in ten is made but not shown. The dashboard compares the two. No picks are made while members come back the
+  next day less often with them, or likes of picks end in a block or report more often than other likes.
+- The ranking does not learn from these cards, as they come first whatever their score.
+
 ### Chat starters
 
 `GET /conversations/:id/starters` offers three first messages for an empty chat, and `lib/chat-starters.ts` learns which

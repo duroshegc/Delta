@@ -1517,6 +1517,23 @@ function AnalyticsView({ data }: { data: AdminDataset }) {
             trials={[["Discovery", "Swipes that lead to a real chat", ranking.discovery.bestPhoto]]}
           />
         )}
+        {ranking.dailyPicks && (
+          <div className="panel">
+            <PanelHeader
+              title="Pick of the day"
+              subtitle="Two verified members who may like each other, each first in the other's deck"
+              icon={Heart}
+            />
+            <InfoList rows={[
+              ["Status", ranking.dailyPicks.status === "stopped" ? "Off: members did worse with it" : "On"],
+              ["Picks seen", formatNumber(ranking.dailyPicks.seen)],
+              ["Matched with each other: shown / not shown", `${percent(ranking.dailyPicks.used.goodRate)} / ${percent(ranking.dailyPicks.control.goodRate)}`],
+              ["Both wrote", percent(ranking.dailyPicks.chatRate)],
+              ["Back the next day: shown / not shown", `${percent(ranking.dailyPicks.used.returnRate)} / ${percent(ranking.dailyPicks.control.returnRate)}`],
+              ["Likes that end in a block or report: picks / others", `${percent(ranking.dailyPicks.used.badRate)} / ${percent(ranking.dailyPicks.control.badRate)}`],
+            ]} />
+          </div>
+        )}
         {ranking.reminders && (
           <TrialPanel
             title="Reminder times"

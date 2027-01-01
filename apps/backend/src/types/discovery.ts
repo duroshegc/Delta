@@ -90,6 +90,8 @@ export interface DiscoveryCandidate {
   };
   /** Match score (0-100) */
   matchScore: number;
+  /** Today's pick, chosen because both may like each other */
+  pick?: boolean;
   /** What they wrote about a photo of the viewer. Only for viewers who may see who liked them. */
   comment?: { text: string; photoUrl?: string };
 }

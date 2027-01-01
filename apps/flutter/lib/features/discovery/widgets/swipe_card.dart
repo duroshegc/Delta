@@ -307,6 +307,15 @@ class _SwipeCardState extends ConsumerState<SwipeCard> with SingleTickerProvider
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (card.pick) ...[
+          const InfoChip(
+            'Pick of the day',
+            icon: Icons.auto_awesome_rounded,
+            highlight: true,
+            onPhoto: true,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
         if (card.comment case final comment?) ...[
           ReceivedComment(comment),
           const SizedBox(height: AppSpacing.md),

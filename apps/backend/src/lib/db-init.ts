@@ -1,6 +1,7 @@
 import { CARD_TTL_SECONDS } from "./ranking-model";
 import { OFFER_TTL_SECONDS } from "./chat-starters";
 import { PLAN_TTL_SECONDS } from "./reminder-timing";
+import { PICK_TTL_SECONDS } from "./daily-picks";
 import { Db } from "mongodb";
 import type { IndexSpecification } from "mongodb";
 import { logger } from "../config";
@@ -343,6 +344,14 @@ export async function initializeDatabase(db: Db): Promise<void> {
       { key: { sendAt: 1 } },
       { key: { userId: 1 } },
       { key: { startsAt: 1 }, expireAfterSeconds: PLAN_TTL_SECONDS },
+    ]);
+
+    // Who was picked for whom
+    await ensureCollection(db, COLLECTIONS.DAILY_PICKS);
+    await createIndexes(db, COLLECTIONS.DAILY_PICKS, [
+      { key: { member: 1, createdAt: -1 } },
+      { key: { other: 1 } },
+      { key: { createdAt: 1 }, expireAfterSeconds: PICK_TTL_SECONDS },
     ]);
 
     // One entry per member per day, for active users and retention

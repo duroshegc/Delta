@@ -18,6 +18,7 @@ import { logger } from "../config/logger";
 import { collaborativeScores, diverseTop, reciprocalScores } from "./recommendations";
 import { STANDARD_WEIGHTS, recordDecision, recordShown, scoreOf, weightsFor, type Signals } from "./ranking-model";
 import { putBestFirst } from "./best-photo";
+import { notePickSeen, pickFor } from "./daily-picks";
 import { relatedInterests } from "./related-interests";
 import { topicAffinity } from "./topic-affinity";
 import { NEUTRAL_TASTE, tasteGraph } from "./taste-groups";
@@ -100,11 +101,17 @@ export class DiscoveryService {
         );
       }
 
+      // Only where nothing else was asked for
+      const plain = !filters.likedYou && !filters.verifiedOnly && !filters.intent && !filters.interests
+        && !filters.genderPreference && !filters.minCompletion;
+      const pick = refresh && plain ? await this.todaysPick(currentUserId, query, filters) : null;
+
       // Check if there are more results
       const hasMore = profiles.length > limit;
       if (profiles.length > poolSize) {
         profiles = profiles.slice(0, poolSize);
       }
+      if (pick) profiles = [pick, ...profiles.filter((profile) => !profile.userId.equals(pick.userId))];
 
       if (!profiles.length) return { candidates: [], hasMore: false };
 
@@ -164,19 +171,24 @@ export class DiscoveryService {
           + 6 / (1 + (profile.timesShown ?? 0) / 20);
         return { profile, interests: profile.interests, priority, matchScore, distance, values };
       });
-      const selected = diverseTop(ranked, (item) => item.priority, limit);
+      const first = ranked.filter(({ profile }) => pick?.userId.equals(profile.userId));
+      const chosen = diverseTop(
+        ranked.filter((item) => !first.includes(item)), (item) => item.priority, limit - first.length,
+      );
+      const selected = [...first, ...chosen];
       const media = await this.getMediaForProfiles(selected.map((item) => item.profile.userId));
-      // People who liked them already say little about taste.
+      // People who liked them already say little about taste, and a pick comes first whatever its score.
       if (refresh && this.db && !filters.likedYou) {
-        const first = stopped.includes("bestPhoto") ? undefined
-          : await putBestFirst(this.db, currentUserId, media, selected.map((item) => item.profile.userId));
-        await recordShown(this.db, currentUserId, arm, selected.map((item) => ({
-          candidate: item.profile.userId, signals: item.values, first: first?.get(String(item.profile.userId)),
+        const photos = stopped.includes("bestPhoto") ? undefined
+          : await putBestFirst(this.db, currentUserId, media, chosen.map((item) => item.profile.userId));
+        await recordShown(this.db, currentUserId, arm, chosen.map((item) => ({
+          candidate: item.profile.userId, signals: item.values, first: photos?.get(String(item.profile.userId)),
         })), trials);
       }
       const candidates = selected.map(({ profile, distance, matchScore }) =>
         this.profileToCandidate(profile, media.get(String(profile.userId)) ?? [], distance, matchScore),
       );
+      if (pick) candidates[0]!.pick = true;
 
       if (filters.seesLikes) await this.addComments(currentUserId, candidates, incoming);
 
@@ -195,6 +207,23 @@ export class DiscoveryService {
       logger.error({ error, filters }, "Failed to get discovery feed");
       throw error;
     }
+  }
+
+  /** Whom the viewer was paired with today, if they still suit and were not decided on. */
+  private async todaysPick(viewer: ObjectId, query: any, filters: DiscoveryFilters): Promise<Profile | null> {
+    const pick = this.db && await pickFor(this.db, viewer);
+    if (!pick) return null;
+    const profile = await this.profilesCollection.findOne({
+      ...query, userId: { ...query.userId, $in: [pick.other] }, verificationStatus: "verified",
+    });
+    if (!profile) return null;
+    if (filters.location && filters.maxDistance) {
+      const [[lon, lat], [otherLon, otherLat]] =
+        [filters.location.coordinates, (trip(profile)?.location ?? profile.location).coordinates];
+      if (calculateDistance(lat, lon, otherLat, otherLon) > filters.maxDistance) return null;
+    }
+    await notePickSeen(this.db!, pick);
+    return pick.arm === "used" ? profile : null;
   }
 
   /** What people wrote about the viewer's photos when they liked them. */

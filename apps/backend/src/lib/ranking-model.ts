@@ -115,7 +115,7 @@ const CACHE = 5 * 60_000;
 const MAX_EXAMPLES = 20_000;
 const PER_VIEWER = 60;
 /** Points that make a like about 2.7 times as likely */
-const TEMPERATURE = 10;
+export const TEMPERATURE = 10;
 /** No signal is ever switched off, or left to decide alone. */
 const [LEAST, MOST] = [0.25, 3];
 const MIN_PAIRS = 300;
@@ -380,7 +380,7 @@ export async function brokenPairs(db: Db, recent: Window): Promise<Set<string>> 
   ])).flat());
 }
 
-async function activeMatches(db: Db, keys: string[]) {
+export async function activeMatches(db: Db, keys: string[]) {
   const matches = new Map<string, Pick<Match, "writers">>();
   for (let i = 0; i < keys.length; i += 1000) {
     const found = await db.collection<Match>(COLLECTIONS.MATCHES)
@@ -391,7 +391,7 @@ async function activeMatches(db: Db, keys: string[]) {
   return matches;
 }
 
-const bothWrote = (match?: Pick<Match, "writers">) => (match?.writers?.length ?? 0) > 1;
+export const bothWrote = (match?: Pick<Match, "writers">) => (match?.writers?.length ?? 0) > 1;
 
 /** How many members of each arm were back within a week of swiping. */
 async function countReturns(db: Db, arms: Arms, by: "arm" | Trial, now: Date): Promise<void> {

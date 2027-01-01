@@ -71,6 +71,7 @@ class DiscoveryCard {
     this.prompts = const [],
     this.photos = const [],
     this.verified = false,
+    this.pick = false,
     this.comment,
   });
 
@@ -92,6 +93,9 @@ class DiscoveryCard {
   final List<ProfilePrompt> prompts;
   final List<DiscoveryPhoto> photos;
   final bool verified;
+
+  /// Today's pick. They see the member as theirs too.
+  final bool pick;
 
   /// What they wrote about a photo of the member. The server only says so to
   /// members who may see who liked them.
@@ -183,6 +187,7 @@ class DiscoveryApi {
           .map((m) => DiscoveryPhoto(id: (m['id'] ?? '').toString(), url: (m['url'] ?? '').toString()))
           .toList(),
       verified: c['isVerified'] == true,
+      pick: c['pick'] == true,
       comment: switch (c['comment']) {
         {'text': final String text} && final Map comment =>
           (text: text, photoUrl: comment['photoUrl'] as String?),

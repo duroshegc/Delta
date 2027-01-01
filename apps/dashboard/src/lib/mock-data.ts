@@ -88,6 +88,13 @@ export const mockAnalytics: Analytics = {
     },
     relatedInterests: { profiles: 4210, strongest: [["camping", "hiking"], ["painting", "pottery"], ["jazz", "vinyl"]] },
     taste: { accuracy: 0.57, members: 312, likes: 18200 },
+    dailyPicks: {
+      seen: 9200,
+      chatRate: 0.05,
+      status: "on",
+      used: { goodRate: 0.11, badRate: 0.004, returnRate: 0.52 },
+      control: { goodRate: 0.03, badRate: 0.005, returnRate: 0.49 },
+    },
     reminders: {
       members: 1840,
       status: "on",

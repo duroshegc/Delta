@@ -24,6 +24,7 @@ import { waitlistRoutes } from "./modules/waitlist/routes";
 import { startEventRelay, type RelayRedis } from "./lib/event-relay";
 import { startPowerHourReminders } from "./lib/power-hour-reminders";
 import { startRankingTraining } from "./lib/ranking-model";
+import { startDailyPicks } from "./lib/daily-picks";
 import { startUnsentPurge } from "./lib/chat-service";
 import { startScamChecks } from "./lib/scam-risk";
 import { startStoreChecks } from "./lib/subscription-service";
@@ -249,6 +250,7 @@ async function startServer() {
     if (env.EVENT_RELAY) startEventRelay(redis as unknown as RelayRedis);
     startPowerHourReminders(getDatabase());
     startRankingTraining(getDatabase());
+    startDailyPicks(getDatabase());
     startScamChecks(getDatabase());
     startUnsentPurge(getDatabase());
     startStoreChecks(getDatabase());
