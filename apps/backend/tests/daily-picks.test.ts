@@ -51,6 +51,8 @@ describe("pick of the day", () => {
     const [low, high] = chances([40, 60]);
     assert.ok(low! < 0.5 && high! > 0.5);
     assert.deepEqual(chances([70]), [0.5]);
+    // Rounding must not put equal people below their own average.
+    for (let score = 40; score < 60; score += 0.1) assert.deepEqual(chances(Array(6).fill(score)), Array(6).fill(0.5));
     assert.deepEqual(chances([40, 60]), chances([10, 30]));
   });
 

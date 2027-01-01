@@ -75,7 +75,9 @@ export function pairBest(options: Option[]): Option[] {
  */
 export function chances(scores: number[]): number[] {
   const average = scores.reduce((sum, score) => sum + score, 0) / (scores.length || 1);
-  return scores.map((score) => 1 / (1 + Math.exp((average - score) / TEMPERATURE)));
+  // The average of equal scores can come out a hair above them.
+  const difference = (score: number) => (Math.abs(average - score) < 1e-6 ? 0 : average - score);
+  return scores.map((score) => 1 / (1 + Math.exp(difference(score) / TEMPERATURE)));
 }
 
 const placeOf = (profile: Profile, now: Date) => (trip(profile, now)?.location ?? profile.location).coordinates;
