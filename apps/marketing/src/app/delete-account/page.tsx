@@ -25,7 +25,7 @@ export default function DeleteAccountPage() {
       <ul>
         <li>Purchases, subscriptions, delts entries and call times, without your name or email address, for our accounts and as long as tax and accounting law requires.</li>
         <li>Reports, with the texts of the chats they are about, as long as needed to protect members or for legal claims.</li>
-        <li>If someone reported you: a locked copy of who you were (name, email address, phone number, date of birth, city, profile texts), your profile photos and videos, and what you sent in reported chats. Only our safety team can open it. We delete it 30 days after the report is settled, or within a day if we dismiss it.</li>
+        <li>If someone reported you: a locked copy of who you were (name, email address, phone number, date of birth, city, profile texts, and the IP addresses you signed in from), your profile photos and videos, and what you sent in reported chats. Only our safety team can open it. We delete it 30 days after the report is settled, or within a day if we dismiss it.</li>
         <li>If we had to report something to the National Center for Missing &amp; Exploited Children (NCMEC): the same and your other chats, for a year after that, as US law requires.</li>
         <li>Usage data and crash reports, which carry no name, email address or account number, for up to 14 months.</li>
         <li>Server logs, for a short time until newer entries replace them.</li>

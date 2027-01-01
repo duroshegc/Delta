@@ -67,7 +67,16 @@ export interface KeptAccount {
   comments: Array<{ toUserId: ObjectId; text: string; createdAt: Date }>;
   /** All their chats, after a report to NCMEC. Chats that were reported stay anyway. */
   conversationIds: ObjectId[];
+  signIns?: Array<{ ip: string; at: Date }>;
   deletedAt: Date;
+}
+
+/** From where someone signed up or in. See lib/sign-ins.ts */
+export interface SignIn {
+  _id: ObjectId;
+  userId: ObjectId;
+  ip: string;
+  at: Date;
 }
 
 /** An account that signed in on a phone. The id is random, made by the app. */

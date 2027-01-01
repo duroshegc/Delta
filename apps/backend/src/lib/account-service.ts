@@ -173,6 +173,7 @@ export class AccountService {
       db.collection(COLLECTIONS.ANALYTICS_EVENTS).deleteMany({ userId }),
       db.collection(COLLECTIONS.DEVICES).deleteMany({ userId }),
       db.collection(COLLECTIONS.MEMBER_PHONES).deleteMany({ userId }),
+      db.collection(COLLECTIONS.SIGN_INS).deleteMany({ userId }),
       db.collection(COLLECTIONS.LIVE_AVAILABILITY).deleteMany({ userId }),
       db.collection(COLLECTIONS.REMINDER_PLANS).deleteMany({ userId }),
       db.collection(COLLECTIONS.COMEBACKS).deleteMany({ userId }),

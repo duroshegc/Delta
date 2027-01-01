@@ -1013,6 +1013,16 @@ function ReportDetail({ report, role, onAction, onMessage, onOpenMember }: { rep
         ))}
         </div>
       {report.kept && <KeptEvidence kept={report.kept} by={report.reportedName} />}
+      {report.signIns && (
+        <>
+          <SectionTitle title="Sign-in addresses" />
+          <div className="timeline">
+            {report.signIns.length
+              ? report.signIns.map((item) => <TimelineItem key={item.at} label={item.ip} detail={new Date(item.at).toISOString().replace("T", " ").slice(0, 19) + " UTC"} />)
+              : <span className="muted">None in the last 90 days</span>}
+          </div>
+        </>
+      )}
       <SectionTitle title="What was done" />
       <div className="timeline">
         {report.timeline.map((entry, index) => <TimelineItem key={`${entry.createdAt}-${index}`} label={entry.label} detail={historyDetail(entry)} />)}

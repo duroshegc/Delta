@@ -243,6 +243,10 @@ export async function initializeDatabase(db: Db): Promise<void> {
     await createIndexes(db, COLLECTIONS.KEPT_MEDIA, [{ key: { userId: 1 } }]);
     await ensureCollection(db, COLLECTIONS.KEPT_ACCOUNTS);
 
+    // Not by a TTL index, as those of reported members stay longer
+    await ensureCollection(db, COLLECTIONS.SIGN_INS);
+    await createIndexes(db, COLLECTIONS.SIGN_INS, [{ key: { userId: 1, at: -1 } }, { key: { at: 1 } }]);
+
     // Blocks Collection
     await ensureCollection(db, COLLECTIONS.BLOCKS);
     await createIndexes(db, COLLECTIONS.BLOCKS, [
