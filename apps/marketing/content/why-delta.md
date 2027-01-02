@@ -10,9 +10,13 @@ You can watch hundreds of lives in one evening without talking to anyone. In one
 
 ## Swiping gives you a catalogue
 
-You judge a person before they’ve said a word, and they judge you. The more profiles people see, [the more they reject](https://doi.org/10.1177/1948550619866189). In a US survey, [64% of men](https://www.pewresearch.org/short-reads/2023/02/02/key-findings-about-online-dating-in-the-u-s/) who recently dated online felt insecure about getting too few messages. More than half of women felt overwhelmed by too many.
+You judge hundreds of people who never say a word to you, and they judge you. The more profiles people see, [the more they reject](https://doi.org/10.1177/1948550619866189). In a US survey, [64% of men](https://www.pewresearch.org/short-reads/2023/02/02/key-findings-about-online-dating-in-the-u-s/) who recently dated online felt insecure about getting too few messages. More than half of women felt overwhelmed by too many.
 
 Dating apps do work for many people. But a profile can’t tell you who you’ll click with. Researchers gave a computer [more than 100 facts about each person](https://doi.org/10.1177/0956797617714580), and it still couldn’t predict which two would want each other. They had to meet.
+
+## Random chat takes away the choice
+
+Being connected to whoever comes next skips the judging, but also the yes. Nobody should have to face a person they didn’t pick. Even on ordinary dating apps, [56% of women under 50](https://www.pewresearch.org/short-reads/2023/02/02/key-findings-about-online-dating-in-the-u-s/) who have used them were sent a sexual message or picture they never asked for.
 
 ## Live streams give you a performer
 
@@ -20,7 +24,7 @@ Faces and voices are back, but often with one person on stage and everyone else 
 
 ## Talking is easier than we think
 
-We avoid strangers because we expect it to be awkward. Mostly, we’re wrong.
+We avoid talking to people we don’t know because we expect it to be awkward. Mostly, we’re wrong.
 
 - Commuters asked to talk to a stranger [enjoyed the trip more](https://doi.org/10.1037/a0037323) than those who sat alone.
 - People we’ve just met [like us more than we realize](https://doi.org/10.1177/0956797618783714).
@@ -28,14 +32,18 @@ We avoid strangers because we expect it to be awkward. Mostly, we’re wrong.
 
 Confidence doesn’t come before the conversation. It comes from having it.
 
-## So we start with hello
+## So we start with two hellos
 
-Delta is built around private video calls between two people. No audience. No paid gifts between members. You see who is ready to talk, with their photos and age, and choose who you say hello to. The call starts only when they say hello back. If they are not around, you can agree on a time. Once a day, calls are free for an hour, and everyone who feels like talking shows up together.
+Delta is built around private video calls between two people who chose each other. No audience. No paid gifts between members.
+
+You see who is ready to talk, with their name, photos and age, and say hello to the person you like. The call starts only when they say hello back. If they’re not around, invite them and agree on a time that suits you both. If someone would rather not, they just say no, and nobody is told.
+
+Once a day, calls are free for an hour, so more people are around to choose from.
 
 You can leave at any moment, and block or report from the call itself. Our team checks profile photos before others see them.
 
-Some of those calls will be with someone far away. We see that as practice, not the destination. Our hope is that a good talk with a stranger makes the next one easier, including the one in your hallway.
+Some of those calls will be with someone far away. We see that as practice, not the destination. Our hope is that a good talk with someone new makes the next one easier, including the one in your hallway.
 
 We can’t prove that yet. We plan to test it, and to share what we find, even if we’re wrong.
 
-**Start with one conversation. Then say hello next door.**
+**Choose one person. Say hello. Then say hello next door.**

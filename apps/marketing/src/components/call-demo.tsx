@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Person, type Look } from "./person";
 
 const you: Look = { skin: "#e8b490", shade: "#d0926c", hair: "#5a3524", top: "#fff", style: "short" };
@@ -33,14 +33,24 @@ const calls: { topic: string; name: string; age: number; place: string; opener: 
   },
 ];
 
+/** As in the app: choose someone, say hello, and the call starts once they say hello back. */
+type Step = "choose" | "hello" | "call" | "added";
+
 export function CallDemo() {
   const [index, setIndex] = useState(0);
-  const [added, setAdded] = useState(false);
+  const [step, setStep] = useState<Step>("choose");
   const call = calls[index];
+  const inCall = step === "call" || step === "added";
   const pick = (next: number) => {
     setIndex(next);
-    setAdded(false);
+    setStep("choose");
   };
+
+  useEffect(() => {
+    if (step !== "hello") return;
+    const answer = setTimeout(() => setStep("call"), 1600);
+    return () => clearTimeout(answer);
+  }, [step]);
 
   return (
     <div className="demo">
@@ -61,9 +71,9 @@ export function CallDemo() {
           <span>{call.place}</span>
           <span className="shared">You both love {call.topic.toLowerCase()}</span>
         </div>
-        <div className="stage-you"><Person look={you} /></div>
+        {inCall ? <div className="stage-you"><Person look={you} /></div> : null}
         <div className="stage-bottom" aria-live="polite">
-          {added ? (
+          {step === "added" ? (
             <div className="match">
               <strong>{call.name} added you too.</strong>
               <span>You are a match. Now you can chat, and call each other for free.</span>
@@ -71,10 +81,14 @@ export function CallDemo() {
             </div>
           ) : (
             <>
-              <p className="bubble" key={call.opener}>{call.opener}</p>
+              {step === "choose" ? <p className="status">Ready to talk</p> : null}
+              {step === "hello" ? <p className="status">The call starts when {call.name} says hello back.</p> : null}
+              {step === "call" ? <p className="bubble">Hello back! {call.opener}</p> : null}
               <div className="controls">
-                <button type="button" onClick={() => pick((index + 1) % calls.length)}>Skip</button>
-                <button type="button" className="add" onClick={() => setAdded(true)}>Add {call.name}</button>
+                <button type="button" onClick={() => pick((index + 1) % calls.length)}>{inCall ? "Leave" : "Someone else"}</button>
+                <button type="button" className="add" aria-disabled={step === "hello"} onClick={() => setStep(step === "choose" ? "hello" : step === "call" ? "added" : step)}>
+                  {step === "choose" ? "Say hello" : step === "hello" ? "Waiting…" : `Add ${call.name}`}
+                </button>
               </div>
             </>
           )}

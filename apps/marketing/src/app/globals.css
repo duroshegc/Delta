@@ -87,11 +87,13 @@ a { color: inherit; }
 .stage-you { top: 24px; right: 20px; width: 84px; height: 112px; padding-top: 8px; border-radius: 20px; overflow: hidden; background: #a98de8; border: 2px solid #fff; }
 .stage-bottom { inset: auto 20px 20px; }
 .bubble { width: fit-content; max-width: 90%; padding: 12px 18px; margin-bottom: 16px; border-radius: 22px 22px 22px 6px; background: #fff; color: var(--ink); font-weight: 500; line-height: 1.4; animation: say .5s .5s cubic-bezier(.2, .8, .2, 1) backwards; }
-.controls { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
+.status { width: fit-content; margin-bottom: 16px; font-weight: 600; line-height: 1.4; }
+.controls { display: grid; grid-template-columns: 1fr 1.2fr; gap: 10px; }
 .controls button { min-height: 52px; border: 0; border-radius: 999px; font: 600 16px/1 var(--font-body), sans-serif; color: #fff; background: rgb(255 255 255 / .28); cursor: pointer; }
 .controls button:hover { background: rgb(255 255 255 / .4); }
 .controls .add { background: var(--rose); }
 .controls .add:hover { background: var(--rose-ink); }
+.controls .add[aria-disabled="true"] { background: rgb(255 255 255 / .28); cursor: default; }
 .stage :focus-visible { outline-color: #fff; }
 .match { display: grid; gap: 6px; padding: 20px; border-radius: 24px; background: #fff; color: var(--ink); line-height: 1.45; animation: say .4s cubic-bezier(.2, .8, .2, 1); }
 .match strong { font: 800 21px/1.2 var(--display); letter-spacing: -.02em; }

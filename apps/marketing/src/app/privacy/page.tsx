@@ -12,7 +12,7 @@ export default function PrivacyPage() {
   return (
     <Policy title="Privacy policy">
       <p>
-        Delta is a dating and live video app for adults, on iPhone, Android and this website. It is run by {OPERATOR}, part of {LEGAL_OWNER}
+        Delta is a dating app for adults with private video calls between two people who choose each other, on iPhone, Android and this website. It is run by {OPERATOR}, part of {LEGAL_OWNER}
         {" "}(&quot;we&quot;), which is responsible for your personal data. Questions and requests: <Email subject="Privacy" />.
       </p>
 
@@ -22,7 +22,7 @@ export default function PrivacyPage() {
         <li><strong>Account:</strong> name, email address and password. We store the password only as a hash, which we cannot read.</li>
         <li><strong>Profile:</strong> date of birth, gender, who you want to meet, bio, answers to prompts, interests, languages, city and country, travel destination, and which of your preferences are dealbreakers. Who you want to meet can reveal your sexual orientation. You choose to share it so that we can suggest people.</li>
         <li><strong>Photos and videos:</strong> profile photos, a verification video if you make one, and clips you attach to a report. Photos and voice messages you send in a chat. We remove the location and camera details from photos.</li>
-        <li><strong>What you do with others:</strong> messages, comments on photos, reactions, when you read a message, likes, passes, matches, invitations to calls and the times you agree on, private feedback on a match, blocks, reports and appeals. On which days and at which hours you use Delta, for 100 days.</li>
+        <li><strong>What you do with others:</strong> messages, comments on photos, reactions, when you read a message, likes, passes, matches, when you say you are ready to talk, who you say hello to, invitations to calls, the times you agree on and your answers, private feedback on a match, blocks, reports and appeals. On which days and at which hours you use Delta, for 100 days.</li>
         <li><strong>Waitlist:</strong> email address, and your name and region if you enter them.</li>
       </ul>
       <p>The app collects:</p>
@@ -38,9 +38,9 @@ export default function PrivacyPage() {
 
       <h2>What we use it for</h2>
       <ul>
-        <li><strong>To run Delta:</strong> your account, profile, matches, chats, calls, purchases, notifications and support.</li>
-        <li><strong>To suggest people and chats:</strong> we automatically choose whom and what to show you, and in which order, from your profile, your location, and what you and other members do in Delta, such as likes, passes, matches, when messages are sent and answered, private feedback on a match, calls, blocks and reports. We do not use the content of messages or your spending for this, except that a Boost shows the buyer&apos;s profile to more people while it lasts. You can keep your photos in your own order in Settings.</li>
-        <li><strong>To keep you apart from people you know:</strong> if you turn on &quot;Hide me from people I know&quot;, we use scrambled copies of your contacts&apos; phone numbers and emails only to keep you apart. We delete them when you turn it off.</li>
+        <li><strong>To run Delta:</strong> your account, profile, matches, chats, calls, purchases, notifications and support. We also remind you of calls you agreed on.</li>
+        <li><strong>To suggest people and chats:</strong> you choose who you talk to. We automatically choose whom and what to show you, and in which order, from your profile, your location, and what you and other members do in Delta, such as likes, passes, matches, when messages are sent and answered, private feedback on a match, calls, blocks and reports. We do not use the content of messages or your spending for this, except that a Boost shows the buyer&apos;s profile to more people while it lasts. You can keep your photos in your own order in Settings.</li>
+        <li><strong>To keep you apart from people you know:</strong> if you turn on &quot;Hide me from people I know&quot;, we use scrambled copies of your contacts&apos; phone numbers and emails, and of your own number if you add it, only to keep you apart. We delete them when you turn it off. We also compare your email address with the scrambled contacts of others who turned it on.</li>
         <li><strong>To remind you at a good time:</strong> we use when you are usually in Delta to time Power Hour reminders, and to let you know after a while away that a message, match or like is waiting. You can switch these notifications off in Settings.</li>
         <li><strong>To keep people safe:</strong> our team reviews profile photos, verification videos, reports and appeals. We look at photos and voice messages from a chat only if someone in it reports the other. A comment on a photo is only for the person in it, and our team sees it if that person reports you.</li>
         <li><strong>To keep calls free of nudity:</strong> after you agree, your phone checks pictures of your own camera every few seconds during a call. That happens on your phone. Only if it may show nudity twice in a row, one picture goes to our safety team, at most once per call. A person looks at it and decides. Until then nothing happens to your account, and the other person on the call does not get the picture. Without your agreement your camera stays off on calls.</li>
@@ -64,7 +64,7 @@ export default function PrivacyPage() {
       </p>
 
       <h2>Who receives it</h2>
-      <p>Other members see your profile and what you send them. These companies process data for us:</p>
+      <p>Other members see your profile and what you send them. While you are ready to talk and have Delta open, members you could talk to see that, with your name, photos, age and other details of your profile, such as your city and interests. Anyone you invite to a call sees these details too. If you say no to a hello or an invitation, we do not tell them. These companies process data for us:</p>
       <ul>
         <li>MongoDB Atlas and Upstash: database and temporary data</li>
         <li>MEGA: photos, videos, voice messages and pictures from the camera check</li>
@@ -95,7 +95,7 @@ export default function PrivacyPage() {
         <li>The random number for your phone: one year after you last used it. On reports you made, as long as the report.</li>
         <li>The IP address you sign up or sign in from: 90 days, or as long as a report about you needs it. Our safety team sees it only on critical reports, to pass it on to the police or NCMEC.</li>
         <li>Notification identifier: until you sign out.</li>
-        <li>That you are ready to talk: until that period ends or you stop. Invitations to calls: 30 days after they end.</li>
+        <li>That you are ready to talk: until that period ends or you stop. Who you said hello to: about a day. Who you had calls with, and when: as long as you have your account. Invitations to calls: 30 days after they end.</li>
         <li>Usage data: up to 14 months. Crash reports: 90 days.</li>
         <li>Server logs: for a short time, until newer entries replace them.</li>
         <li>Waitlist: until you ask us to remove you, or we no longer need it.</li>
@@ -109,7 +109,7 @@ export default function PrivacyPage() {
 
       <h2>Your choices and rights</h2>
       <ul>
-        <li>Change your profile, email address and privacy settings in the app at any time.</li>
+        <li>Change your profile, email address and privacy settings in the app at any time. You can switch off invitations to calls in Settings.</li>
         <li>Withdraw consent for location, camera, microphone, photos, contacts or notifications in your phone&apos;s settings, and for usage data in Delta&apos;s Settings. Remove a profile detail to stop us using it.</li>
         <li>Depending on where you live, you can ask for a copy of your data, correction, deletion or a limit on its use, or object to its use. Write to <Email subject="Privacy request" />. We may check that the account is yours, and we answer within 30 days. We never treat you worse for asking.</li>
         <li>You can complain to the data protection authority where you live.</li>

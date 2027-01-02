@@ -24,6 +24,13 @@ export default function TermsPage() {
         account is closed, you can appeal in the app or by writing to us.
       </p>
 
+      <h2>Calls</h2>
+      <ul>
+        <li>You choose who you talk to. A call with someone new starts only when both of you have said hello, now or at a time you agreed on. Nobody has to answer, and anyone can leave at any moment.</li>
+        <li>Nudity is not allowed on calls. To use your camera on a call, you agree that your phone checks it for nudity, as our <Link href="/privacy">privacy policy</Link> explains. A person on our team decides what happens, and you can appeal.</li>
+        <li>The app shows how many free calls you have left and, before you say hello, when a call costs delts. You pay only if you both join the call.</li>
+      </ul>
+
       <h2>Your content</h2>
       <p>Your photos, videos and texts stay yours. You allow us to store, resize, review and show them, only to run Delta and keep it safe, until you delete them. Post only what you have the right to post. Never record or share someone&apos;s call or messages without their permission, except as evidence in a report to us.</p>
 
