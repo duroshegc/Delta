@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import sharePicture from "@/app/opengraph-image.png";
 import { SITE_URL } from "@/lib/site";
 import { Markdown } from "./markdown";
 
 type About = { path: string; title: string; description: string; published: string; updated?: string; image?: string };
 
-const SHARE_IMAGE = `${SITE_URL}/opengraph-image.png`;
+/** Its address changes with the picture. Copies at a fixed one are kept for a year. */
+const SHARE_IMAGE = SITE_URL + sharePicture.src;
 
 const isoDay = (date: string) => date.slice(0, 10);
 const longDay = (date: string) =>
