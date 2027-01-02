@@ -12,7 +12,7 @@
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		D317A0012EF0000000000001 /* MoveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D317A0022EF0000000000001 /* MoveReader.swift */; };
-		D317A0012EF0000000000012 /* CameraCheck.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = D317A0022EF0000000000012 /* CameraCheck.mlpackage */; };
+		D317A0012EF0000000000012 /* CameraModel.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = D317A0022EF0000000000012 /* CameraModel.mlpackage */; };
 		D317A0012EF0000000000011 /* CameraCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = D317A0022EF0000000000011 /* CameraCheck.swift */; };
 		D317A0032EF0000000000001 /* CallPip.swift in Sources */ = {isa = PBXBuildFile; fileRef = D317A0042EF0000000000001 /* CallPip.swift */; };
 		D317A0052EF0000000000001 /* CallRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = D317A0062EF0000000000001 /* CallRing.swift */; };
@@ -56,7 +56,7 @@
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		D317A0022EF0000000000001 /* MoveReader.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MoveReader.swift; sourceTree = "<group>"; };
-		D317A0022EF0000000000012 /* CameraCheck.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = CameraCheck.mlpackage; sourceTree = "<group>"; };
+		D317A0022EF0000000000012 /* CameraModel.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = CameraModel.mlpackage; sourceTree = "<group>"; };
 		D317A0022EF0000000000011 /* CameraCheck.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CameraCheck.swift; sourceTree = "<group>"; };
 		D317A0042EF0000000000001 /* CallPip.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CallPip.swift; sourceTree = "<group>"; };
 		D317A0062EF0000000000001 /* CallRing.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CallRing.swift; sourceTree = "<group>"; };
@@ -138,7 +138,7 @@
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				D317A0022EF0000000000001 /* MoveReader.swift */,
-				D317A0022EF0000000000012 /* CameraCheck.mlpackage */,
+				D317A0022EF0000000000012 /* CameraModel.mlpackage */,
 				D317A0022EF0000000000011 /* CameraCheck.swift */,
 				D317A0042EF0000000000001 /* CallPip.swift */,
 				D317A0062EF0000000000001 /* CallRing.swift */,
@@ -325,7 +325,7 @@
 			files = (
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				D317A0012EF0000000000001 /* MoveReader.swift in Sources */,
-				D317A0012EF0000000000012 /* CameraCheck.mlpackage in Sources */,
+				D317A0012EF0000000000012 /* CameraModel.mlpackage in Sources */,
 				D317A0012EF0000000000011 /* CameraCheck.swift in Sources */,
 				D317A0032EF0000000000001 /* CallPip.swift in Sources */,
 				D317A0052EF0000000000001 /* CallRing.swift in Sources */,

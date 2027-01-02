@@ -67,7 +67,7 @@ final class CameraCheck {
   }
 
   private static func load() throws -> MLModel {
-    guard let url = Bundle.main.url(forResource: "CameraCheck", withExtension: "mlmodelc") else { throw Unreadable() }
+    guard let url = Bundle.main.url(forResource: "CameraModel", withExtension: "mlmodelc") else { throw Unreadable() }
     let settings = MLModelConfiguration()
     // An app in the background may not use the graphics chip, and a call goes on there.
     settings.computeUnits = .cpuOnly

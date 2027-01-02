@@ -87,10 +87,12 @@ void main() {
     expect((await run(tester, [0.99], camera: false)).looks, 0);
   });
 
-  testWidgets('gives up on a phone where it does not work', (tester) async {
-    final model = await run(tester, [null], seconds: 120);
-    expect(model.looks, 5);
-    expect(model.closed, isTrue);
+  testWidgets('tries less often where it does not work, and goes on when it does', (tester) async {
+    // Every 5 seconds five times, and then every 30.
+    expect((await run(tester, [null], seconds: 120)).looks, 8);
+    expect(sent, isEmpty);
+    await run(tester, [null, null, null, null, null, 0.9, 0.9], seconds: 60);
+    expect(sent, hasLength(1));
   });
 
   group('the question before the camera', () {

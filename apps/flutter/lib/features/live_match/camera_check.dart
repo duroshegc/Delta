@@ -48,8 +48,10 @@ class CameraCheck {
   /// About 99 of 100 pictures above this are nudity, as its makers measured.
   static const sure = 0.85;
 
-  /// It may not work on this phone. Then it does not keep trying.
-  static const _mostErrors = 5;
+  /// It may not work on this phone, or not while the call is in a small window
+  /// over other apps. Then it tries less often.
+  static const _manyErrors = 5;
+  static const rarely = Duration(seconds: 30);
 
   Timer? _timer;
   CameraLook? _before;
@@ -89,9 +91,9 @@ class CameraCheck {
       }
     } catch (_) {
       _before = null;
-      if (++_errors >= _mostErrors) return stop();
+      _errors++;
     }
-    _wait(every);
+    _wait(_errors < _manyErrors ? every : rarely);
   }
 
   Future<void> _send(CameraLook look) async {
