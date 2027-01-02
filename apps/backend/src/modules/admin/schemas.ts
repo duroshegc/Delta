@@ -52,6 +52,11 @@ export const scamDecisionSchema = z.object({
   reason: z.string().trim().min(3).max(500),
 });
 
+export const callCheckDecisionSchema = z.object({
+  nudity: z.boolean(),
+  reason: z.string().trim().min(3).max(400),
+});
+
 export const adminReportActionSchema = z.object({
   action: z.enum(["assign", "escalate", "resolve", "dismiss", "suspend_user", "sent_to_ncmec"]),
   reason: z.string().min(3).max(500),

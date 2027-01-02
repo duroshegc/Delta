@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
@@ -275,6 +276,27 @@ class LiveMatchApi {
   /// Ends the call for both people; nobody pays if it never started.
   Future<void> leave(String sessionId) async {
     await _client.dio.post<dynamic>('/live-match/leave', data: {'sessionId': sessionId});
+  }
+
+  /// A picture of your own camera that may show nudity, for the safety team. See camera_check.dart.
+  Future<void> sendCameraCheck(String sessionId, double score, List<int> picture) async {
+    await _client.dio.post<dynamic>(
+      '/live-match/camera-check',
+      data: FormData.fromMap({
+        'sessionId': sessionId,
+        'score': score,
+        'file': MultipartFile.fromBytes(
+          picture,
+          filename: 'camera.jpg',
+          contentType: DioMediaType('image', 'jpeg'),
+        ),
+      }),
+      options: Options(
+        contentType: Headers.multipartFormDataContentType,
+        sendTimeout: Env.uploadTimeout,
+        receiveTimeout: Env.uploadTimeout,
+      ),
+    );
   }
 
   /// Adds or skips the person you met. Adding matches you once both have.

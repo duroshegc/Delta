@@ -10,6 +10,7 @@ import type {
   MediaReviewItem,
   ModerationCase,
   SystemSettings,
+  CallCheck,
   ScamRisk,
   TrustScoreRecord,
   WalletSummary,
@@ -189,7 +190,7 @@ export const mockAnalytics: Analytics = {
     errorRate: 0.002,
     endpointErrors: [{ label: "POST /media/upload", value: 12 }],
   },
-  rightNow: { searching: 24, calls: 61, photosWaiting: 14, selfiesWaiting: 3, openAppeals: 1, possibleScams: 1 },
+  rightNow: { searching: 24, calls: 61, photosWaiting: 14, selfiesWaiting: 3, openAppeals: 1, possibleScams: 1, callChecks: 1 },
   trends: ["05-05", "05-06", "05-07", "05-08", "05-09", "05-10", "05-11"].map((label, index) => ({
     label,
     users: 96 + index * 9,
@@ -774,6 +775,19 @@ const mockScamRisks: ScamRisk[] = [
   },
 ];
 
+const mockCallChecks: CallCheck[] = [
+  {
+    id: "call-check-1",
+    userId: mockUsers[1]!.id,
+    userName: mockUsers[1]!.name,
+    otherName: mockUsers[0]!.name,
+    sessionId: "live-1042",
+    score: 0.93,
+    url: "",
+    createdAt: "2026-05-02T12:00:00.000Z",
+  },
+];
+
 const mockSettings: SystemSettings = {
   likes: { weekday: 20, weekend: 30 },
   delts: { welcome: 30, weekly: 10, weeklyUpTo: 30 },
@@ -793,6 +807,7 @@ export const mockDashboardData: AdminDataset = {
   media: mockMedia,
   trustScores: mockTrustScores,
   scamRisks: mockScamRisks,
+  callChecks: mockCallChecks,
   wallets: mockWallets,
   auditLogs: mockAuditLogs,
   adminAccounts: mockAdminAccounts,

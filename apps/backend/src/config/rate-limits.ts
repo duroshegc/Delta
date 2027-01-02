@@ -95,6 +95,13 @@ export const RATE_LIMITS = {
     message: "Too many photos and voice messages, please try again later",
   },
 
+  // The camera check sends one picture per call at most
+  CALL_CHECK: {
+    max: 30,
+    window: 3600, // 1 hour
+    message: "Too many pictures, please try again later",
+  },
+
   // Getting instructions for a verification video. Few, so that nobody can keep
   // asking until they fit a video they already have
   VERIFICATION: {

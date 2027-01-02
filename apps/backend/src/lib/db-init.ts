@@ -252,6 +252,12 @@ export async function initializeDatabase(db: Db): Promise<void> {
     await createIndexes(db, COLLECTIONS.KEPT_MEDIA, [{ key: { userId: 1 } }]);
     await ensureCollection(db, COLLECTIONS.KEPT_ACCOUNTS);
 
+    // Not by a TTL index, as the pictures have to go too
+    await ensureCollection(db, COLLECTIONS.CALL_CHECKS);
+    await createIndexes(db, COLLECTIONS.CALL_CHECKS, [
+      { key: { sessionId: 1, userId: 1 }, unique: true }, { key: { status: 1, createdAt: 1 } }, { key: { userId: 1 } },
+    ]);
+
     // Not by a TTL index, as those of reported members stay longer
     // Members who hide from people they know, scrambled
     await ensureCollection(db, COLLECTIONS.KNOWN_PEOPLE);

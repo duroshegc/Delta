@@ -23,6 +23,7 @@ import '../../wallet/wallet_provider.dart';
 import '../call_allowance.dart';
 import '../call_pip.dart';
 import '../call_stage.dart';
+import '../camera_check.dart';
 import '../live_match_api.dart';
 import '../ongoing_call.dart';
 
@@ -85,8 +86,18 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
   /// The call in a small window over other apps.
   late final CallPip _pip;
   bool _small = false;
+
+  /// While they read about the camera check.
+  bool _asking = false;
   bool _cameraPaused = false;
   (bool, String?, String)? _pipTold;
+
+  /// Looks for nudity on your own camera, once it is on.
+  late final _cameraCheck = CameraCheck(
+    capture: _ownPicture,
+    model: ref.read(cameraModelProvider),
+    send: (look) => _api.sendCameraCheck(widget.sessionId, look.score, look.picture),
+  );
 
   @override
   void initState() {
@@ -113,6 +124,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
       ..onChanged = null
       ..onClosed = null
       ..allow(false);
+    _cameraCheck.stop();
     _ringing?.cancel();
     _connectionPoll?.cancel();
     _listener?.dispose();
@@ -164,16 +176,37 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     _noticePartner(room);
     // A denied permission should not end the call; the user can still see and
     // hear their partner and turn the device on later.
-    final cameraOn = await _tryEnable(() => room.localParticipant?.setCameraEnabled(true));
     final micOn = await _tryEnable(() => room.localParticipant?.setMicrophoneEnabled(true));
     if (!mounted) {
       await room.disconnect();
       return;
     }
-    setState(() {
-      _cameraEnabled = cameraOn;
-      _micEnabled = micOn;
-    });
+    setState(() => _micEnabled = micOn);
+    // They hear each other while the question about the camera is open.
+    if (!await _mayShow() || _room != room) return;
+    final cameraOn = await _tryEnable(() => room.localParticipant?.setCameraEnabled(true));
+    if (!mounted) {
+      await room.disconnect();
+      return;
+    }
+    setState(() => _cameraEnabled = cameraOn);
+    _cameraCheck.start();
+  }
+
+  /// Whether your camera may go on. Asks the first time.
+  Future<bool> _mayShow() async {
+    if (_asking) return false;
+    _asking = true;
+    final agreed = await askForCamera(context, ref);
+    _asking = false;
+    return agreed && mounted && !_ended && !_leaving;
+  }
+
+  /// Null while your camera is off.
+  Future<Uint8List?> _ownPicture() async {
+    final me = _room?.localParticipant;
+    final track = me == null || _ended || _leaving ? null : _track(me);
+    return track == null ? null : capturePicture(track.mediaStreamTrack.id!, 'local');
   }
 
   Future<void> _onPip(bool on, bool camera) async {
@@ -254,6 +287,8 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
 
   Future<void> _toggleCamera() async {
     final next = !_cameraEnabled;
+    if (next && !await _mayShow()) return;
+    _cameraCheck.start();
     setState(() => _cameraEnabled = next);
     try {
       await _room?.localParticipant?.setCameraEnabled(next);
@@ -289,6 +324,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
   }
 
   void _showEnded() {
+    if (_asking) Navigator.of(context).popUntil((route) => route is! PopupRoute);
     if (widget.direct != null) return _backToChat(gaveUp: !_met);
     // Nobody came, so there is nothing to decide.
     if (!_met) return context.go('/live');
@@ -547,7 +583,18 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                 )
               : null,
           notice: live && _met && widget.direct == null ? _addButton() : null,
-          controls: CallControls([
+          controls: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (live && _cameraEnabled)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Text(
+                    'Your camera is checked for nudity',
+                    style: AppTypography.caption.copyWith(color: AppColors.white),
+                  ),
+                ),
+              CallControls([
             if (_error != null)
               CallControl(icon: Icons.close_rounded, label: 'Close', onTap: _close)
             else ...[
@@ -575,7 +622,9 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                 onTap: _end,
               ),
             ],
-          ]),
+              ]),
+            ],
+          ),
         ),
       ),
     );

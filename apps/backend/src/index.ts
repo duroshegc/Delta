@@ -33,6 +33,7 @@ import { startTurnTraining } from "./lib/your-turn";
 import { startComebacks } from "./lib/comebacks";
 import { startUnsentPurge } from "./lib/chat-service";
 import { startEvidencePurge } from "./lib/evidence";
+import { startCallCheckPurge } from "./lib/call-checks";
 import { startScamChecks } from "./lib/scam-risk";
 import { startStoreChecks } from "./lib/subscription-service";
 import { recordRequest } from "./lib/request-metrics";
@@ -268,6 +269,7 @@ async function startServer() {
     startScamChecks(getDatabase());
     startUnsentPurge(getDatabase());
     startEvidencePurge(getDatabase());
+    startCallCheckPurge(getDatabase());
     startStoreChecks(getDatabase());
 
     // Start server

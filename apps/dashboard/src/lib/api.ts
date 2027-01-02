@@ -13,6 +13,7 @@ import type {
   MediaReviewItem,
   ModerationCase,
   SystemSettings,
+  CallCheck,
   ScamRisk,
   TrustScoreRecord,
   WalletSummary,
@@ -460,11 +461,12 @@ export const adminApi = {
     ]);
     if (USE_MOCKS) return { ...mockDashboardData, analytics, users, reports, sessions };
 
-    const [cases, media, trustScores, scamRisks, wallets, auditLogs, adminAccounts, appeals, settings] = await Promise.all([
+    const [cases, media, trustScores, scamRisks, callChecks, wallets, auditLogs, adminAccounts, appeals, settings] = await Promise.all([
       named("Cases", () => list<BackendCase>("cases?limit=100")),
       named("Media", () => list<BackendMedia>("media?limit=100")),
       named("Trust scores", () => list<BackendTrustScore>("trust-scores?limit=100")),
       named("Possible scams", () => list<ScamRisk>("scam-risks?limit=100")),
+      named("Camera checks", () => list<CallCheck>("call-checks?limit=100")),
       named("Wallets", () => list<WalletSummary>("wallets?limit=50")),
       named("Audit logs", () => list<AuditLog>("audit-logs?limit=100")),
       named("Admins", () => list<AdminAccount>("admins")),
@@ -481,6 +483,7 @@ export const adminApi = {
       media: media.map(normalizeMedia),
       trustScores: trustScores.map(normalizeTrustScore),
       scamRisks,
+      callChecks,
       wallets: wallets.map(normalizeWallet),
       auditLogs,
       adminAccounts,
@@ -508,6 +511,8 @@ export const adminApi = {
     request<unknown>(`/admin/reports/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   decideScam: (userId: string, body: { isScam: boolean; reason: string }) =>
     request<unknown>(`/admin/scam-risks/${userId}`, { method: "POST", body: JSON.stringify(body) }),
+  decideCallCheck: (id: string, body: { nudity: boolean; reason: string }) =>
+    request<unknown>(`/admin/call-checks/${id}`, { method: "POST", body: JSON.stringify(body) }),
   reviewMedia: (id: string, body: { status: MediaReviewItem["status"]; notes?: string }) =>
     request<unknown>(`/media/${id}/status`, { method: "PATCH", body: JSON.stringify(body) }),
   adjustWallet: (userId: string, body: { amount: number; reason: string }) =>

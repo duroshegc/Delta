@@ -3,7 +3,7 @@
  *
  * The bucket is private. Photos and profile videos are reached through this API at
  * an address nobody can guess, which stays the same so that it can be cached.
- * Verification videos, evidence and what people send in chats only get links that expire.
+ * Verification videos, evidence, pictures of the camera check and what people send in chats only get links that expire.
  */
 
 import { randomUUID } from "node:crypto";
@@ -68,7 +68,7 @@ const small = (key: string) => key.replace(/\.jpg$/, "-small.jpg");
 /** Pictures in blog posts are public, and belong to no member. */
 type StoredAs = MediaType | "blog_image";
 const isPrivate = (type: StoredAs) =>
-  ["verification_selfie", "verification_video", "report_evidence"].includes(type) || isChatMedia(type);
+  ["verification_selfie", "verification_video", "report_evidence", "call_check"].includes(type) || isChatMedia(type);
 
 /** Sent to one person, so nobody else looks at it unless it is reported. */
 export const isChatMedia = (type: string) => type.startsWith("chat_");

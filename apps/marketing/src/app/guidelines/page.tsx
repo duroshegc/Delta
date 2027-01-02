@@ -24,6 +24,8 @@ export default function GuidelinesPage() {
       </ul>
       <h2>Reporting and blocking</h2>
       <p>You can report and block someone from their profile, a chat or a call. Blocking works at once. We aim to review reports within 24 hours, and the person is not told who reported them. Without the app, write to <Email subject="Report" />.</p>
+      <h2>Nudity on calls</h2>
+      <p>During a call, your phone checks your own camera for nudity. If it may have found some, our safety team gets one picture. A person looks at it and decides, so nobody is punished by a machine. Calls are not recorded.</p>
       <h2>What happens then</h2>
       <p>Profile photos are only shown to others after we approve them. We remove content that breaks these rules, and warn, restrict, suspend or ban the person. Serious cases go to the police or other authorities. If you think we got it wrong, you can appeal.</p>
     </Policy>

@@ -56,6 +56,7 @@ export const COLLECTIONS = {
   STAFF_NOTES: "staff_notes",
   APPEALS: "appeals",
   VERIFICATION_CHALLENGES: "verification_challenges",
+  CALL_CHECKS: "call_checks",
 } as const;
 
 // ============================================================================
@@ -96,7 +97,8 @@ export type MediaType =
   | "chat_image"
   | "chat_video"
   | "chat_audio"
-  | "report_evidence";
+  | "report_evidence"
+  | "call_check";
 
 // ============================================================================
 // GeoJSON Types

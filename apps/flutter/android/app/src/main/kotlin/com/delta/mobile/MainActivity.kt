@@ -19,6 +19,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MoveReader(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        CameraCheck(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         callPip = CallPip(this, flutterEngine.dartExecutor.binaryMessenger)
         CallRing.attach(flutterEngine.dartExecutor.binaryMessenger)
     }

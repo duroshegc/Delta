@@ -28,7 +28,7 @@ export default function PrivacyPage() {
       <p>The app collects:</p>
       <ul>
         <li><strong>Location:</strong> with your permission, your position, for suggestions. We never send your coordinates to other members. They can see your city, and your distance unless you hide it in Settings.</li>
-        <li><strong>Calls:</strong> who took part, when, how long and what it cost. We do not record calls.</li>
+        <li><strong>Calls:</strong> who took part, when, how long and what it cost. We do not record calls. If your phone thinks your camera shows nudity during a call, it sends us one picture.</li>
         <li><strong>Purchases:</strong> what you bought, your delts balance, your plan and when it renews, and refunds. Apple or Google takes the payment. We never see your card.</li>
         <li><strong>Usage data, only if you allow it:</strong> which screens and features of the app you use, your kind of phone, language and approximate region, with a random number for the installation. It never includes your name, photos, messages, interests or who you talk to.</li>
         <li><strong>Crash reports:</strong> what went wrong in the app, on what kind of phone and version, with a random number for the installation. You can switch them off in Settings.</li>
@@ -43,13 +43,14 @@ export default function PrivacyPage() {
         <li><strong>To keep you apart from people you know:</strong> if you turn on &quot;Hide me from people I know&quot;, we use scrambled copies of your contacts&apos; phone numbers and emails only to keep you apart. We delete them when you turn it off.</li>
         <li><strong>To remind you at a good time:</strong> we use when you are usually in Delta to time Power Hour reminders, and to let you know after a while away that a message, match or like is waiting. You can switch these notifications off in Settings.</li>
         <li><strong>To keep people safe:</strong> our team reviews profile photos, verification videos, reports and appeals. We look at photos and voice messages from a chat only if someone in it reports the other. A comment on a photo is only for the person in it, and our team sees it if that person reports you.</li>
+        <li><strong>To keep calls free of nudity:</strong> after you agree, your phone checks pictures of your own camera every few seconds during a call. That happens on your phone. Only if it may show nudity twice in a row, one picture goes to our safety team, at most once per call. A person looks at it and decides. Until then nothing happens to your account, and the other person on the call does not get the picture. Without your agreement your camera stays off on calls.</li>
         <li><strong>To prevent scams and fake profiles:</strong> we automatically check activity, photos, and recent messages and comments for signs of scams and copied profiles. We compare pictures, not faces. If something looks wrong, a person on our team looks at it and sees the messages concerned. Nobody loses their account through this check alone.</li>
         <li><strong>To improve Delta:</strong> we use usage data to see what works, and crash reports to fix errors.</li>
         <li><strong>To meet legal duties.</strong></li>
       </ul>
       <p>
         Where the law asks for a legal basis, we rely on our contract with you to run the service, on your consent for
-        location, notifications, usage data, verification videos and sensitive profile details, on our legitimate interest in
+        location, notifications, usage data, verification videos, the camera check on calls and sensitive profile details, on our legitimate interest in
         safety and in improving Delta, and on legal obligations.
       </p>
 
@@ -66,7 +67,7 @@ export default function PrivacyPage() {
       <p>Other members see your profile and what you send them. These companies process data for us:</p>
       <ul>
         <li>MongoDB Atlas and Upstash: database and temporary data</li>
-        <li>MEGA: photos, videos and voice messages</li>
+        <li>MEGA: photos, videos, voice messages and pictures from the camera check</li>
         <li>LiveKit: live video and sound during a call</li>
         <li>Cloudflare: secure connections to our servers</li>
         <li>Google Firebase: notifications, which never contain the text of messages, and crash reports</li>
@@ -89,6 +90,7 @@ export default function PrivacyPage() {
         <li>Messages you unsend: they disappear from the chat at once. We keep them for up to 30 days, or as long as a report about the chat, so that people cannot hide abuse.</li>
         <li>If someone reports you, you cannot remove what the report is about. What you delete is gone for other members at once, but our safety team keeps a locked copy until 30 days after the report is settled. We delete it within a day if we dismiss the report. If we had to report something to the National Center for Missing &amp; Exploited Children (NCMEC), we keep it for a year after that, as US law requires.</li>
         <li>Verification video: until the check is done.</li>
+        <li>A picture from the camera check on a call: we delete it as soon as we see that it shows no nudity, and after 30 days at the latest if nobody decided. If it does, we keep it until 30 days after the case is settled, or for a year if we had to report it to NCMEC.</li>
         <li>What we suggested to you: 60 days. The days you used the app: 100 days.</li>
         <li>The random number for your phone: one year after you last used it. On reports you made, as long as the report.</li>
         <li>The IP address you sign up or sign in from: 90 days, or as long as a report about you needs it. Our safety team sees it only on critical reports, to pass it on to the police or NCMEC.</li>
@@ -114,7 +116,7 @@ export default function PrivacyPage() {
       </ul>
 
       <h2>Security</h2>
-      <p>Connections are encrypted, verification videos and report evidence are private files, and only staff who need data can open it. No system is perfectly safe. If a breach affects you, we will tell you as the law requires.</p>
+      <p>Connections are encrypted, verification videos, pictures from the camera check and report evidence are private files, and only staff who need data can open it. No system is perfectly safe. If a breach affects you, we will tell you as the law requires.</p>
 
       <h2>Adults only</h2>
       <p>Delta is for people aged 18 and over. We do not knowingly collect data from anyone younger, and we delete such accounts. Tell us at <Email subject="Underage account" /> if you think a member is under 18.</p>

@@ -30,6 +30,10 @@ Future<void> main() async {
       final text = await rootBundle.loadString('assets/fonts/OFL-$font.txt');
       yield LicenseEntryWithLineBreaks([font], text);
     }
+    yield LicenseEntryWithLineBreaks(
+      ['Camera check'],
+      await rootBundle.loadString('assets/licenses/camera_check.txt'),
+    );
   });
   final (appearance, usage) = await (loadAppearance(), loadUsageChoice()).wait;
   final telemetry = Telemetry();

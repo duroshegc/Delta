@@ -11,6 +11,7 @@ import type { Profile } from "../types/profile";
 import type { Conversation } from "../types/chat";
 import type { Media } from "../types/media";
 import type { Report } from "../types/safety";
+import { CallCheckService } from "./call-checks";
 import { keepAccount, keepIfReported } from "./evidence";
 import { ConflictError, NotFoundError } from "../utils/errors";
 import { requireRealEmail } from "./email-guard";
@@ -194,6 +195,7 @@ export class AccountService {
     await Promise.all([
       db.collection(COLLECTIONS.CALL_PLANS).deleteMany({ participants: userId }),
       new KnownPeopleService(db).erase(userId),
+      new CallCheckService(db, deleteFile).erase(userId),
       db.collection(COLLECTIONS.PROFILES).deleteOne({ userId }),
       db.collection(COLLECTIONS.MATCHES).deleteMany({ participants: userId }),
       db.collection(COLLECTIONS.LIKES).deleteMany({ $or: [{ fromUserId: userId }, { toUserId: userId }] }),

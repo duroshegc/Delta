@@ -89,6 +89,7 @@ flutter:
   # google_fonts picks these up by file name, so no download is needed.
   assets:
     - assets/fonts/
+    - assets/licenses/
     - assets/sounds/
 
   # To add assets to your application, add an assets section, like this:

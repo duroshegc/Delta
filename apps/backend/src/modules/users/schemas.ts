@@ -13,6 +13,7 @@ export const privacySettingsSchema = z.object({
   bestPhotoFirst: z.boolean().optional(),
   allowProfileViews: z.boolean().optional(),
   callInvites: z.boolean().optional(),
+  callCheckAgreed: z.literal(true).optional(),
 });
 
 // Notification preferences schema

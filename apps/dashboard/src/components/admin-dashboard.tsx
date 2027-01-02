@@ -75,6 +75,7 @@ import type {
   SystemSettings,
   Tone,
   PhotoOwner,
+  CallCheck,
   ScamRisk,
   TrustScoreRecord,
   WalletSummary,
@@ -375,6 +376,16 @@ export function AdminDashboard() {
     );
   }
 
+  async function handleCallCheck(check: CallCheck, nudity: boolean) {
+    const reason = nudity
+      ? await askReason(`Open a report about ${check.userName}`, "Open report", { danger: true })
+      : await askReason("This shows no nudity", "Delete the picture");
+    if (!reason) return;
+    await act(nudity ? "Saved as a report. Decide there what happens next" : "The picture is deleted", () =>
+      adminApi.decideCallCheck(check.id, { nudity, reason }),
+    );
+  }
+
   async function handleMediaAction(ids: string[], status: MediaReviewItem["status"]) {
     if (!ids.length) return;
     const verb = status === "rejected" ? "Reject" : "Escalate";
@@ -491,7 +502,7 @@ export function AdminDashboard() {
     reports: data.analytics.safety.openReports,
     appeals: data.analytics.rightNow.openAppeals,
     media: data.analytics.rightNow.photosWaiting + data.analytics.rightNow.selfiesWaiting,
-    trust: data.analytics.rightNow.possibleScams,
+    trust: data.analytics.rightNow.possibleScams + data.analytics.rightNow.callChecks,
   };
 
   const selectedReport = data.reports.find((report) => report.id === selectedReportId) || data.reports[0] || null;
@@ -676,6 +687,7 @@ export function AdminDashboard() {
             onSelect={setSelectedTrustId}
             onUserAction={handleUserAction}
             onScam={handleScam}
+            onCallCheck={handleCallCheck}
             onOpenMember={openMember}
           />
         )}
@@ -758,6 +770,7 @@ function Overview({ data }: { data: AdminDataset }) {
             ["Verifications to check", formatNumber(analytics.rightNow.selfiesWaiting)],
             ["Open reports", formatNumber(analytics.safety.openReports)],
             ["Possible scams", formatNumber(analytics.rightNow.possibleScams)],
+            ["Camera checks", formatNumber(analytics.rightNow.callChecks)],
             ["Open appeals", formatNumber(analytics.rightNow.openAppeals)],
           ]} />
         </div>
@@ -984,11 +997,15 @@ function KeptEvidence({ kept: { account, media }, by }: { kept: NonNullable<Admi
     ["Joined", account.joinedAt && formatDate(account.joinedAt)],
     ["Deleted their account", formatDate(account.deletedAt)],
   ] : [];
+  const fromCalls = media.filter((item) => item.mediaType === "call_check");
+  const deleted = media.filter((item) => item.mediaType !== "call_check");
   return (
     <>
-      <SectionTitle title="Kept after it was deleted" />
+      {fromCalls.length > 0 && <SectionTitle title="From the camera check on a call" />}
+      {fromCalls.map((item) => <MediaPlayer key={item.url} url={item.url} mediaType={item.mediaType} by={by} />)}
+      {(account || deleted.length > 0) && <SectionTitle title="Kept after it was deleted" />}
       <InfoList rows={rows.filter((row): row is [string, string] => Boolean(row[1]))} />
-      {media.map((item) => <MediaPlayer key={item.url} url={item.url} mediaType={item.mediaType} by={by} />)}
+      {deleted.map((item) => <MediaPlayer key={item.url} url={item.url} mediaType={item.mediaType} by={by} />)}
     </>
   );
 }
@@ -1297,6 +1314,47 @@ function ScamView({ risks, onDecide, onOpenMember }: { risks: ScamRisk[]; onDeci
   );
 }
 
+/** Calls where a phone may have seen nudity on its own camera. Nobody else knows, and nothing happens, until someone decides here. */
+function CallCheckView({ checks, onDecide, onOpenMember }: { checks: CallCheck[]; onDecide: (check: CallCheck, nudity: boolean) => void; onOpenMember: (id: string) => void }) {
+  const [selectedId, setSelectedId] = useState("");
+  const [shownId, setShownId] = useState("");
+  const selected = checks.find((check) => check.id === selectedId) ?? checks[0];
+  if (!selected) {
+    return <EmptyDetail title="Camera checks on calls" body="No calls to look at right now" icon={ShieldCheck} />;
+  }
+  return (
+    <section className="split-grid">
+      <div className="panel table-panel">
+        <PanelHeader title="Camera checks on calls" subtitle="A phone may have seen nudity on its own camera. Nothing happens until you decide" icon={Video} />
+        <DataTable
+          headers={["User", "Call with", "How sure", "When"]}
+          rows={checks.map((check) => [
+            <button key="user" className="link-cell" type="button" onClick={() => setSelectedId(check.id)}><strong>{check.userName}</strong></button>,
+            <span key="other">{check.otherName || "A deleted account"}</span>,
+            <Badge key="score" label={percent(check.score)} tone="warning" />,
+            <span key="when">{formatDate(check.createdAt)}</span>,
+          ])}
+        />
+      </div>
+      <div className="panel detail-panel">
+        <PanelHeader title="Picture" subtitle={`${selected.userName}'s own camera`} icon={AlertTriangle} />
+        {shownId === selected.id
+          ? <MediaPlayer url={selected.url} mediaType="call_check" by={selected.userName} />
+          : <>
+              <p className="body-copy">It may show nudity, so it is hidden until you open it.</p>
+              <button className="secondary-action" type="button" onClick={() => setShownId(selected.id)}>Show picture</button>
+            </>}
+        <p className="body-copy">If someone looks under 18, open a report, report it to NCMEC, and then mark that there.</p>
+        <div className="action-grid">
+          <ActionButton icon={CheckCircle2} label="No nudity" onClick={() => onDecide(selected, false)} />
+          <ActionButton icon={XCircle} label="Open report" onClick={() => onDecide(selected, true)} tone="danger" disabled={shownId !== selected.id} />
+          <ActionButton icon={Users} label="Open member" onClick={() => onOpenMember(selected.userId)} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function SamePhotos({ owners }: { owners: PhotoOwner[] }) {
   if (!owners.length) return null;
   return (
@@ -1325,6 +1383,7 @@ function TrustView({
   onSelect,
   onUserAction,
   onScam,
+  onCallCheck,
   onOpenMember,
 }: {
   data: AdminDataset;
@@ -1332,6 +1391,7 @@ function TrustView({
   onSelect: (id: string) => void;
   onUserAction: (id: string, name: string, action: string) => void;
   onScam: (id: string, isScam: boolean) => void;
+  onCallCheck: (check: CallCheck, nudity: boolean) => void;
   onOpenMember: (id: string) => void;
 }) {
   const distribution = [
@@ -1343,6 +1403,7 @@ function TrustView({
 
   return (
     <div className="view-stack">
+      <CallCheckView checks={data.callChecks} onDecide={onCallCheck} onOpenMember={onOpenMember} />
       <ScamView risks={data.scamRisks} onDecide={onScam} onOpenMember={onOpenMember} />
       <section className="content-grid">
         <div className="panel chart-panel">

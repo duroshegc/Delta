@@ -8,9 +8,10 @@ import { getDatabase } from "../../config/database";
 import { logger } from "../../config/logger";
 import { RATE_LIMITS } from "../../config/rate-limits";
 import { requireAuth } from "../../middleware/auth";
-import { userRateLimit } from "../../middleware/rate-limit";
+import { endpointRateLimit, userRateLimit } from "../../middleware/rate-limit";
 import { LiveKitService } from "../../lib/livekit-service";
 import { LiveMatchService } from "../../lib/live-match-service";
+import { CALL_PICTURE_MAX_SIZE, CallCheckService } from "../../lib/call-checks";
 import {
   liveMatchEvents,
   serializeSession as serializeSessionEvent,
@@ -129,6 +130,32 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
         tags: ["Live Match"],
         summary: "Leave or turn down a live call",
         description: "Ends the call for both people. Refunds both if it never started.",
+      },
+    },
+  )
+  .post(
+    "/camera-check",
+    async (context) => {
+      const { user, body } = context as any;
+      await new CallCheckService(getDatabase()).submit({
+        userId: new ObjectId(user.userId),
+        sessionId: body.sessionId,
+        score: body.score,
+        file: Buffer.from(await body.file.arrayBuffer()),
+      });
+      return { success: true };
+    },
+    {
+      beforeHandle: endpointRateLimit("call-check", RATE_LIMITS.CALL_CHECK),
+      body: t.Object({
+        sessionId: t.String(),
+        score: t.Numeric({ minimum: 0, maximum: 1 }),
+        file: t.File({ maxSize: CALL_PICTURE_MAX_SIZE }),
+      }),
+      detail: {
+        tags: ["Live Match"],
+        summary: "A picture of your own camera that may show nudity",
+        description: "The app sends it at most once per call. Only a moderator sees it, and nothing happens before they decide.",
       },
     },
   )

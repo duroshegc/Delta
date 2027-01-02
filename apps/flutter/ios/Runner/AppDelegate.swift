@@ -5,6 +5,7 @@ import UIKit
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var callPip: CallPip?
   private var callRing: CallRing?
+  private var cameraCheck: CameraCheck?
 
   override func application(
     _ application: UIApplication,
@@ -19,6 +20,9 @@ import UIKit
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MoveReader") {
       registerMoveReader(registrar.messenger())
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "CameraCheck") {
+      cameraCheck = CameraCheck(messenger: registrar.messenger())
     }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "CallPip") {
       callPip = CallPip(messenger: registrar.messenger())

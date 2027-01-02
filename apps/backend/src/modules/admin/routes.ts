@@ -7,6 +7,7 @@ import { userRateLimit } from "../../middleware/rate-limit";
 import { AdminService, MODERATOR_ROLES } from "../../lib/admin-service";
 import { sendTeamEmail } from "../../lib/email";
 import { InsightsService, getSettings } from "../../lib/insights-service";
+import { CallCheckService } from "../../lib/call-checks";
 import { ScamRiskService } from "../../lib/scam-risk";
 import { MemberCareService } from "../../lib/member-care-service";
 import {
@@ -19,6 +20,7 @@ import {
   adminUsersQuerySchema,
   appealDecisionSchema,
   createAdminAccountSchema,
+  callCheckDecisionSchema,
   scamDecisionSchema,
   updateAdminAccountSchema,
 } from "./schemas";
@@ -162,6 +164,40 @@ export const adminRoutes = new Elysia({ prefix: "/admin" })
       params: t.Object({ id: t.String() }),
       body: t.Object({ isScam: t.Boolean(), reason: t.String() }),
       detail: { tags: ["Admin"], summary: "Decide whether someone is a scammer" },
+    },
+  )
+  .get(
+    "/call-checks",
+    async (context) => {
+      const { user, query } = context as any;
+      allow(user, ...MODERATOR_ROLES);
+      const { limit } = adminListQuerySchema.parse(query);
+      return { success: true, data: await new CallCheckService(getDatabase()).list(limit) };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.ADMIN),
+      query: t.Object({ limit: t.Optional(t.String()) }),
+      detail: { tags: ["Admin"], summary: "List calls where a phone may have seen nudity" },
+    },
+  )
+  .post(
+    "/call-checks/:id",
+    async (context) => {
+      const { user, params, body } = context as any;
+      allow(user, ...MODERATOR_ROLES);
+      if (!ObjectId.isValid(params.id)) throw new ValidationError("Invalid camera check ID");
+      const reportId = await new CallCheckService(getDatabase()).decide({
+        id: new ObjectId(params.id),
+        actorId: new ObjectId(user.userId),
+        ...callCheckDecisionSchema.parse(body),
+      });
+      return { success: true, data: { reportId: reportId?.toString() ?? null } };
+    },
+    {
+      beforeHandle: userRateLimit(RATE_LIMITS.ADMIN),
+      params: t.Object({ id: t.String() }),
+      body: t.Object({ nudity: t.Boolean(), reason: t.String() }),
+      detail: { tags: ["Admin"], summary: "Decide whether it was nudity. Then it becomes a report" },
     },
   )
   .get(

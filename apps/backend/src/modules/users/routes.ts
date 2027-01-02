@@ -480,6 +480,7 @@ export const userRoutes = new Elysia({ prefix: "/users" })
             bestPhotoFirst: t.Optional(t.Boolean()),
             allowProfileViews: t.Optional(t.Boolean()),
             callInvites: t.Optional(t.Boolean()),
+            callCheckAgreed: t.Optional(t.Literal(true)),
           }),
         ),
         notifications: t.Optional(

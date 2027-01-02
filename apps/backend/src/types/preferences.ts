@@ -19,6 +19,8 @@ export interface UserPreferences {
     allowProfileViews: boolean;
     /** People they have not matched with may invite them to a call. On unless it is false. */
     callInvites?: boolean;
+    /** They read that their phone checks their camera on calls. The camera stays off until then. */
+    callCheckAgreed?: boolean;
   };
 
   // Notification Preferences
