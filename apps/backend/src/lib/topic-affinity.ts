@@ -66,7 +66,7 @@ async function train(db: Db, now: number): Promise<Affinity> {
       }).toArray(),
     db.collection<LiveSession>(COLLECTIONS.LIVE_SESSIONS)
       .find({ status: "completed", endedAt: recent, durationSeconds: { $gte: GOOD_CALL_SECONDS },
-        mode: { $in: ["random", "interests"] } })
+        mode: { $ne: "direct" } })
       .sort({ endedAt: -1 }).limit(1500)
       .project<Pick<LiveSession, "participants" | "decisions">>({ participants: 1, decisions: 1 }).toArray(),
   ]);

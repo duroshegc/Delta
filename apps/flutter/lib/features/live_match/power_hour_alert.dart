@@ -4,13 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_spacing.dart';
-import '../../core/theme/app_typography.dart';
 import '../../navigation/app_router.dart';
 import '../auth/auth_provider.dart';
 import 'call_allowance.dart';
 import 'ongoing_call.dart';
+import 'widgets/top_alert.dart';
 
 enum PowerHourStage {
   early,
@@ -147,7 +145,6 @@ class _PowerHourAlertLayerState extends ConsumerState<PowerHourAlertLayer> {
   }
 }
 
-/// It sits above the navigator, so nothing in it may need an Overlay (tooltips).
 class _Banner extends StatelessWidget {
   const _Banner({
     super.key,
@@ -175,50 +172,12 @@ class _Banner extends StatelessWidget {
           'Every call is free until ${hour.until}. Tap to go live.',
         ),
     };
-    return SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Semantics(
-          liveRegion: true,
-          child: Material(
-            color: AppColors.delt,
-            elevation: 6,
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onOpen,
-              child: Padding(
-                padding: const EdgeInsets.only(left: AppSpacing.lg, top: 6, bottom: 6),
-                child: Row(
-                  children: [
-                    const Icon(Icons.bolt_rounded, color: AppColors.ink, size: 28),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(title, style: AppTypography.h3.copyWith(color: AppColors.ink)),
-                          Text(message, style: AppTypography.body.copyWith(color: AppColors.ink)),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: onClose,
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        color: AppColors.ink,
-                        semanticLabel: 'Dismiss',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+    return TopAlert(
+      icon: Icons.bolt_rounded,
+      title: title,
+      message: message,
+      onOpen: onOpen,
+      onClose: onClose,
     );
   }
 }

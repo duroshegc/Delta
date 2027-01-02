@@ -61,7 +61,7 @@ export type Ranking = {
   }[] | null;
   topThree?: { members: number; standard: number; learned: number } | null;
   policy?: Record<"baseline" | "current", {
-    total: number; good: number; abandoned: number; unanswered: number; missedRings: number; waitP90: Known;
+    total: number; good: number; abandoned: number; unanswered: number; waitP90: Known;
   }> | null;
   frontViews?: { viewed: number; good: number } | null;
   /** Only for discovery. Waits until it predicts better than chance. */
@@ -171,6 +171,7 @@ export type Analytics = {
     selfiesWaiting: number;
     openAppeals: number;
     possibleScams: number;
+    callChecks: number;
   };
   trends: TrendPoint[];
   topInterests: MetricBreakdown[];
@@ -363,11 +364,25 @@ export type ScamRisk = {
   updatedAt: string;
 };
 
+/** A picture that a phone took of its own camera on a call, as it may show nudity */
+export type CallCheck = {
+  id: string;
+  userId: string;
+  userName: string;
+  /** Who they were talking to */
+  otherName: string;
+  sessionId: string;
+  /** How sure the phone was, from 0 to 1 */
+  score: number;
+  url: string;
+  createdAt: string;
+};
+
 export type MediaReviewItem = {
   id: string;
   userId: string;
   userName: string;
-  mediaType: "profile_image" | "profile_video" | "verification_selfie" | "verification_video" | "chat_image" | "chat_video" | "chat_audio" | "report_evidence";
+  mediaType: "profile_image" | "profile_video" | "verification_selfie" | "verification_video" | "chat_image" | "chat_video" | "chat_audio" | "report_evidence" | "call_check";
   status: "pending" | "approved" | "rejected" | "flagged" | "under_review";
   source: string;
   /** A CSS background */
@@ -471,8 +486,8 @@ export type BlogPost = {
 /** The rules the API works by. Changing them takes a new version of the API. */
 export type SystemSettings = {
   likes: { weekday: number; weekend: number };
-  delts: { welcome: number; weekly: number; weeklyUpTo: number; interestCall: number };
-  calls: { freeFirstDay: number; freeDaily: number; extraRandom: number; powerHour: string | null };
+  delts: { welcome: number; weekly: number; weeklyUpTo: number };
+  calls: { freeFirstDay: number; freeDaily: number; extra: number; powerHour: string | null };
   perks: Record<string, number>;
   packages: Array<{ name: string; delts: number; priceUsd: number }>;
   trust: Array<{ label: string; below: number }>;
@@ -488,6 +503,7 @@ export type AdminDataset = {
   media: MediaReviewItem[];
   trustScores: TrustScoreRecord[];
   scamRisks: ScamRisk[];
+  callChecks: CallCheck[];
   wallets: WalletSummary[];
   auditLogs: AuditLog[];
   adminAccounts: AdminAccount[];

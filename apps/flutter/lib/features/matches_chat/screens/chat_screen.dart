@@ -15,6 +15,7 @@ import '../../../shared/widgets/select_chip.dart';
 import '../../discovery/discovery_provider.dart';
 import '../../discovery/widgets/member_profile_sheet.dart';
 import '../../live_match/live_match_api.dart';
+import '../../live_match/call_plans.dart';
 import '../../live_match/ongoing_call.dart';
 import '../../profile/shared_interests.dart';
 import '../matches_provider.dart';
@@ -301,6 +302,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           PopupMenuButton<String>(
             tooltip: 'More',
             onSelected: (value) {
+              if (value == 'plan' && header != null) inviteToCall(context, ref, header.userId, header.displayName);
               if (value == 'feedback') _feedback();
               if (value == 'unmatch') _confirmUnmatch();
               if (value == 'report' && header != null) {
@@ -308,6 +310,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               }
             },
             itemBuilder: (_) => [
+              const PopupMenuItem(value: 'plan', child: Text('Plan a call')),
               const PopupMenuItem(value: 'feedback', child: Text('Private match feedback')),
               const PopupMenuItem(value: 'unmatch', child: Text('Unmatch')),
               PopupMenuItem(

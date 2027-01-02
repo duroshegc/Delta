@@ -199,9 +199,8 @@ class _WalletHomeScreenState extends ConsumerState<WalletHomeScreen> {
                       _card(
                         Column(
                           children: [
-                            _useRow(BadgeTone.live, Icons.interests_rounded, 'Call about your interests', '10 delts'),
+                            _useRow(BadgeTone.live, Icons.waving_hand_rounded, 'Another call after your free ones', '10 delts'),
                             _useRow(BadgeTone.live, Icons.flight_takeoff, 'Travel Mode (7 days)', '20 delts'),
-                            _useRow(BadgeTone.live, Icons.shuffle_rounded, 'Surprise call after your free ones', '3 delts'),
                             _useRow(BadgeTone.brand, Icons.star_rounded, 'Super Like', '3 delts'),
                             _useRow(BadgeTone.brand, Icons.auto_awesome_rounded, 'Extras in Discover', 'From 2 delts'),
                             _useRow(BadgeTone.live, Icons.bolt_rounded, 'Every call in Power Hour', 'Free'),

@@ -161,7 +161,7 @@ void main() {
     expect(history.single.title, 'Welcome gift');
   }, skip: skip);
 
-  test('a random call is free and says nothing about the other choice', () async {
+  test('a call starts once both said hello, and says nothing about the other choice', () async {
     final adaLive = LiveMatchApi(ada.client, ada.storage);
     final benLive = LiveMatchApi(ben.client, ben.storage);
     for (final member in [ada, ben]) {
@@ -170,9 +170,17 @@ void main() {
         'country': 'FR',
       });
     }
-    final waiting = await adaLive.search(const LiveSearch.random(worldwide: true));
-    final found = await benLive.search(const LiveSearch.random(worldwide: true));
-    final session = (found.session ?? (await adaLive.status(waiting.ticket.id)).session)!;
+    expect(await adaLive.people(), isNull);
+    await adaLive.setAvailability(30);
+    await benLive.setAvailability(30);
+    final person = (await adaLive.people())!.singleWhere((person) => person.userId == ben.id);
+    expect(person.photos, isNotEmpty);
+    final asked = await adaLive.hello(ben.id, agreedCost: 0);
+    expect(asked.session, isNull);
+    final hello = (await benLive.checkIn(ready: true)).call!;
+    expect((hello.person!.userId, hello.sessionId), (ada.id, asked.ticket.id));
+    final session = await benLive.answerHello(hello.sessionId);
+    expect((await adaLive.status(asked.ticket.id)).session!.sessionId, session.sessionId);
     expect(session.participants, unorderedEquals([ada.id, ben.id]));
     expect((await WalletApi(ada.client).fetchWallet()).$1.balance, 30);
 

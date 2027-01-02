@@ -3,6 +3,7 @@ import { getDatabase } from "../config/database";
 import { getRedis } from "../config/redis";
 import { AccountService } from "./account-service";
 import { rememberSignIn } from "./sign-ins";
+import { KnownPeopleService } from "./known-people";
 import { SafetyService } from "./safety-service";
 import { WalletService } from "./wallet-service";
 import { logger } from "../config/logger";
@@ -113,6 +114,7 @@ export async function signup(data: SignupData): Promise<AuthResult> {
   await db.collection("users").insertOne(user);
   // Opens the wallet with the welcome delts and starts the weekly allowance.
   await new WalletService(db).ensureWallet(userId);
+  await new KnownPeopleService(db).setEmail(userId, user.email);
 
   logger.info(
     { userId: userId.toString(), email: data.email },

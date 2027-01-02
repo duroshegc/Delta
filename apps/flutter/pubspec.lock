@@ -234,7 +234,7 @@ packages:
     source: hosted
     version: "0.3.5+5"
   crypto:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: crypto
       sha256: e3626ae6270383c9e3a549f34c9e4cd26c09ae6a9adaab2bf4737a00340efdc4
@@ -486,6 +486,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_contacts:
+    dependency: "direct main"
+    description:
+      name: flutter_contacts
+      sha256: a423111f02cc368661d408895dc676eac7b928df0cc1ec63553f31c1cc195ebf
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.6.4"
   flutter_launcher_icons:
     dependency: "direct dev"
     description:
@@ -1117,6 +1125,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "7.4.0"
+  phone_numbers_parser:
+    dependency: "direct main"
+    description:
+      name: phone_numbers_parser
+      sha256: "378874bff15d9a34c4d88c060f3ad33a2d82d4773e322d7b86adf8f84d502dc2"
+      url: "https://pub.dev"
+    source: hosted
+    version: "9.2.9"
   platform:
     dependency: transitive
     description:

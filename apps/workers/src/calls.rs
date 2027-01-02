@@ -30,7 +30,7 @@ pub async fn expire_tickets(store: &Store, now: DateTime) -> Result<u64> {
                     )
                     .await?;
                 let Some(ticket) = claimed else { return Ok(false) };
-                // Random calls are free, so they hold nothing.
+                // Most hellos are free, and hold nothing.
                 if let Ok(reservation) = ticket.get_object_id("reservationId") {
                     store.release_reservation(work, reservation, now).await?;
                 }

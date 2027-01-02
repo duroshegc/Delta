@@ -17,6 +17,8 @@ import {
   liveMatchRoutes,
   liveMatchWebSocketRoutes,
 } from "./modules/live-match/routes";
+import { callPlanRoutes } from "./modules/live-match/plan-routes";
+import { knownPeopleRoutes } from "./modules/users/known-people-routes";
 import { moderationRoutes } from "./modules/moderation/routes";
 import { adminRoutes } from "./modules/admin/routes";
 import { storeRoutes } from "./modules/store/routes";
@@ -24,12 +26,14 @@ import { adminPostRoutes, postRoutes } from "./modules/posts/routes";
 import { waitlistRoutes } from "./modules/waitlist/routes";
 import { startEventRelay, type RelayRedis } from "./lib/event-relay";
 import { startPowerHourReminders } from "./lib/power-hour-reminders";
+import { startCallReminders } from "./lib/call-plans";
 import { startRankingTraining } from "./lib/ranking-model";
 import { startDailyPicks } from "./lib/daily-picks";
 import { startTurnTraining } from "./lib/your-turn";
 import { startComebacks } from "./lib/comebacks";
 import { startUnsentPurge } from "./lib/chat-service";
 import { startEvidencePurge } from "./lib/evidence";
+import { startCallCheckPurge } from "./lib/call-checks";
 import { startScamChecks } from "./lib/scam-risk";
 import { startStoreChecks } from "./lib/subscription-service";
 import { recordRequest } from "./lib/request-metrics";
@@ -240,10 +244,12 @@ const app = new Elysia()
   // Mount wallet routes
   .use(walletRoutes)
   // Mount live match and LiveKit routes
+  .use(callPlanRoutes)
   .use(liveMatchRoutes)
   .use(liveKitRoutes)
   .use(liveMatchWebSocketRoutes)
   // Mount safety and admin routes
+  .use(knownPeopleRoutes)
   .use(moderationRoutes)
   .use(adminPostRoutes)
   .use(adminRoutes);
@@ -255,6 +261,7 @@ async function startServer() {
     const redis = getRedis();
     if (env.EVENT_RELAY) startEventRelay(redis as unknown as RelayRedis);
     startPowerHourReminders(getDatabase());
+    startCallReminders(getDatabase());
     startRankingTraining(getDatabase());
     startDailyPicks(getDatabase());
     startTurnTraining(getDatabase());
@@ -262,6 +269,7 @@ async function startServer() {
     startScamChecks(getDatabase());
     startUnsentPurge(getDatabase());
     startEvidencePurge(getDatabase());
+    startCallCheckPurge(getDatabase());
     startStoreChecks(getDatabase());
 
     // Start server

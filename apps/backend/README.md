@@ -97,7 +97,7 @@ Most signals are computed on request. They use normalized interest vectors,
 up to 16 active matches, 32 likes and 24 passes. Positive evidence halves in weight
 every 30 days. A topic needs three passes to count against it, and positive interests
 take precedence. The final selection penalizes repeated combinations of topics.
-Blocks and reports in either direction exclude a pair from discovery, likes, live search and post-call adds.
+Blocks and reports in either direction exclude a pair from discovery, likes, live calls and post-call adds.
 Nobody is told: a like gets "Profile not found", and an add after a call looks as if the other person has not answered.
 
 Collaborative ranking samples up to 600 recent likes on known profiles, then checks
@@ -122,7 +122,7 @@ indexes alongside the likes, passes and match indexes. Deploy the API before the
 
 `lib/conversation-fit.ts` estimates which topics lead to successful conversations for each
 member using outcomes from one to 60 days ago. Discovery uses two-way chats among the
-member's recent likes and active matches. Live searches use up to 60 completed calls of
+member's recent likes and active matches. The list of people who are ready to talk uses up to 60 completed calls of
 the same kind, one observation per partner, excluding people now being ranked. Skips and
 short calls count against a pattern. Ambiguous calls are omitted.
 
@@ -157,11 +157,11 @@ to a quarter, in all personal signals. With a steady taste this happened in abou
 ### Dealbreakers
 
 Members can mark age range, distance and relationship goal as dealbreakers (`dealbreakers` on the profile). Each holds
-for both people: in Discovery, Likes You, new likes, both kinds of calls and surprise rings. Without them these stay
+for both people: in Discovery, Likes You, new likes, calls with someone new and invitations to them. Without them these stay
 filters or preferences as before. Calls in an existing chat are not affected. Code: `lib/dealbreakers.ts`.
 
-- Random calls do not ask for the location. A strict distance uses the last one each person shared, for a week, and
-  nobody is paired when it is unknown. Shared-interest calls keep their five-minute limit.
+- Calls do not ask for the location. A strict distance uses the last one each person shared, for a week, and
+  nobody is shown when it is unknown.
 - A like that a dealbreaker rules out is answered like one for a hidden profile.
 
 ### Reply rhythm and look-alikes
@@ -347,21 +347,12 @@ by the member whose search selected the pair.
   using at most one observation per selecting member per group. Wait at least
   a week and require 30 members in the group. Shrink toward the overall rate
   with 50 prior observations, and by how much of the difference chance explains. For calls, success means a good completed call.
-- **Experiment.** About 10% of discovery members and 10% of half-hour search
-  windows use a fixed baseline with standard weights, the original candidate
-  pool and greedy pairing. This is separate from the learned-weight holdout.
-  A search keeps its assignment across polls, so traffic near window boundaries
-  can overlap. Set `MATCHING_BASELINE=off` to serve the current policy to everyone.
+- **Experiment.** About 10% of members use a fixed baseline with standard weights,
+  in discovery and in the list of people who are ready to talk. This is separate
+  from the learned-weight holdout. Set `MATCHING_BASELINE=off` to serve the current policy to everyone.
   On 20% of eligible current decks, the last slot may show a new topic within
   four points of the displaced profile. The top three and explicit filters stay
   intact. The selection probability is stored on the offered card.
-- **Live quality.** Compare up to 20,000 searches from the past day, excluding
-  the most recent 15 minutes and incoming answers. Track successful calls per
-  search, failed pairings, calls that never start, unanswered surprise rings and
-  90th percentile time to start or exit. With at least 100 current searches,
-  bypass the optional four-second quality hold when failures exceed 25%, missed
-  rings exceed one per two searches or the 90th percentile exceeds 45 seconds.
-  These starting thresholds should be evaluated against real traffic.
 
 ### Learning the weights
 
@@ -401,43 +392,39 @@ keeps recent reports in the safety checks. Each sample is capped at 20,000 decis
 
 ### Live calls
 
-Calls learn the same way, from sessions stored with their `signals`. A good call lasts three minutes
-without a skip, or both add each other. A bad one ends within a minute, or in a skip, block or report.
-Calls are compared with others of the same member and kind. One search in ten is the control group.
-Among successful calls, mutual adds count more than duration alone, and a subsequent two-way chat
-counts most. Both call modes together count as one member in validation. Answered surprise rings keep
-the original ranking signals and trial group but do not set the waiting threshold for the queue.
+Nobody is ever put in a call with someone they did not choose. Members say that they are ready to talk
+(`POST /live-match/availability`, 30, 60 or 120 minutes) and then see who else is (`GET /live-match/people`): name,
+photos, age, place, interests and languages. They say hello to one of them (`POST /live-match/hello`), and the call
+starts only when that person says hello back. Nobody is shown without a photo that our team approved.
 
-With two or more eligible choices in the oldest four-second group, the caller considers
-up to 11 leading partners together. For each possible choice, a bounded search finds the
-largest set of disjoint compatible pairs left over, then maximizes combined fit. It uses
-topics and language for potential pairs, checks their exclusions and paid constraints,
-and claims only the caller's pair. The rest of the plan is advisory. If history is too
-large or unavailable, the caller's original ranking applies. Someone who can talk to few
-of the up to 32 people waiting gets up to six points, so that they go first when two fit
-about equally.
+- They are shown only while their app is open and they are free. It checks in every 5 seconds through
+  `GET /live-match/incoming?ready=true`; 12 seconds of silence counts as closed. No push notification is sent.
+- A hello waits 45 seconds. "Not now" is not passed on. Whoever did not answer is left out for 10 minutes, and
+  someone who did not react at all is no longer shown as ready.
+- Left out: blocked, reported, known from outside Delta, skipped in the last seven days, no language in common,
+  and anyone one of the two rules out by gender, age or a dealbreaker.
+- **Price.** Five calls a day with someone new are free, ten on the first day, and all of them during Power Hour. Then
+  whoever says hello first pays 10 delts, and only if the call starts. Answering is always free.
+- **Order.** People with a shared interest come first, then the learned weights decide. They learn from sessions stored
+  with their `signals`. A good call lasts three minutes without a skip, or both add each other. A bad one ends within a
+  minute, or in a skip, block or report. Among good calls, mutual adds count more than duration, and a later two-way
+  chat counts most.
+- One call at a time. Every new call writes `lastRoom` to both profiles in its transaction, so two that start at once
+  cannot both succeed.
 
-One call at a time: a search or call is refused while another one is active, and people
-on any call are left out of pairing. Every new call writes `lastRoom` to both profiles
-in its transaction, so two that start at once cannot both succeed.
+### Calls for later
 
-- The signals are a common language, shared topics, earlier matches, similar members, reciprocal fit and related topics. Age,
-  gender, distance, country and intent stay paid filters and are not used in free calls.
-- Someone arriving is normally paired at once, which leaves nothing to choose. With learned weights and
-  at least 20 surprise searches in the last minute, a pair below the usual score waits for one more
-  check of the app, about four seconds. After that anyone will do. In a simulation with 60 searches a
-  minute, pairs without a shared topic went from 37% to 8% for 0.4 seconds more waiting on average.
-  The control group picks from the same people, so the dashboard shows less than the full effect.
-- People who both said what they speak and have no language in common come last. Surprise calls look up to
-  eight seconds for someone else. A call that either person pays for never pairs them, random or not. Not having said counts as neutral.
-- **Open to surprise calls** (`POST /live-match/availability`, 30, 60 or 120 minutes): members can let
-  a waiting surprise search ring them. People who are searching themselves are paired first. The API
-  rings one person at a time for 20 seconds, only while their app is open and they are free (it
-  checks in every 5 seconds through `GET /live-match/incoming?ready=true`; 12 seconds of silence counts as closed),
-  and never sends a push. "Not now" gives two minutes of rest; a missed call ends the period.
-  Answering is free and not one of the free calls of the day. The caller pays or uses theirs as usual.
-- Someone skipped in the last seven days comes up in a surprise call only if nobody else is there, and
-  never in one that either person pays for. People who reported one another are never paired.
+`/live-match/plans`, `lib/call-plans.ts`. Members can invite someone who is not there, with a time or leaving that to
+them. Either can suggest another time, and a time only counts once the other person agreed to it. Both get a push
+ten minutes before and when it is time. Nothing connects by itself: from 5 minutes before until 30 minutes after, either
+can say hello, which reaches the other phone as a push, and the call starts when they say it back. Matches ring each other
+as from their chat. These calls are free and do not use up the free calls of the day.
+
+- The same people are left out as above, when inviting and at every later step. A block, a report or an ended match
+  cancels a plan without saying why. A break or a deleted account calls it off.
+- Five new people a day (matches do not count), one plan per pair, and nobody is asked again by the same person for
+  30 days unless they had agreed. A "no" is never passed on.
+- Members can switch invitations off in Settings (`privacy.callInvites`). Plans are deleted 30 days after they end.
 
 ## Travel Mode
 

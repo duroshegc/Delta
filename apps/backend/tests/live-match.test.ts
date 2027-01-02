@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { ObjectId } from "mongodb";
 import { InMemoryDb } from "./helpers/in-memory-db.ts";
 import { COLLECTIONS } from "../src/types/database.ts";
-import { liveMatchSearchSchema } from "../src/modules/live-match/schemas.ts";
+import { approvePhoto, createProfile, sayHello, seedLiveMatchDb, talk as meet, useFreeCalls } from "./helpers/live.ts";
 import { LiveMatchService } from "../src/lib/live-match-service.ts";
 import { liveMatchEvents } from "../src/lib/live-match-events.ts";
 import { ChatService } from "../src/lib/chat-service.ts";
@@ -14,401 +14,251 @@ import { SafetyService } from "../src/lib/safety-service.ts";
 import { powerHourAt } from "../src/lib/power-hour.ts";
 import { WalletService } from "../src/lib/wallet-service.ts";
 
-describe("surprise calls", () => {
-  const waiting = async (service: LiveMatchService, userId: ObjectId) => {
-    const { ticket } = await service.search({
-      userId, mode: "random", interests: [], idempotencyKey: String(new ObjectId()),
-    });
-    return ticket._id;
+describe("people who are ready to talk", () => {
+  const names = async (service: LiveMatchService, userId: ObjectId) =>
+    (await service.people(userId)).people.map((person) => person.displayName);
+  const ready = async () => {
+    const seeded = await seedLiveMatchDb();
+    const service = new LiveMatchService(seeded.db as any);
+    for (const userId of Object.values(seeded.users)) await service.setAvailability(userId, 60);
+    return { ...seeded, service };
   };
-  const ringsBob = async (service: LiveMatchService, bob: ObjectId, ticketId: ObjectId) =>
-    (await service.checkIn(bob, true)).surprise?.ticketId === ticketId.toString();
 
-  it("rings nobody who did not ask for it", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    assert.deepEqual(await service.checkIn(users.bob, true), { openUntil: null, surprise: null });
-    const ticketId = await waiting(service, users.alice);
-    await service.getStatus(users.alice, ticketId);
-    assert.equal((await service.checkIn(users.bob, true)).surprise, null);
+  it("show their name, photo and age, and nothing they did not put on their profile", async () => {
+    const { users, service } = await ready();
+    const { people, openUntil } = await service.people(users.alice);
+    assert.ok(openUntil);
+    assert.equal(people.length, 1);
+    const { age, ...bob } = people[0]!;
+    assert.ok(age >= 30);
+    assert.deepEqual(bob, {
+      userId: String(users.bob), displayName: "Bob", photos: [`https://photos.test/${users.bob}`], city: undefined, country: "US",
+      intent: "serious", interests: ["music", "food"], languages: [], verified: true,
+    });
   });
 
-  it("connects someone who opted in, for free and without using their free calls", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    const events: string[] = [];
-    const stop = liveMatchEvents.subscribe(liveMatchEvents.topicForUser(users.bob), (e) => events.push(e.type));
-    assert.ok(await service.setAvailability(users.bob, 30));
-    const ticketId = await waiting(service, users.alice);
-    await service.getStatus(users.alice, ticketId);
-    assert.deepEqual(events, ["surprise_call"]);
-    stop();
-    const { surprise } = await service.checkIn(users.bob, true);
-    assert.equal(surprise?.ticketId, ticketId.toString());
-    assert.deepEqual(
-      [surprise?.caller?.country, surprise?.caller?.interests, surprise?.caller?.verified],
-      ["US", ["music", "travel"], true],
-    );
-    assert.doesNotMatch(JSON.stringify(surprise), /Alice|photo|coordinates|signals|ranking|reciprocal/i, "stays a surprise");
-    assert.equal(await ringsBob(service, users.bob, ticketId), true, "keeps ringing");
-
-    const ring = (await db.collection(COLLECTIONS.LIVE_AVAILABILITY).findOne({ userId: users.bob }))!.ring;
-    const session = await service.answerSurprise(users.bob, ticketId);
-    assert.ok(session.signals);
-    assert.deepEqual(session.signals, ring.ranking.signals);
-    assert.equal(session.arm, ring.ranking.arm);
-    assert.equal(session.reciprocal, ring.ranking.trials.reciprocal);
-    assert.equal((await service.getStatus(users.alice, ticketId)).session?.sessionId, session.sessionId);
-    await assert.rejects(service.answerSurprise(users.bob, ticketId), /no longer waiting/);
-    await service.handleParticipantJoined({ sessionId: session.sessionId, userId: users.alice });
-    await service.handleParticipantJoined({ sessionId: session.sessionId, userId: users.bob });
-    const before = (await service.allowance(users.bob)).limit;
-    assert.equal((await service.allowance(users.bob)).left, before);
-    assert.equal((await service.allowance(users.alice)).left, before - 1);
-    assert.equal((await new WalletService(db as any).getWallet(users.bob)).wallet.balance, 30);
+  it("only see others while others can see them", async () => {
+    const { users, service } = await ready();
+    await service.setAvailability(users.alice, 0);
+    assert.deepEqual(await service.people(users.alice), { openUntil: null, people: [] });
+    assert.deepEqual(await names(service, users.bob), []);
+    await assert.rejects(sayHello(service, users.alice, users.bob), /ready to talk first/);
   });
 
-  const cases: [string, (db: InMemoryDb, bob: ObjectId, alice: ObjectId, s: LiveMatchService) => Promise<unknown>][] = [
+  it("come with shared interests first", async () => {
+    const { db, users, service } = await ready();
+    const cam = new ObjectId(), dee = new ObjectId();
+    await db.collection(COLLECTIONS.PROFILES).insertMany([
+      createProfile(cam, "Cam", "serious", ["art"]), createProfile(dee, "Dee", "serious", ["travel", "music"])]);
+    await approvePhoto(db, cam, dee);
+    for (const userId of [cam, dee]) await service.setAvailability(userId, 60);
+    assert.deepEqual(await names(service, users.alice), ["Dee", "Bob", "Cam"]);
+  });
+
+  const profile = (change: object) => (db: InMemoryDb, who: ObjectId) =>
+    db.collection(COLLECTIONS.PROFILES).updateOne({ userId: who }, { $set: change });
+  type Change = (db: InMemoryDb, bob: ObjectId, alice: ObjectId, s: LiveMatchService) => Promise<unknown>;
+  const cases: [string, Change][] = [
     ["whose app is closed", (db, bob) => db.collection(COLLECTIONS.LIVE_AVAILABILITY)
       .updateOne({ userId: bob }, { $set: { lastSeenAt: new Date(Date.now() - 13_000) } })],
     ["whose period is over", (db, bob) => db.collection(COLLECTIONS.LIVE_AVAILABILITY)
       .updateOne({ userId: bob }, { $set: { until: new Date(Date.now() - 1) } })],
     ["who switched it off", (_db, bob, _alice, s) => s.setAvailability(bob, 0)],
-    ["who blocked the caller", (db, bob, alice) => new SafetyService(db as any).blockUser({ blockerUserId: bob, blockedUserId: alice })],
-    ["who hid their profile", (db, bob) => db.collection(COLLECTIONS.PROFILES)
-      .updateOne({ userId: bob }, { $set: { visibility: "hidden" } })],
+    ["who blocked them", (db, bob, alice) => new SafetyService(db as any).blockUser({ blockerUserId: bob, blockedUserId: alice })],
+    ["whom they reported", (db, bob, alice) => db.collection(COLLECTIONS.REPORTS).insertOne({ reporterUserId: alice, reportedUserId: bob })],
+    ["who hid their profile", profile({ visibility: "hidden" })],
+    ["who is a minor", profile({ dateOfBirth: new Date() })],
+    ["whose age they do not look for", profile({ dateOfBirth: new Date("1960-01-01") })],
+    ["whose gender they do not look for", profile({ gender: "male" })],
+    ["who looks for someone else", profile({ lookingFor: ["male"] })],
     ["who speaks another language", (db, bob, alice) => Promise.all([
-      db.collection(COLLECTIONS.PROFILES).updateOne({ userId: bob }, { $set: { languages: ["ja"] } }),
-      db.collection(COLLECTIONS.PROFILES).updateOne({ userId: alice }, { $set: { languages: ["en"] } }),
-    ])],
+      profile({ languages: ["ja"] })(db, bob), profile({ languages: ["en"] })(db, alice)])],
+    ["whose photo is not approved", (db, bob) => db.collection(COLLECTIONS.MEDIA)
+      .updateOne({ userId: bob }, { $set: { moderationStatus: "under_review" } })],
     ["who is on a call", (db, bob) => db.collection(COLLECTIONS.LIVE_SESSIONS).insertOne({
       _id: new ObjectId(), sessionId: "busy", participants: [bob, new ObjectId()], status: "active",
-      joinedParticipants: [], createdAt: new Date(),
-    })],
+      joinedParticipants: [], createdAt: new Date() })],
+    ["who skipped them after a call", (db, bob, alice) => db.collection(COLLECTIONS.LIVE_SESSIONS).insertOne({
+      _id: new ObjectId(), sessionId: "before", participants: [bob, alice], status: "completed",
+      decisions: { [String(bob)]: "skip" }, createdAt: new Date(Date.now() - 86_400_000) })],
   ];
   for (const [name, change] of cases) {
-    it(`does not ring someone ${name}`, async () => {
-      const { db, users } = await seedLiveMatchDb();
-      const service = new LiveMatchService(db as any);
-      await service.setAvailability(users.bob, 60);
+    it(`leave out someone ${name}, and a hello does not reach them`, async () => {
+      const { db, users, service } = await ready();
       await change(db, users.bob, users.alice, service);
-      const ticketId = await waiting(service, users.alice);
-      await service.getStatus(users.alice, ticketId);
-      const entry = await db.collection(COLLECTIONS.LIVE_AVAILABILITY).findOne({ userId: users.bob });
-      assert.equal(entry?.ring, undefined);
+      assert.deepEqual(await names(service, users.alice), []);
+      await assert.rejects(sayHello(service, users.alice, users.bob), /not here any more/);
+      assert.equal(await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).countDocuments(), 0);
     });
   }
 
-  it("does not connect a pair reported while the surprise call was ringing", async () => {
+  it("need an approved photo and an adult profile themselves", async () => {
     const { db, users } = await seedLiveMatchDb();
     const service = new LiveMatchService(db as any);
-    await service.setAvailability(users.bob, 30);
-    const ticketId = await waiting(service, users.alice);
-    await service.getStatus(users.alice, ticketId);
-    assert.ok(await ringsBob(service, users.bob, ticketId));
-    await db.collection(COLLECTIONS.REPORTS).insertOne({ reporterUserId: users.alice, reportedUserId: users.bob });
-    await assert.rejects(service.answerSurprise(users.bob, ticketId), /no longer waiting/);
-    assert.equal(await db.collection(COLLECTIONS.LIVE_SESSIONS).countDocuments(), 0);
-  });
-
-  it("moves on after Not now, and leaves that person alone for a while", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    const cam = new ObjectId();
-    await db.collection(COLLECTIONS.PROFILES).insertOne(createProfile(cam, "Cam", "casual", ["art"]));
-    await service.setAvailability(users.bob, 60);
-    const ticketId = await waiting(service, users.alice);
-    await service.getStatus(users.alice, ticketId);
-    await service.setAvailability(cam, 60);
-    await service.getStatus(users.alice, ticketId);
-    assert.equal(await ringsBob(service, cam, ticketId), false, "one person at a time");
-    await service.declineSurprise(users.bob, ticketId);
-    await service.getStatus(users.alice, ticketId);
-    assert.equal(await ringsBob(service, users.bob, ticketId), false);
-    assert.equal(await ringsBob(service, cam, ticketId), true);
-    const other = await waiting(service, users.alice);
-    await service.getStatus(users.alice, other);
-    assert.equal(await ringsBob(service, users.bob, other), false);
-    assert.ok((await service.checkIn(users.bob, true)).openUntil, "still open afterwards");
-  });
-
-  it("switches someone off when they do not pick up", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    await service.setAvailability(users.bob, 60);
-    const ticketId = await waiting(service, users.alice);
-    await service.getStatus(users.alice, ticketId);
-    await db.collection(COLLECTIONS.LIVE_AVAILABILITY).updateOne(
-      { userId: users.bob }, { $set: { "ring.expiresAt": new Date(Date.now() - 1) } },
-    );
-    await assert.rejects(service.answerSurprise(users.bob, ticketId), /no longer waiting/);
-    await service.getStatus(users.alice, ticketId);
-    assert.equal((await service.checkIn(users.bob, true)).openUntil, null);
-  });
-
-  it("stops ringing when the caller gives up", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    await service.setAvailability(users.bob, 60);
-    const ticketId = await waiting(service, users.alice);
-    await service.getStatus(users.alice, ticketId);
-    await service.cancel({ userId: users.alice, ticketId, idempotencyKey: "gave-up-1" });
-    assert.equal(await ringsBob(service, users.bob, ticketId), false);
-    await assert.rejects(service.answerSurprise(users.bob, ticketId), /no longer waiting/);
-    assert.equal(await db.collection(COLLECTIONS.LIVE_SESSIONS).countDocuments(), 0);
-  });
-
-  it("does not ring for shared-interest searches", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    await service.setAvailability(users.bob, 60);
-    const { ticket } = await service.search({
-      userId: users.alice, interests: ["music"], idempotencyKey: "interests-1",
-    });
-    await service.getStatus(users.alice, ticket._id);
-    assert.equal(await ringsBob(service, users.bob, ticket._id), false);
+    const photo = { userId: users.alice };
+    await db.collection(COLLECTIONS.MEDIA).updateOne(photo, { $set: { moderationStatus: "pending" } });
+    await assert.rejects(service.setAvailability(users.alice, 30), /checks photos/);
+    await db.collection(COLLECTIONS.MEDIA).updateOne(photo, { $set: { moderationStatus: "approved" } });
+    await profile({ dateOfBirth: new Date() })(db, users.alice);
+    await assert.rejects(service.setAvailability(users.alice, 30), /adult/);
   });
 });
 
-describe("live match integration", () => {
-  for (const mode of ["random", "interests"] as const) {
-    for (const [name, patch] of [
-      ["age", { ageRange: { min: 45, max: 70 } }],
-      ["gender", { lookingFor: ["non-binary"] }],
-      ["distance", { maxDistance: 1 }],
-    ] as const) {
-      for (const member of ["alice", "bob"] as const) {
-        it(`${mode === "random" ? "ignores" : "respects"} ${member}'s ${name} limit in ${mode} searches`, async () => {
-          const { db, users } = await seedLiveMatchDb();
-          const profiles = db.collection(COLLECTIONS.PROFILES);
-          await profiles.updateOne({ userId: users.bob }, {
-            $set: { location: { type: "Point", coordinates: [-97.74, 30.35] } },
-          });
-          await profiles.updateOne({ userId: users[member] }, { $set: patch });
-          const service = new LiveMatchService(db as any);
-          const search = (userId: ObjectId) => service.search({
-            userId, mode, scope: "worldwide", interests: ["music"], idempotencyKey: String(userId),
-          });
-          await search(users.alice);
-          const result = await search(users.bob);
-          assert.equal(Boolean(result.session), mode === "random");
-          assert.equal(await db.collection(COLLECTIONS.LIVE_SESSIONS).countDocuments(), mode === "random" ? 1 : 0);
-        });
-      }
-    }
-  }
-
-  it("rejects stale coordinates before charging, even after a recent profile edit", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    await db.collection(COLLECTIONS.PROFILES).updateOne({ userId: users.alice }, {
-      $set: { locationUpdatedAt: new Date(Date.now() - 360_000), updatedAt: new Date() },
-    });
-    await assert.rejects(new LiveMatchService(db as any).search({
-      userId: users.alice, interests: ["music"], idempotencyKey: "old-fix",
-    }), /device location/);
-    assert.equal((await new WalletService(db as any).getWallet(users.alice)).wallet.reservedBalance, 0);
-    assert.equal(await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).countDocuments(), 0);
-  });
-
-  it("rechecks a waiting member's location after travel before claiming either ticket", async () => {
+describe("saying hello", () => {
+  const asked = async () => {
     const { db, users } = await seedLiveMatchDb();
     const service = new LiveMatchService(db as any);
-    const search = (userId: ObjectId) => service.search({
-      userId, mode: "interests", interests: ["music"], idempotencyKey: String(userId),
-    });
-    const first = await search(users.alice);
-    const move = (longitude: number) => db.collection(COLLECTIONS.PROFILES).updateOne(
-      { userId: users.alice },
-      { $set: { location: { type: "Point", coordinates: [longitude, 30.27] }, locationUpdatedAt: new Date() } },
-    );
-    await move(-105);
-    assert.equal((await search(users.bob)).session, undefined);
-    await move(-97.74);
-    assert.ok((await service.getStatus(users.alice, first.ticket._id)).session);
-  });
+    for (const userId of Object.values(users)) await service.setAvailability(userId, 60);
+    const { ticket, session } = await sayHello(service, users.alice, users.bob);
+    assert.equal(session, undefined, "no call before the other person agrees");
+    return { db, users, service, ticketId: ticket._id };
+  };
 
-  it("uses saved country and intent even for older clients sending defaults", async () => {
+  it("shows the other person who it is, and calls nobody before they say it back", async () => {
     const { db, users } = await seedLiveMatchDb();
     const service = new LiveMatchService(db as any);
-    const profiles = db.collection(COLLECTIONS.PROFILES);
-    await profiles.updateOne({ userId: users.alice }, { $set: { country: "JP", intent: "friendship" } });
-    const legacy = liveMatchSearchSchema.parse({
-      region: "US", intent: "serious", interests: ["music"], idempotencyKey: "legacy-search",
-    });
-    const first = await service.search({ userId: users.alice, ...legacy });
-    assert.equal(first.ticket.region, "JP");
-    assert.equal(first.ticket.intent, "friendship");
-    const search = (idempotencyKey: string) => service.search({
-      userId: users.bob, scope: "country", interests: ["music"], idempotencyKey,
-    });
-    await profiles.updateOne({ userId: users.bob }, { $set: { country: "JP" } });
-    assert.equal((await search("different-intent")).session, undefined);
-    await profiles.updateOne({ userId: users.bob }, { $set: { country: "BR", intent: "friendship" } });
-    assert.equal((await search("different-country")).session, undefined);
-    await profiles.updateOne({ userId: users.bob }, { $set: { country: "JP" } });
-    assert.ok((await search("same-country")).session);
+    for (const userId of Object.values(users)) await service.setAvailability(userId, 60);
+    const events: string[] = [];
+    const stop = liveMatchEvents.subscribe(liveMatchEvents.topicForUser(users.bob), (e) => events.push(e.type));
+    const { ticket } = await sayHello(service, users.alice, users.bob);
+    stop();
+    assert.deepEqual(events, ["hello"]);
+    const { hello } = await service.checkIn(users.bob, true);
+    assert.equal(hello?.ticketId, String(ticket._id));
+    assert.deepEqual([hello?.from.displayName, hello?.from.photos], ["Alice", [`https://photos.test/${users.alice}`]]);
+    assert.ok(hello!.from.age >= 30);
+    assert.equal((await service.checkIn(users.alice, true)).hello, null);
+    assert.equal(await db.collection(COLLECTIONS.LIVE_SESSIONS).countDocuments(), 0);
+
+    const session = await service.answerHello(users.bob, ticket._id);
+    assert.deepEqual(session.participants.map(String), [users.alice, users.bob].map(String));
+    assert.deepEqual([session.mode, session.interest], ["hello", "music"]);
+    assert.deepEqual(session.signals, ticket.ranking!.signals);
+    assert.equal((await service.getStatus(users.alice, ticket._id)).session?.sessionId, session.sessionId);
+    await assert.rejects(service.answerHello(users.bob, ticket._id), /no longer waiting/);
   });
 
-  it("ignores country, intent and location in free calls while blocking minors", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    const profiles = db.collection(COLLECTIONS.PROFILES);
-    const search = (userId: ObjectId) => service.search({
-      userId, scope: "country", mode: "random", interests: [], idempotencyKey: String(new ObjectId()),
-    });
-    await profiles.updateOne({ userId: users.alice }, {
-      $set: { country: "KE", intent: "casual", locationUpdatedAt: new Date(0) },
-    });
-    await profiles.updateOne({ userId: users.bob }, { $set: { dateOfBirth: new Date() } });
-    await assert.rejects(search(users.bob), /adult/);
-    await profiles.updateOne({ userId: users.bob }, { $set: { dateOfBirth: new Date("1995-01-01") } });
-    await search(users.alice);
-    assert.equal((await search(users.bob)).session?.region, "worldwide");
+  it("starts the call at once when both say it", async () => {
+    const { db, users, service } = await asked();
+    const { ticket, session } = await sayHello(service, users.bob, users.alice);
+    assert.ok(session);
+    assert.ok(ticket.userId.equals(users.bob));
+    assert.equal(await db.collection(COLLECTIONS.LIVE_SESSIONS).countDocuments(), 1);
   });
 
-  it("does not send a legacy unlocated profile into the US pool or reserve delts on invalid input", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    const profiles = db.collection(COLLECTIONS.PROFILES);
-    await profiles.updateOne({ userId: users.alice }, {
-      $set: { location: { type: "Point", coordinates: [0, 0] }, country: "US" },
-    });
-    const request = { userId: users.alice, interests: ["music"], idempotencyKey: "unknown-country" };
-    await assert.rejects(service.search({ ...request, scope: "country" }), /location/);
-    assert.equal((await service.search({ ...request, mode: "random" })).ticket.region, "worldwide");
-    await profiles.updateOne({ userId: users.alice }, {
-      $set: { location: { type: "Point", coordinates: [2, 48] } },
-    });
-    await profiles.updateOne({ userId: users.alice }, { $unset: { intent: "" } });
-    await assert.rejects(service.search(request), /looking for/);
-    assert.equal((await new WalletService(db as any).getWallet(users.alice)).wallet.reservedBalance, 0);
+  it("is free for whoever answers, and not one of their free calls", async () => {
+    const { users, service, ticketId } = await asked();
+    const session = await service.answerHello(users.bob, ticketId);
+    for (const userId of Object.values(users)) await service.handleParticipantJoined({ sessionId: session.sessionId, userId });
+    assert.equal((await service.allowance(users.bob)).left, 5);
+    assert.equal((await service.allowance(users.alice)).left, 4);
   });
 
-  for (const wait of [500, 6000]) {
-    it(`balances topic similarity against a ${wait}ms head start`, async () => {
-      const { db, users } = await seedLiveMatchDb();
-      const service = new LiveMatchService(db as any);
-      const third = new ObjectId();
-      await db.collection(COLLECTIONS.PROFILES).insertOne(
-        createProfile(third, "Cam", "serious", ["music", "art", "travel"]),
-      );
-      await new WalletService(db as any).ensureWallet(third);
-      const search = (userId: ObjectId, interests: string[]) => service.search({
-        userId, interests, idempotencyKey: String(userId),
-      });
-      const first = await search(users.alice, ["music", "food"]);
-      await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).updateOne(
-        { _id: first.ticket._id }, { $set: { createdAt: new Date(Date.now() - wait) } },
-      );
-      await search(users.bob, ["art", "travel"]);
-      const result = await search(third, ["music", "art", "travel"]);
-      const expected = wait === 500 ? users.bob : users.alice;
-      assert.ok(result.session?.participants.some((id) => id.equals(expected)));
+  it("does not reach a stranger", async () => {
+    const { users, service, ticketId } = await asked();
+    await assert.rejects(service.answerHello(users.alice, ticketId), /no longer waiting/);
+    await assert.rejects(service.getStatus(users.bob, ticketId), /your own/);
+    await assert.rejects(sayHello(service, users.alice, users.alice), /yourself/);
+  });
+
+  it("does not say who said Not now, and is not repeated for a while", async () => {
+    const { db, users, service, ticketId } = await asked();
+    await service.declineHello(users.bob, ticketId);
+    assert.equal((await service.checkIn(users.bob, true)).hello, null);
+    assert.equal((await service.getStatus(users.alice, ticketId)).ticket.status, "searching");
+    await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).updateOne({ _id: ticketId }, { $set: { expiresAt: new Date(Date.now() - 1) } });
+    assert.equal((await service.getStatus(users.alice, ticketId)).ticket.status, "expired");
+    assert.ok((await service.checkIn(users.bob, true)).openUntil, "still ready afterwards");
+    assert.deepEqual((await service.people(users.alice)).people, []);
+    assert.equal((await service.people(users.bob)).people.length, 1);
+  });
+
+  it("switches someone off who did not react at all", async () => {
+    const { db, users, service, ticketId } = await asked();
+    await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).updateOne({ _id: ticketId }, { $set: { expiresAt: new Date(Date.now() - 1) } });
+    await service.getStatus(users.alice, ticketId);
+    assert.equal((await service.checkIn(users.bob, true)).openUntil, null);
+    await assert.rejects(service.answerHello(users.bob, ticketId), /no longer waiting/);
+  });
+
+  for (const [name, change] of [
+    ["gave up", ({ users, service, ticketId }) => service.cancel({ userId: users.alice, ticketId, idempotencyKey: "gave-up-1" })],
+    ["said hello to someone else", async ({ db, service, users }) => {
+      const cam = new ObjectId();
+      await db.collection(COLLECTIONS.PROFILES).insertOne(createProfile(cam, "Cam", "serious", ["art"]));
+      await approvePhoto(db, cam);
+      await service.setAvailability(cam, 60);
+      await sayHello(service, users.alice, cam);
+    }],
+    ["closed the app", ({ db, ticketId }) => db.collection(COLLECTIONS.LIVE_MATCH_TICKETS)
+      .updateOne({ _id: ticketId }, { $set: { lastSeenAt: new Date(Date.now() - 13_000) } })],
+    ["was reported", ({ db, users }) => db.collection(COLLECTIONS.REPORTS)
+      .insertOne({ reporterUserId: users.alice, reportedUserId: users.bob })],
+    ["hid their profile", ({ db, users }) => db.collection(COLLECTIONS.PROFILES)
+      .updateOne({ userId: users.alice }, { $set: { visibility: "hidden" } })],
+  ] as [string, (seeded: Awaited<ReturnType<typeof asked>>) => Promise<unknown>][]) {
+    it(`cannot be answered once the other person ${name}`, async () => {
+      const seeded = await asked();
+      await change(seeded);
+      assert.equal((await seeded.service.checkIn(seeded.users.bob, true)).hello, null);
+      await assert.rejects(seeded.service.answerHello(seeded.users.bob, seeded.ticketId), /no longer waiting/);
+      assert.equal(await seeded.db.collection(COLLECTIONS.LIVE_SESSIONS).countDocuments(), 0);
     });
   }
 
-  it("reserves tokens, pairs compatible users, creates a session, and settles on joins", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    const aliceEvents: any[] = [];
-    const bobEvents: any[] = [];
-    liveMatchEvents.reset();
-    const unsubscribeAlice = liveMatchEvents.subscribe(
-      liveMatchEvents.topicForUser(users.alice),
-      (event) => aliceEvents.push(event),
-    );
-    const unsubscribeBob = liveMatchEvents.subscribe(
-      liveMatchEvents.topicForUser(users.bob),
-      (event) => bobEvents.push(event),
-    );
+  it("puts someone who gets several hellos in one call", async () => {
+    const { db, users, service, ticketId } = await asked();
+    const cam = new ObjectId();
+    await db.collection(COLLECTIONS.PROFILES).insertOne(createProfile(cam, "Cam", "serious", ["art"]));
+    await approvePhoto(db, cam);
+    await service.setAvailability(cam, 60);
+    const { ticket } = await sayHello(service, cam, users.bob);
+    const results = await Promise.allSettled([service.answerHello(users.bob, ticketId), service.answerHello(users.bob, ticket._id)]);
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+    assert.equal(await db.collection(COLLECTIONS.LIVE_SESSIONS).countDocuments(), 1);
+  });
+});
 
-    const first = await service.search({
-      userId: users.alice,
-      interests: ["music", "travel"],
-      idempotencyKey: "alice-live-search",
-    });
-    assert.equal(first.ticket.status, "searching");
-    assert.equal(first.session, undefined);
-
-    const second = await service.search({
-      userId: users.bob,
-      interests: ["music", "food"],
-      idempotencyKey: "bob-live-search",
-    });
-
-    assert.equal(second.ticket.status, "matched");
-    assert.equal(second.session?.status, "created");
-    assert.equal(second.session?.billingStatus, "reserved");
-    assert.equal(second.session?.interest, "music");
-    assert.equal(aliceEvents.some((event) => event.type === "session_update"), true);
-    assert.equal(bobEvents.some((event) => event.type === "ticket_update"), true);
-
-    const token = await service.createParticipantToken(
-      users.alice,
-      second.session!.sessionId,
-    );
+describe("a call after both said hello", () => {
+  it("is paid once the free calls are used up, only by the one who asked, and only when both join", async () => {
+    const { db, users, service, session } = await seedPaidSession();
+    const wallets = new WalletService(db as any);
+    assert.equal(session.billingStatus, "reserved");
+    const token = await service.createParticipantToken(users.alice, session.sessionId);
     assert.equal(token.provider, "development");
     assert.match(token.token, /^dev-livekit-token:/);
 
-    const waiting = await service.handleParticipantJoined({
-      sessionId: second.session!.sessionId,
-      userId: users.alice,
-    });
-    assert.equal(waiting.status, "waiting");
-    assert.equal(waiting.billingStatus, "reserved");
+    const waiting = await service.handleParticipantJoined({ sessionId: session.sessionId, userId: users.alice });
+    assert.deepEqual([waiting.status, waiting.billingStatus], ["waiting", "reserved"]);
+    const active = await service.handleParticipantJoined({ sessionId: session.sessionId, userId: users.bob });
+    assert.deepEqual([active.status, active.billingStatus], ["active", "settled"]);
 
-    const active = await service.handleParticipantJoined({
-      sessionId: second.session!.sessionId,
-      userId: users.bob,
-    });
-    assert.equal(active.status, "active");
-    assert.equal(active.billingStatus, "settled");
-    assert.equal(
-      aliceEvents.some(
-        (event) =>
-          event.type === "session_update" &&
-          event.session?.status === "active" &&
-          event.session?.billingStatus === "settled",
-      ),
-      true,
-    );
-
-    const walletService = new WalletService(db as any);
-    const aliceWallet = await walletService.getWallet(users.alice);
-    const bobWallet = await walletService.getWallet(users.bob);
-    assert.equal(aliceWallet.wallet.balance, 20);
-    assert.equal(aliceWallet.wallet.reservedBalance, 0);
-    assert.equal(aliceWallet.wallet.lifetimeSpent, 10);
-    assert.equal(bobWallet.wallet.balance, 20);
-    assert.equal(bobWallet.wallet.lifetimeSpent, 10);
-
-    unsubscribeAlice();
-    unsubscribeBob();
+    const { wallet } = await wallets.getWallet(users.alice);
+    assert.deepEqual([wallet.balance, wallet.reservedBalance, wallet.lifetimeSpent], [20, 0, 10]);
+    assert.equal((await wallets.getWallet(users.bob)).wallet.balance, 30);
   });
 
-  it("cancels a searching ticket and refunds the reservation", async () => {
+  it("gives the delts back when nobody answers", async () => {
     const { db, users } = await seedLiveMatchDb();
     const service = new LiveMatchService(db as any);
-    const ticket = await service.search({
-      userId: users.alice,
-      interests: ["gaming"],
-      idempotencyKey: "alice-cancel-search",
-    });
-
-    const cancelled = await service.cancel({
-      userId: users.alice,
-      ticketId: ticket.ticket._id,
-      idempotencyKey: "alice-cancel-key",
-    });
-    const wallet = await new WalletService(db as any).getWallet(users.alice);
-
-    assert.equal(cancelled.status, "cancelled");
-    assert.equal(wallet.wallet.balance, 30);
-    assert.equal(wallet.wallet.reservedBalance, 0);
+    await useFreeCalls(db, users.alice);
+    for (const userId of Object.values(users)) await service.setAvailability(userId, 60);
+    await assert.rejects(sayHello(service, users.alice, users.bob), /costs 10 delts/);
+    const wallet = async () => (await new WalletService(db as any).getWallet(users.alice)).wallet;
+    for (const end of ["cancel", "expire"]) {
+      const { ticket } = await sayHello(service, users.alice, users.bob, 10);
+      assert.equal((await wallet()).reservedBalance, 10);
+      if (end === "cancel") await service.cancel({ userId: users.alice, ticketId: ticket._id, idempotencyKey: "never-mind" });
+      else {
+        await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).updateOne({ _id: ticket._id }, { $set: { expiresAt: new Date(0) } });
+        await service.getStatus(users.alice, ticket._id);
+      }
+      assert.deepEqual([(await wallet()).balance, (await wallet()).reservedBalance], [30, 0]);
+    }
   });
 
   it("starts the call from LiveKit events when both people join at once", async () => {
-    const { db, users, service, session } = await seedMatchedSession();
+    const { db, users, service, session } = await seedPaidSession();
     const roomName = session.roomName;
 
     await Promise.all(
@@ -437,7 +287,7 @@ describe("live match integration", () => {
   });
 
   it("keeps the call open when a connection attempt fails", async () => {
-    const { db, users, service, session } = await seedMatchedSession();
+    const { db, users, service, session } = await seedPaidSession();
     await service.handleLiveKitEvent({
       event: "participant_connection_aborted",
       roomName: session.roomName,
@@ -447,7 +297,7 @@ describe("live match integration", () => {
   });
 
   it("refunds both people when one leaves before the call starts, and ignores late joins", async () => {
-    const { db, users, service, session } = await seedMatchedSession();
+    const { db, users, service, session } = await seedPaidSession();
     const event = { roomName: session.roomName, identity: users.alice.toString() };
     await service.handleLiveKitEvent({ ...event, event: "participant_joined" });
     await service.handleLiveKitEvent({ ...event, event: "participant_left" });
@@ -470,7 +320,7 @@ describe("live match integration", () => {
 
 describe("turning down a live call", () => {
   it("ends it for both, refunds both, and refuses strangers and late joins", async () => {
-    const { db, users, service, session } = await seedMatchedSession();
+    const { db, users, service, session } = await seedPaidSession();
     await assert.rejects(service.leave(new ObjectId(), session.sessionId), /your own/);
 
     await service.leave(users.alice, session.sessionId);
@@ -487,137 +337,21 @@ describe("turning down a live call", () => {
   });
 });
 
-describe("random calls", () => {
-  const random = (service: LiveMatchService, userId: ObjectId, key: string) =>
-    service.search({
-      userId,
-      mode: "random",
-      interests: ["music"],
-      idempotencyKey: key,
-    });
-
-  it("are free, ignore interests, and stay apart from paid searches", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    const paid = await service.search({
-      userId: users.alice,
-      interests: ["music"],
-      idempotencyKey: "alice-paid-search",
-    });
-    assert.equal((await random(service, users.bob, "bob-random-1")).session, undefined);
-
-    // Switching mode drops the paid search and refunds it.
-    const { session } = await random(service, users.alice, "alice-random-1");
-    const old = await db
-      .collection(COLLECTIONS.LIVE_MATCH_TICKETS)
-      .findOne({ _id: paid.ticket._id });
-    assert.equal(old?.status, "cancelled");
-    assert.equal(session?.billingStatus, "free");
-    assert.equal(session?.interest, undefined);
-
-    for (const userId of [users.alice, users.bob]) {
-      await service.handleParticipantJoined({ sessionId: session!.sessionId, userId });
-    }
-    assert.equal((await findSession(db, session!.sessionId))?.status, "active");
-    for (const id of [users.alice, users.bob]) {
-      const { wallet } = await new WalletService(db as any).getWallet(id);
-      assert.equal(wallet.balance, 30);
-      assert.equal(wallet.reservedBalance, 0);
-    }
-  });
-
-  it("never pair people who blocked each other or have just met", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    const block = { blockerUserId: users.bob, blockedUserId: users.alice, createdAt: new Date() };
-    await db.collection(COLLECTIONS.BLOCKS).insertOne(block);
-    const waiting = await random(service, users.alice, "alice-blocked");
-    assert.equal((await random(service, users.bob, "bob-blocked")).session, undefined);
-
-    // Once unblocked, the next status check finds them.
-    db.collection(COLLECTIONS.BLOCKS).docs.length = 0;
-    const { session } = await service.getStatus(users.alice, waiting.ticket._id);
-    assert.ok(session);
-
-    await service.leave(users.alice, session.sessionId);
-    await random(service, users.alice, "alice-again");
-    assert.equal((await random(service, users.bob, "bob-again")).session, undefined);
-  });
-
-  it("never pair someone with a person whose app has gone quiet", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    const quiet = await random(service, users.alice, "alice-quiet");
-    await db
-      .collection(COLLECTIONS.LIVE_MATCH_TICKETS)
-      .updateOne({ _id: quiet.ticket._id }, { $set: { lastSeenAt: new Date(Date.now() - 20_000) } });
-    assert.equal((await random(service, users.bob, "bob-alone-1")).session, undefined);
-
-    // Back again: the first check finds the other person.
-    assert.ok((await service.getStatus(users.alice, quiet.ticket._id)).session);
-  });
-
-  it("put each person in one call when several search at once", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    const everyone = [users.alice, users.bob, new ObjectId(), new ObjectId()];
-    await db
-      .collection(COLLECTIONS.PROFILES)
-      .insertMany(everyone.slice(2).map((id) => createProfile(id, "Extra", "casual", ["art"])));
-
-    const tickets = await Promise.all(
-      everyone.map((id, i) => random(service, id, `rush-search-${i}`)),
-    );
-    for (const [i, { ticket }] of tickets.entries()) {
-      await service.getStatus(everyone[i]!, ticket._id);
-    }
-    const sessions = db.collection(COLLECTIONS.LIVE_SESSIONS).docs;
-    assert.equal(sessions.length, 2);
-    assert.equal(new Set(sessions.flatMap((s) => s.participants.map(String))).size, 4);
-  });
-});
-
 describe("free calls a day", () => {
-  const random = (service: LiveMatchService, userId: ObjectId, agreedCost?: number) =>
-    service.search({
-      userId, mode: "random", interests: [], agreedCost, idempotencyKey: String(new ObjectId()),
-    });
-  const meet = async (db: InMemoryDb, userId: ObjectId, count: number, extra = {}) => {
-    await db.collection(COLLECTIONS.LIVE_SESSIONS).insertMany(Array.from({ length: count }, () => ({
-      _id: new ObjectId(), sessionId: String(new ObjectId()), mode: "random", status: "completed",
-      participants: [userId, new ObjectId()], createdAt: new Date(0), startedAt: new Date(), ...extra,
-    })));
-  };
-
-  it("gives five, ten on the first day, and counts only calls that started", async () => {
+  it("are five, ten on the first day, and count only calls that started", async () => {
     const { db, users } = await seedLiveMatchDb();
     const service = new LiveMatchService(db as any);
-    assert.equal((await service.allowance(users.alice)).limit, 5);
+    assert.deepEqual([(await service.allowance(users.alice)).limit, (await service.allowance(users.alice)).cost], [5, 10]);
     await db.collection(COLLECTIONS.USERS).insertOne({ _id: users.bob, createdAt: new Date() });
     assert.equal((await service.allowance(users.bob)).limit, 10);
 
-    await meet(db, users.alice, 2);
-    await meet(db, users.alice, 3, { startedAt: undefined });
-    await meet(db, users.alice, 3, { startedAt: new Date(Date.now() - 2 * 86_400_000) });
-    await meet(db, users.alice, 3, { powerHour: true });
+    await useFreeCalls(db, users.alice, 2);
+    await useFreeCalls(db, users.alice, 3, { startedAt: undefined });
+    await useFreeCalls(db, users.alice, 3, { startedAt: new Date(Date.now() - 2 * 86_400_000) });
+    await useFreeCalls(db, users.alice, 3, { powerHour: true });
+    await useFreeCalls(db, users.alice, 3, { answeredBy: users.alice });
+    await useFreeCalls(db, users.alice, 3, { mode: "direct" });
     assert.equal((await service.allowance(users.alice)).left, 3);
-  });
-
-  it("then asks 3 delts, only from the one who used theirs up, and only with consent", async () => {
-    const { db, users } = await seedLiveMatchDb();
-    const service = new LiveMatchService(db as any);
-    await meet(db, users.alice, 5);
-    await assert.rejects(random(service, users.alice), /costs 3 delts/);
-    await random(service, users.alice, 3);
-    const { session } = await random(service, users.bob);
-    assert.equal(session?.billingStatus, "reserved");
-    for (const userId of [users.alice, users.bob]) {
-      await service.handleParticipantJoined({ sessionId: session!.sessionId, userId });
-    }
-    assert.equal((await findSession(db, session!.sessionId))?.billingStatus, "settled");
-    const wallets = new WalletService(db as any);
-    assert.equal((await wallets.getWallet(users.alice)).wallet.balance, 27);
-    assert.equal((await wallets.getWallet(users.bob)).wallet.balance, 30);
   });
 });
 
@@ -646,64 +380,63 @@ describe("Power Hour", () => {
     assert.equal(window("2026-12-29T00:10:00Z", "off"), null);
   });
 
-  async function play(mode: "random" | "interests", steps: Array<typeof on>) {
+  async function play(steps: Array<typeof on>, used = 5) {
     const { db, users } = await seedLiveMatchDb();
+    await useFreeCalls(db, users.alice, used);
     let hour = steps[0]!;
     const service = new LiveMatchService(db as any, () => hour);
-    const search = (userId: ObjectId, agreedCost?: number) => service.search({
-      userId, mode, interests: ["music"], agreedCost, idempotencyKey: String(new ObjectId()),
-    });
-    await search(users.alice);
+    for (const userId of Object.values(users)) await service.setAvailability(userId, 30);
+    const { ticket } = await sayHello(service, users.alice, users.bob, 10);
     hour = steps[1]!;
-    const { session } = await search(users.bob);
+    const session = await service.answerHello(users.bob, ticket._id);
     hour = steps[2]!;
     // Both notifications can arrive at once.
     await Promise.all([users.alice, users.bob].map((userId) =>
-      service.handleParticipantJoined({ sessionId: session!.sessionId, userId })));
+      service.handleParticipantJoined({ sessionId: session.sessionId, userId })));
     const wallets = await Promise.all([users.alice, users.bob].map(async (id) => {
       const { wallet, ledgerBalance } = await new WalletService(db as any).getWallet(id);
       assert.equal(wallet.balance, ledgerBalance);
       assert.equal(wallet.reservedBalance, 0);
       return wallet.balance;
     }));
-    return { service, users, search, wallets, call: await findSession(db, session!.sessionId) };
+    return { service, users, wallets, call: await findSession(db, session.sessionId) };
   }
 
   for (const [name, steps, free] of [
     ["the whole time", [on, on, on], true],
-    ["when it began while both were waiting", [off, off, on], true],
-    ["when only one started during it", [on, off, off], true],
-    ["when only the other started during it", [off, on, off], true],
+    ["when it began while they waited for an answer", [off, off, on], true],
+    ["when it ended before the answer", [on, off, off], true],
     ["not outside it", [off, off, off], false],
   ] as const) {
-    it(`makes shared-interest calls free: ${name}`, async () => {
-      const { wallets, call } = await play("interests", [...steps]);
+    it(`makes calls free: ${name}`, async () => {
+      const { wallets, call } = await play([...steps]);
       assert.equal(call?.status, "active");
       assert.equal(call?.billingStatus, free ? "free" : "settled");
-      assert.deepEqual(wallets, free ? [30, 30] : [20, 20]);
+      assert.deepEqual(wallets, [free ? 30 : 20, 30]);
     });
   }
 
   it("does not use up the free calls of the day", async () => {
-    const { service, users } = await play("random", [on, on, on]);
+    const { service, users } = await play([on, on, on], 0);
     assert.equal((await service.allowance(users.alice)).left, 5);
-    const usual = await play("random", [off, off, off]);
+    const usual = await play([off, off, off], 0);
     assert.equal((await usual.service.allowance(usual.users.alice)).left, 4);
   });
 
   it("never charges someone who was shown a free call just before it ended", async () => {
     const { db, users } = await seedLiveMatchDb();
+    await useFreeCalls(db, users.alice);
     const service = new LiveMatchService(db as any, () => off);
-    const request = { userId: users.alice, interests: ["music"], idempotencyKey: "too-late" };
-    await assert.rejects(service.search({ ...request, agreedCost: 0 }), /Power Hour has ended/);
-    assert.equal((await new WalletService(db as any).getWallet(users.alice)).wallet.balance, 30);
-    assert.ok((await service.search({ ...request, agreedCost: 10 })).ticket.reservationId);
+    for (const userId of Object.values(users)) await service.setAvailability(userId, 30);
+    await assert.rejects(sayHello(service, users.alice, users.bob, 0), /free calls for today are used up/);
+    assert.equal((await new WalletService(db as any).getWallet(users.alice)).wallet.reservedBalance, 0);
+    assert.ok((await sayHello(service, users.alice, users.bob, 10)).ticket.reservationId);
   });
 });
 
 describe("staying in touch after a call", () => {
   async function talk() {
-    const seeded = await seedMatchedSession();
+    const seeded = await seedPaidSession();
     const { service, session, users } = seeded;
     await assert.rejects(service.decide(users.alice, session.sessionId, "add"), /once you have met/);
     for (const userId of [users.alice, users.bob]) {
@@ -778,18 +511,12 @@ function findSession(db: InMemoryDb, sessionId: string) {
   return db.collection(COLLECTIONS.LIVE_SESSIONS).findOne({ sessionId });
 }
 
-async function seedMatchedSession() {
+/** Alice said hello to Bob after her free calls were used up, and he said it back. */
+async function seedPaidSession() {
   const { db, users } = await seedLiveMatchDb();
+  await useFreeCalls(db, users.alice);
   const service = new LiveMatchService(db as any);
-  const search = (userId: ObjectId, idempotencyKey: string) =>
-    service.search({
-      userId,
-      interests: ["music"],
-      idempotencyKey,
-    });
-  await search(users.alice, "alice-event-search");
-  const { session } = await search(users.bob, "bob-event-search");
-  return { db, users, service, session: session! };
+  return { db, users, service, session: await meet(service, users.alice, users.bob, 10) };
 }
 
 describe("calling a match from the chat", () => {
@@ -827,9 +554,13 @@ describe("calling a match from the chat", () => {
     assert.equal(wallet.balance, 30);
   });
 
-  it("does not ring someone who takes a break, and stops their search", async () => {
+  it("does not ring someone who takes a break, and takes back their hello", async () => {
     const { db, users, service, conversationId } = await seedMatchedPair();
-    await service.search({ userId: users.bob, mode: "random", interests: [], idempotencyKey: "before-the-break" } as any);
+    const cam = new ObjectId();
+    await db.collection(COLLECTIONS.PROFILES).insertOne(createProfile(cam, "Cam", "serious", ["art"]));
+    await approvePhoto(db, cam);
+    for (const userId of [users.bob, cam]) await service.setAvailability(userId, 30);
+    await sayHello(service, users.bob, cam);
     await service.stopSearching(users.bob);
     const tickets = await db.collection(COLLECTIONS.LIVE_MATCH_TICKETS).find({ userId: users.bob }).toArray();
     assert.deepEqual(tickets.map((ticket) => ticket.status), ["cancelled"]);
@@ -898,7 +629,7 @@ describe("calling a match from the chat", () => {
       participants: [users.bob, new ObjectId()],
       joinedParticipants: [],
       status: "active",
-      mode: "random",
+      mode: "hello",
       createdAt: now,
     };
     await db.collection(COLLECTIONS.LIVE_SESSIONS).insertOne(busy as any);
@@ -924,59 +655,3 @@ async function seedMatchedPair() {
     conversationId: new ObjectId(conversations[0]!.id),
   };
 }
-
-async function seedLiveMatchDb() {
-  const db = new InMemoryDb();
-  const users = {
-    alice: new ObjectId(),
-    bob: new ObjectId(),
-  };
-  const walletService = new WalletService(db as any);
-
-  await db.collection(COLLECTIONS.PROFILES).insertMany([
-    createProfile(users.alice, "Alice", "serious", ["music", "travel"]),
-    createProfile(users.bob, "Bob", "serious", ["music", "food"]),
-  ]);
-
-  // Everyone starts with 30 delts.
-  for (const userId of Object.values(users)) await walletService.ensureWallet(userId);
-
-  return { db, users };
-}
-
-function createProfile(
-  userId: ObjectId,
-  displayName: string,
-  intent: string,
-  interests: string[],
-) {
-  const now = new Date();
-  return {
-    _id: new ObjectId(),
-    userId,
-    displayName,
-    dateOfBirth: new Date("1995-01-01"),
-    age: 31,
-    gender: "female",
-    bio: `${displayName} profile`,
-    location: { type: "Point", coordinates: [-97.7431, 30.2672] },
-    country: "US",
-    intent,
-    lookingFor: ["female"],
-    locationUpdatedAt: now,
-    ageRange: { min: 18, max: 40 },
-    maxDistance: 50,
-    interests,
-    prompts: [],
-    photos: [],
-    videos: [],
-    verificationStatus: "verified",
-    visibility: "active",
-    completionScore: 80,
-    createdAt: now,
-    updatedAt: now,
-    lastActiveAt: now,
-  };
-}
-
-// Made with Bob

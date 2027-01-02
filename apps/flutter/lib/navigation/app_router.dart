@@ -14,10 +14,10 @@ import '../features/auth/screens/splash_screen.dart';
 import '../features/auth/screens/welcome_screen.dart';
 import '../features/discovery/screens/discovery_screen.dart';
 import '../features/live_match/live_match_api.dart';
+import '../features/live_match/screens/call_plans_screen.dart';
 import '../features/live_match/screens/live_entry_screen.dart';
-import '../features/live_match/screens/live_partner_preview_screen.dart';
 import '../features/live_match/screens/live_room_screen.dart';
-import '../features/live_match/screens/live_searching_screen.dart';
+import '../features/live_match/screens/live_hello_screen.dart';
 import '../features/matches_chat/matches_provider.dart';
 import '../features/matches_chat/screens/chat_screen.dart';
 import '../features/matches_chat/screens/matches_list_screen.dart';
@@ -31,6 +31,7 @@ import '../features/profile/screens/verification_screen.dart';
 import '../features/safety/screens/blocked_users_screen.dart';
 import '../features/safety/screens/community_guidelines_screen.dart';
 import '../features/safety/screens/report_user_screen.dart';
+import '../features/settings/screens/known_people_screen.dart';
 import '../features/settings/screens/settings_screen.dart';
 import '../features/wallet/screens/plans_screen.dart';
 import '../features/wallet/screens/token_packages_screen.dart';
@@ -147,23 +148,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                       liveSessionId: state.uri.queryParameters['sessionId'],
                     ),
                   ),
+                  _Screen(path: 'plans', builder: (_, _) => const CallPlansScreen()),
                   _Screen(
-                    path: 'searching',
-                    builder: (_, state) => LiveSearchingScreen(
-                      search: (state.extra as LiveSearch?) ?? const LiveSearch.random(),
-                    ),
-                  ),
-                  _Screen(
-                    path: 'preview',
-                    builder: (_, state) {
-                      final data = (state.extra as Map<String, dynamic>?) ?? const {};
-                      return LivePartnerPreviewScreen(
-                        sessionId: (data['sessionId'] ?? '').toString(),
-                        roomName: (data['roomName'] ?? 'Live room').toString(),
-                        interest: data['interest'] as String?,
-                        partnerId: data['partnerId'] as String?,
-                        search: (data['search'] as LiveSearch?) ?? const LiveSearch.random(),
-                      );
+                    path: 'hello',
+                    builder: (_, state) => switch (state.extra) {
+                      (:final LivePerson person, :final int cost) =>
+                        LiveHelloScreen(
+                          person: person,
+                          agreedCost: cost,
+                          planned: state.uri.queryParameters['planned'] == 'true',
+                        ),
+                      _ => const LiveEntryScreen(),
                     },
                   ),
                   _Screen(
@@ -175,7 +170,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         token: (data['token'] ?? '').toString(),
                         serverUrl: (data['serverUrl'] ?? '').toString(),
                         partnerId: data['partnerId'] as String?,
-                        search: (data['search'] as LiveSearch?) ?? const LiveSearch.random(),
                       );
                     },
                   ),
@@ -214,6 +208,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   _Screen(path: 'edit', builder: (_, _) => const ProfileEditScreen()),
                   _Screen(path: 'verify', builder: (_, _) => const VerificationScreen()),
                   _Screen(path: 'settings', builder: (_, _) => const SettingsScreen()),
+                  _Screen(path: 'known-people', builder: (_, _) => const KnownPeopleScreen()),
                   _Screen(path: 'blocked', builder: (_, _) => const BlockedUsersScreen()),
                   _Screen(
                     path: 'guidelines',

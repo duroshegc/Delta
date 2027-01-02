@@ -66,14 +66,14 @@ export function conversationFit(
 
 export interface CallExperience extends Experience { signals: Record<string, number> }
 
-/** One settled call per distinct partner, within the same search mode. What the
+/** One settled call per distinct partner, apart from calls to matches. What the
  * member said about the match afterwards counts for more than the call itself. */
 export async function callHistory(
-  db: Db, viewer: ObjectId, mode: "random" | "interests", excluded: ObjectId[], now = Date.now(),
+  db: Db, viewer: ObjectId, excluded: ObjectId[], now = Date.now(),
 ): Promise<CallExperience[]> {
   try {
     const sessions = await db.collection<LiveSession>(COLLECTIONS.LIVE_SESSIONS)
-      .find({ participants: viewer, mode, status: "completed", startedAt: { $gt: new Date(0) },
+      .find({ participants: viewer, mode: { $ne: "direct" }, status: "completed", startedAt: { $gt: new Date(0) },
         endedAt: { $gte: new Date(now - 60 * DAY_MS), $lte: new Date(now - DAY_MS) } }, { maxTimeMS: 150 })
       .sort({ endedAt: -1 }).limit(60)
       .project<Pick<LiveSession, "participants" | "decisions" | "durationSeconds" | "endedAt" | "signals">>({
@@ -120,7 +120,7 @@ export async function callHistory(
 }
 
 export async function liveConversationFit(
-  db: Db, viewer: ObjectId, mode: "random" | "interests", own: string[], excluded: ObjectId[], now = Date.now(),
+  db: Db, viewer: ObjectId, own: string[], excluded: ObjectId[], now = Date.now(),
 ) {
-  return conversationFit(own, await callHistory(db, viewer, mode, excluded, now), now);
+  return conversationFit(own, await callHistory(db, viewer, excluded, now), now);
 }

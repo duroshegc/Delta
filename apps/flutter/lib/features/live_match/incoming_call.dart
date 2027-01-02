@@ -16,12 +16,13 @@ import '../auth/auth_provider.dart';
 import '../discovery/discovery_provider.dart';
 import '../matches_chat/matches_provider.dart';
 import '../profile/shared_interests.dart';
+import 'call_plans.dart';
 import 'call_ring.dart';
 import 'call_stage.dart';
 import 'live_match_api.dart';
 import 'ongoing_call.dart';
 import 'ringtone.dart';
-import 'surprise_calls.dart';
+import 'ready_to_talk.dart';
 
 /// Listens for what others send while the app is open: calls, which it shows
 /// over whatever screen is up, and messages, which it hands to the chats.
@@ -39,8 +40,8 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
   /// Calls normally arrive over the socket. This finds the ones it missed.
   static const _lookEvery = Duration(seconds: 15);
 
-  /// While open to surprise calls. The server takes 12 seconds of silence for
-  /// a closed app, and stops ringing it.
+  /// While ready to talk. The server takes 12 seconds of silence for a closed
+  /// app, and no longer shows them to others.
   static const _lookWhileOpen = Duration(seconds: 5);
 
   /// While ringing, so it stops soon after the caller gives up.
@@ -120,14 +121,14 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
     _timer?.cancel();
     try {
       // First, because it also renews an expired session for the socket.
-      final surprises = ref.read(surpriseCallsProvider.notifier);
-      final since = surprises.changes;
+      final readiness = ref.read(readyToTalkProvider.notifier);
+      final since = readiness.changes;
       final life = WidgetsBinding.instance.lifecycleState;
       final (:call, :openUntil) = await ref.read(liveMatchApiProvider).checkIn(
             ready: !_busy && (life == null || life == AppLifecycleState.resumed),
           );
       if (!mounted || !_listening) return;
-      surprises.sync(openUntil, since: since);
+      readiness.sync(openUntil, since: since);
       _show(call);
       if (_socket == null) await _openSocket();
     } catch (_) {
@@ -138,7 +139,7 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
     _timer = Timer(
       _call != null
           ? _lookWhileRinging
-          : ref.read(surpriseCallsProvider) != null
+          : ref.read(readyToTalkProvider) != null
               ? _lookWhileOpen
               : _lookEvery,
       _look,
@@ -173,8 +174,9 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
           if (data['type'] case 'match' || 'connected') {
             ref.read(matchesProvider.notifier).load();
           }
+          if (data['type'] case 'plans' || 'connected') ref.invalidate(callPlansProvider);
           // Any news about a call: ask what is ringing now.
-          if (data['type'] == 'surprise_call' ||
+          if (data['type'] == 'hello' ||
               (data['session'] as Map?)?['mode'] == 'direct') {
             _look();
           }
@@ -191,7 +193,7 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
   /// Already talking to someone, or about to.
   bool get _busy {
     final path = ref.read(appRouterProvider).routerDelegate.currentConfiguration.uri.path;
-    return ref.read(ongoingCallProvider) != null || path.startsWith('/live/');
+    return ref.read(ongoingCallProvider) != null || (path.startsWith('/live/') && path != '/live/plans');
   }
 
   void _show(IncomingCall? call) {
@@ -238,7 +240,7 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
     try {
       // First, so that it is not heard in the call.
       await _ringtone.stop();
-      if (call.surprise) return await _answerSurprise(call);
+      if (call.hello) return await _answerHello(call);
       final token = await ref.read(liveMatchApiProvider).createLiveKitToken(call.sessionId);
       if (!mounted) return;
       _close(call);
@@ -261,22 +263,11 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
     }
   }
 
-  Future<void> _answerSurprise(IncomingCall call) async {
+  Future<void> _answerHello(IncomingCall call) async {
     final api = ref.read(liveMatchApiProvider);
-    final session = await api.answerSurprise(call.sessionId);
-    final LiveKitTokenResult token;
-    try {
-      token = await api.createLiveKitToken(session.sessionId);
-      if (token.url.isEmpty || token.url == 'development') {
-        throw StateError('Video calls are not set up on this server');
-      }
-    } catch (_) {
-      // Don't leave them waiting for a call nobody is in.
-      api.leave(session.sessionId).ignore();
-      rethrow;
-    }
+    final session = await api.answerHello(call.sessionId);
+    final token = await api.join(session.sessionId);
     if (!mounted) return api.leave(session.sessionId).ignore();
-    final me = ref.read(authProvider).user?.id;
     _close(call);
     ref.read(appRouterProvider).go(
       '/live/room',
@@ -284,16 +275,15 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
         'sessionId': session.sessionId,
         'token': token.token,
         'serverUrl': token.url,
-        'partnerId': session.participants.where((id) => id != me).firstOrNull,
-        'search': const LiveSearch.random(),
+        'partnerId': call.callerId,
       },
     );
   }
 
   void _decline(IncomingCall call) {
     _close(call);
-    if (call.surprise) {
-      ref.read(liveMatchApiProvider).declineSurprise(call.sessionId).ignore();
+    if (call.hello) {
+      ref.read(liveMatchApiProvider).declineHello(call.sessionId).ignore();
       return;
     }
     // If this fails the call just rings out on the other side.
@@ -303,7 +293,7 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
   void _close(IncomingCall call) {
     _ringtone.stop();
     _handled.add(call.sessionId);
-    if (!call.surprise) ref.read(callRingProvider).end(call.sessionId);
+    if (!call.hello) ref.read(callRingProvider).end(call.sessionId);
     setState(() {
       _call = null;
       _answering = false;
@@ -313,7 +303,7 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
   @override
   Widget build(BuildContext context) {
     ref.listen(authProvider.select((auth) => auth.status), (_, _) => _update());
-    ref.listen(surpriseCallsProvider.select((until) => until != null), (_, open) {
+    ref.listen(readyToTalkProvider.select((until) => until != null), (_, open) {
       if (open && _listening) _look();
     });
     final call = _call;
@@ -325,9 +315,8 @@ class _IncomingCallLayerState extends ConsumerState<IncomingCallLayer>
           IncomingCallView(
             name: call.callerName,
             photoUrl: call.callerPhotoUrl,
-            surprise: call.surprise,
-            hint: call.hint,
-            shared: sharedInterests(ref, call.hint?.interests ?? const []),
+            person: call.person,
+            shared: sharedInterests(ref, call.person?.interests ?? const []),
             answering: _answering,
             error: _error,
             onAnswer: () => _answer(call),
@@ -345,8 +334,7 @@ class IncomingCallView extends StatelessWidget {
     super.key,
     required this.name,
     this.photoUrl,
-    this.surprise = false,
-    this.hint,
+    this.person,
     this.shared = const [],
     this.answering = false,
     this.error,
@@ -356,10 +344,11 @@ class IncomingCallView extends StatelessWidget {
 
   final String name;
   final String? photoUrl;
-  final bool surprise;
-  final CallerHint? hint;
 
-  /// Interests the caller has in common with you.
+  /// Someone new who says hello, rather than a match who calls.
+  final LivePerson? person;
+
+  /// Interests they have in common with you.
   final List<String> shared;
   final bool answering;
   final String? error;
@@ -377,18 +366,15 @@ class IncomingCallView extends StatelessWidget {
             padding: const EdgeInsets.all(AppSpacing.xl),
             child: Column(
               children: [
-                const Spacer(),
-                if (surprise)
-                  CircleAvatar(
-                    radius: 84,
-                    backgroundColor: AppColors.live,
-                    child: const Icon(Icons.shuffle_rounded, size: 72, color: AppColors.white),
-                  )
-                else
+                if (person case final person?)
+                  Expanded(flex: 8, child: _Photos(person))
+                else ...[
+                  const Spacer(),
                   DeltaAvatar(name: name, uri: photoUrl, size: 168),
+                ],
                 const SizedBox(height: AppSpacing.xl),
                 Text(
-                  name,
+                  person?.title ?? name,
                   textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -401,8 +387,8 @@ class IncomingCallView extends StatelessWidget {
                     error ??
                         (answering
                             ? 'Connecting…'
-                            : surprise
-                                ? 'Someone wants to meet you. Free to answer.'
+                            : person != null
+                                ? 'says hello. The call starts if you say it back.'
                                 : 'is calling you'),
                     textAlign: TextAlign.center,
                     style: AppTypography.body.copyWith(
@@ -411,15 +397,14 @@ class IncomingCallView extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (hint case final hint?) ...[
-                  const SizedBox(height: AppSpacing.xl),
+                if (person case final person?) ...[
+                  const SizedBox(height: AppSpacing.md),
                   Text(
                     [
-                      '${hint.age} years old',
-                      if (describePlace(city: hint.city, country: hint.country) case final place
+                      if (describePlace(city: person.city, country: person.country) case final place
                           when place.isNotEmpty)
                         place,
-                      if (hint.verified) 'Verified',
+                      if (person.verified) 'Verified',
                     ].join(' · '),
                     textAlign: TextAlign.center,
                     style: AppTypography.h3.copyWith(color: AppColors.white),
@@ -427,25 +412,25 @@ class IncomingCallView extends StatelessWidget {
                   const SizedBox(height: AppSpacing.md),
                   CallFacts(
                     shared: shared,
-                    interests: hint.interests,
-                    languages: hint.languages,
-                    intent: hint.intent,
+                    interests: person.interests,
+                    languages: person.languages,
+                    intent: person.intent,
                     alignment: WrapAlignment.center,
                   ),
                 ],
-                const Spacer(flex: 2),
+                if (person == null) const Spacer(flex: 2) else const SizedBox(height: AppSpacing.xl),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     _RoundButton(
-                      icon: Icons.call_end,
-                      label: surprise ? 'Not now' : 'Decline',
+                      icon: person != null ? Icons.close_rounded : Icons.call_end,
+                      label: person != null ? 'Not now' : 'Decline',
                       color: AppColors.dangerFill,
                       onTap: onDecline,
                     ),
                     _RoundButton(
-                      icon: Icons.videocam_rounded,
-                      label: 'Answer',
+                      icon: person != null ? Icons.waving_hand_rounded : Icons.videocam_rounded,
+                      label: person != null ? 'Say hello' : 'Answer',
                       color: AppColors.live,
                       onTap: answering ? null : onAnswer,
                     ),
@@ -456,6 +441,73 @@ class IncomingCallView extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// All their photos, one swipe apart.
+class _Photos extends StatefulWidget {
+  const _Photos(this.person);
+
+  final LivePerson person;
+
+  @override
+  State<_Photos> createState() => _PhotosState();
+}
+
+class _PhotosState extends State<_Photos> {
+  int _page = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final LivePerson(:photos, :name) = widget.person;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.xl),
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        fit: StackFit.expand,
+        children: [
+          PageView(
+            onPageChanged: (page) => setState(() => _page = page),
+            children: [
+              for (final (i, url) in photos.indexed)
+                Semantics(
+                  image: true,
+                  label: 'Photo ${i + 1} of ${photos.length} of $name',
+                  excludeSemantics: true,
+                  child: Image.network(
+                    url,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Center(child: DeltaAvatar(name: name, size: 168)),
+                  ),
+                ),
+            ],
+          ),
+          if (photos.length > 1)
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < photos.length; i++)
+                      Container(
+                        width: 8,
+                        height: 8,
+                        margin: const EdgeInsets.symmetric(horizontal: 3),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: i == _page ? AppColors.white : const Color(0x80FFFFFF),
+                          boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 3)],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

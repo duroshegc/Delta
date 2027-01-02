@@ -23,6 +23,7 @@ export const COLLECTIONS = {
   STORE_REFUNDS: "store_refunds",
   LIVE_MATCH_TICKETS: "live_match_tickets",
   LIVE_AVAILABILITY: "live_availability",
+  CALL_PLANS: "call_plans",
   LIVE_SESSIONS: "live_sessions",
   LIVE_SESSION_EVENTS: "live_session_events",
   REPORTS: "reports",
@@ -30,6 +31,8 @@ export const COLLECTIONS = {
   KEPT_MEDIA: "kept_media",
   KEPT_ACCOUNTS: "kept_accounts",
   BLOCKS: "blocks",
+  KNOWN_PEOPLE: "known_people",
+  MEMBER_CONTACTS: "member_contacts",
   MODERATION_CASES: "moderation_cases",
   TRUST_SCORES: "trust_scores",
   SCAM_RISKS: "scam_risks",
@@ -53,6 +56,7 @@ export const COLLECTIONS = {
   STAFF_NOTES: "staff_notes",
   APPEALS: "appeals",
   VERIFICATION_CHALLENGES: "verification_challenges",
+  CALL_CHECKS: "call_checks",
 } as const;
 
 // ============================================================================
@@ -93,7 +97,8 @@ export type MediaType =
   | "chat_image"
   | "chat_video"
   | "chat_audio"
-  | "report_evidence";
+  | "report_evidence"
+  | "call_check";
 
 // ============================================================================
 // GeoJSON Types

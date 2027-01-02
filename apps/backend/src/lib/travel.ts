@@ -20,7 +20,7 @@ export const travelRequest = z.object({
   requestId: z.string().min(8).max(100),
 });
 
-export function trip(profile: Profile, now = new Date()) {
+export function trip(profile: Pick<Profile, "travelUntil" | "destination">, now = new Date()) {
   return profile.travelUntil && profile.travelUntil > now ? profile.destination : undefined;
 }
 

@@ -12,8 +12,8 @@ export const WEEK = 7 * DAY_MS;
 
 // Keep both sides of a queue on the same policy for half-hour windows.
 // A ticket keeps its original assignment across polls and window boundaries.
-export function policyFor(subject: ObjectId | Date): Policy {
-  const key = subject instanceof Date ? "queue:" + Math.floor(+subject / 1800000) : "deck:" + subject;
+export function policyFor(member: ObjectId): Policy {
+  const key = "deck:" + member;
   const bucket = createHash("sha256").update("matching-v1:" + key).digest().readUInt32BE() % 100;
   return process.env.MATCHING_BASELINE !== "off" && bucket < 10 ? "baseline" : "current";
 }
@@ -143,7 +143,6 @@ export interface PolicyStats {
   good: number;
   abandoned: number;
   unanswered: number;
-  missedRings: number;
   waitP90: number | null;
 }
 /** Averages can hide that someone is worse off, so these are compared on their own. */
@@ -151,11 +150,11 @@ export const SEGMENTS = ["new", "established", "smallPool", "largePool"] as cons
 export type Segment = (typeof SEGMENTS)[number];
 export type Segments = Record<Segment, Record<Policy, Cell>>;
 const NEW_MEMBER_MS = 14 * DAY_MS;
-/** Fewer people than this to choose from, in a deck or among those searching. */
+/** Fewer people than this to choose from, in a deck or among those ready to talk. */
 export const SMALL_DECK_POOL = 40;
 export const SMALL_CALL_POOL = 4;
 
-/** What is stored with a card or a search, as it was at that moment. */
+/** What is stored with a card or a hello, as it was at that moment. */
 export interface Situation { newcomer?: boolean; smallPool?: boolean }
 export const isNewcomer = (createdAt: Date | undefined, now: Date) =>
   createdAt !== undefined && +now - +createdAt < NEW_MEMBER_MS;
@@ -183,17 +182,17 @@ export function segmentTally() {
   };
 }
 
-export const stats = (): PolicyStats => ({ total: 0, good: 0, abandoned: 0, unanswered: 0, missedRings: 0, waitP90: null });
+export const stats = (): PolicyStats => ({ total: 0, good: 0, abandoned: 0, unanswered: 0, waitP90: null });
 export const groups = () => ({ current: stats(), baseline: stats() });
 
-/** Tickets expire a day after search. Include unsuccessful attempts, give
- * recent searches 15 minutes to settle and exclude recipients of surprise calls. */
+/** Tickets are deleted after a day. Include unsuccessful attempts, give
+ * recent hellos 15 minutes to settle and exclude the answers. */
 export async function recentSearches(db: Db, now: Date) {
   const tickets = await db.collection<LiveMatchTicket>(COLLECTIONS.LIVE_MATCH_TICKETS)
     .find({ createdAt: { $gte: new Date(+now - DAY_MS), $lte: new Date(+now - 900000) },
       policy: { $in: ["baseline", "current"] }, answering: { $ne: true } })
     .sort({ createdAt: -1 }).limit(20000)
-    .project<LiveMatchTicket>({ userId: 1, newcomer: 1, smallPool: 1, createdAt: 1, updatedAt: 1, expiresAt: 1, status: 1, rung: 1, sessionId: 1, policy: 1 }).toArray();
+    .project<LiveMatchTicket>({ userId: 1, newcomer: 1, smallPool: 1, createdAt: 1, updatedAt: 1, expiresAt: 1, status: 1, sessionId: 1, policy: 1 }).toArray();
   const sessions = new Map<string, LiveSession>();
   const ids = [...new Set(tickets.flatMap((t) => t.sessionId ?? []))];
   for (let i = 0; i < ids.length; i += 1000) {
@@ -216,7 +215,6 @@ export function searchQuality({ tickets, sessions }: Awaited<ReturnType<typeof r
     const group = result[ticket.policy!];
     const session = sessions.get(ticket.sessionId ?? "");
     group.total++;
-    group.missedRings += Math.max(0, (ticket.rung?.length ?? 0) - Number(!!session?.answeredBy));
     if (!session) group.abandoned++;
     else if (!session.startedAt) group.unanswered++;
     else if (session.status === "completed" && good(session)) group.good++;

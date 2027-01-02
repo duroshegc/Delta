@@ -174,7 +174,7 @@ export function diverseTop<T extends { interests: string[] }>(
 }
 
 /**
- * Reuse active connections across live search and unstarted chats.
+ * Reuse active connections across live calls and unstarted chats.
  * Hold out the people being ranked so a match cannot recommend itself.
  * For live calls, use the topics chosen for this search as the viewer seed.
  */

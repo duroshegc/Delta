@@ -8,9 +8,10 @@ import { getDatabase } from "../../config/database";
 import { logger } from "../../config/logger";
 import { RATE_LIMITS } from "../../config/rate-limits";
 import { requireAuth } from "../../middleware/auth";
-import { userRateLimit } from "../../middleware/rate-limit";
+import { endpointRateLimit, userRateLimit } from "../../middleware/rate-limit";
 import { LiveKitService } from "../../lib/livekit-service";
 import { LiveMatchService } from "../../lib/live-match-service";
+import { CALL_PICTURE_MAX_SIZE, CallCheckService } from "../../lib/call-checks";
 import {
   liveMatchEvents,
   serializeSession as serializeSessionEvent,
@@ -18,11 +19,11 @@ import {
 } from "../../lib/live-match-events";
 import { verifyAccessToken, verifyDeclineToken } from "../../lib/jwt";
 import {
+  helloSchema,
   liveKitTokenSchema,
   liveMatchCancelSchema,
-  liveMatchSearchSchema,
 } from "./schemas";
-import { ValidationError } from "../../utils/errors";
+import { ConflictError, ValidationError } from "../../utils/errors";
 
 export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
   .use(requireAuth)
@@ -33,53 +34,46 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
     beforeHandle: userRateLimit(RATE_LIMITS.LIVE_STATUS),
     detail: { tags: ["Live Match"], summary: "Free calls left today, and when Power Hour is" },
   })
+  // Apps from before 1.0.1 ask to be put in a call with anyone. That is gone.
+  .post("/search", () => {
+    throw new ConflictError("Update Delta to talk to people. You now choose who you call.");
+  }, { detail: { tags: ["Live Match"], summary: "Only for old apps: says to update" } })
+  .get("/people", async ({ user }) => ({
+    success: true,
+    data: await new LiveMatchService(getDatabase()).people(new ObjectId(user.userId)),
+  }), {
+    beforeHandle: userRateLimit(RATE_LIMITS.LIVE_STATUS),
+    detail: { tags: ["Live Match"], summary: "Who is ready to talk right now, for a member who is too" },
+  })
   .post(
-    "/search",
+    "/hello",
     async (context) => {
       const { user, body } = context as any;
-      const validatedBody = liveMatchSearchSchema.parse(body);
-      const service = new LiveMatchService(getDatabase());
-      const result = await service.search({
+      const { userId: to, agreedCost, idempotencyKey } = helloSchema.parse(body);
+      const result = await new LiveMatchService(getDatabase()).hello({
         userId: new ObjectId(user.userId),
-        mode: validatedBody.mode,
-        agreedCost: validatedBody.agreedCost,
-        scope: validatedBody.scope,
-        interests: validatedBody.interests,
-        idempotencyKey: validatedBody.idempotencyKey,
+        to: new ObjectId(to),
+        agreedCost,
+        idempotencyKey,
       });
-
       logger.info(
-        {
-          userId: user.userId,
-          ticketId: result.ticket._id.toString(),
-          matched: Boolean(result.session),
-        },
-        "Live match search updated",
+        { userId: user.userId, ticketId: result.ticket._id.toString(), answered: Boolean(result.session) },
+        "Said hello",
       );
-
-      return {
-        success: true,
-        data: serializeLiveMatchResult(result),
-      };
+      return { success: true, data: serializeLiveMatchResult(result) };
     },
     {
       beforeHandle: userRateLimit(RATE_LIMITS.LIVE_MATCH),
       body: t.Object({
-        // What the app showed. The search is refused if it would cost more.
+        userId: t.String(),
+        // What the app showed. Refused if it would cost more.
         agreedCost: t.Optional(t.Integer({ minimum: 0, maximum: 10 })),
-        scope: t.Optional(t.Union([t.Literal("country"), t.Literal("worldwide")])),
-        // Older clients send both. Validation strips them before matching.
-        region: t.Optional(t.String()),
-        intent: t.Optional(t.String()),
-        interests: t.Optional(t.Array(t.String())),
-        mode: t.Optional(t.Union([t.Literal("interests"), t.Literal("random")])),
         idempotencyKey: t.String(),
       }),
       detail: {
         tags: ["Live Match"],
-        summary: "Start live match search",
-        description:
-          "Search by interest (reserves 10 delts) or at random (free calls first, then 3 delts). Free during Power Hour.",
+        summary: "Ask someone who is ready to talk for a call",
+        description: "The call starts once they say hello back. Free calls first, then 10 delts, and free during Power Hour.",
       },
     },
   )
@@ -102,7 +96,7 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
 
       return {
         success: true,
-        message: "Live match search cancelled",
+        message: "Hello taken back",
         data: serializeTicket(ticket),
       };
     },
@@ -114,8 +108,8 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
       }),
       detail: {
         tags: ["Live Match"],
-        summary: "Cancel live match search",
-        description: "Cancel a search ticket and refund reserved tokens",
+        summary: "Take a hello back",
+        description: "Gives the delts back",
       },
     },
   )
@@ -136,6 +130,32 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
         tags: ["Live Match"],
         summary: "Leave or turn down a live call",
         description: "Ends the call for both people. Refunds both if it never started.",
+      },
+    },
+  )
+  .post(
+    "/camera-check",
+    async (context) => {
+      const { user, body } = context as any;
+      await new CallCheckService(getDatabase()).submit({
+        userId: new ObjectId(user.userId),
+        sessionId: body.sessionId,
+        score: body.score,
+        file: Buffer.from(await body.file.arrayBuffer()),
+      });
+      return { success: true };
+    },
+    {
+      beforeHandle: endpointRateLimit("call-check", RATE_LIMITS.CALL_CHECK),
+      body: t.Object({
+        sessionId: t.String(),
+        score: t.Numeric({ minimum: 0, maximum: 1 }),
+        file: t.File({ maxSize: CALL_PICTURE_MAX_SIZE }),
+      }),
+      detail: {
+        tags: ["Live Match"],
+        summary: "A picture of your own camera that may show nudity",
+        description: "The app sends it at most once per call. Only a moderator sees it, and nothing happens before they decide.",
       },
     },
   )
@@ -188,7 +208,7 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
       const { user, query } = context as any;
       const userId = new ObjectId(user.userId);
       const service = new LiveMatchService(getDatabase());
-      const [incoming, { openUntil, surprise }] = await Promise.all([
+      const [incoming, { openUntil, hello }] = await Promise.all([
         service.getIncomingCall(userId),
         service.checkIn(userId, query.ready === "true"),
       ]);
@@ -197,7 +217,7 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
         data: {
           call: incoming && { ...incoming, session: serializeSession(incoming.session) },
           openUntil,
-          surprise,
+          hello,
         },
       };
     },
@@ -207,7 +227,7 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
       query: t.Object({ ready: t.Optional(t.String()) }),
       detail: {
         tags: ["Live Match"],
-        summary: "What is ringing now: a call from a match, or a surprise call",
+        summary: "What is ringing now: a call from a match, or someone who says hello",
       },
     },
   )
@@ -228,17 +248,17 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
       }),
       detail: {
         tags: ["Live Match"],
-        summary: "Be open to surprise calls for a while, or stop with 0",
-        description: "Only rings while the app is open. Never sends a push notification.",
+        summary: "Be shown as ready to talk for a while, or stop with 0",
+        description: "Only while the app is open. Never sends a push notification.",
       },
     },
   )
   .post(
-    "/surprise/answer",
+    "/hello/answer",
     async (context) => {
       const { user, body } = context as any;
       if (!ObjectId.isValid(body.ticketId)) throw new ValidationError("Invalid ticket ID");
-      const session = await new LiveMatchService(getDatabase()).answerSurprise(
+      const session = await new LiveMatchService(getDatabase()).answerHello(
         new ObjectId(user.userId),
         new ObjectId(body.ticketId),
       );
@@ -247,15 +267,15 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
     {
       beforeHandle: userRateLimit(RATE_LIMITS.LIVE_MATCH),
       body: t.Object({ ticketId: t.String() }),
-      detail: { tags: ["Live Match"], summary: "Answer a surprise call. Free" },
+      detail: { tags: ["Live Match"], summary: "Say hello back, which starts the call. Free" },
     },
   )
   .post(
-    "/surprise/decline",
+    "/hello/decline",
     async (context) => {
       const { user, body } = context as any;
       if (!ObjectId.isValid(body.ticketId)) throw new ValidationError("Invalid ticket ID");
-      await new LiveMatchService(getDatabase()).declineSurprise(
+      await new LiveMatchService(getDatabase()).declineHello(
         new ObjectId(user.userId),
         new ObjectId(body.ticketId),
       );
@@ -266,7 +286,7 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
       body: t.Object({ ticketId: t.String() }),
       detail: {
         tags: ["Live Match"],
-        summary: "Not now. The caller is not told",
+        summary: "Not now. Whoever said hello is not told",
       },
     },
   )
@@ -295,8 +315,7 @@ export const liveMatchRoutes = new Elysia({ prefix: "/live-match" })
       params: t.Object({ ticketId: t.String() }),
       detail: {
         tags: ["Live Match"],
-        summary: "Get live match status",
-        description: "Poll live match ticket/session status",
+        summary: "Whether someone said hello back",
       },
     },
   );

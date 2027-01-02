@@ -55,6 +55,12 @@ export const RATE_LIMITS = {
     message: "We already sent it a few times. Check your spam folder, or try again in an hour",
   },
 
+  KNOWN_PEOPLE: {
+    max: 30,
+    window: 3600, // 1 hour
+    message: "Too many changes, please try again later",
+  },
+
   // Everything we email to one address, whoever caused it
   EMAIL_TO_ADDRESS: {
     max: 6,
@@ -89,6 +95,13 @@ export const RATE_LIMITS = {
     message: "Too many photos and voice messages, please try again later",
   },
 
+  // The camera check sends one picture per call at most
+  CALL_CHECK: {
+    max: 30,
+    window: 3600, // 1 hour
+    message: "Too many pictures, please try again later",
+  },
+
   // Getting instructions for a verification video. Few, so that nobody can keep
   // asking until they fit a video they already have
   VERIFICATION: {
@@ -98,7 +111,7 @@ export const RATE_LIMITS = {
   },
 
   // Live matching endpoints
-  // Every skip to the next person is a search and a leave
+  // Saying hello, answering, taking it back and leaving all count
   LIVE_MATCH: {
     max: 300,
     window: 3600, // 1 hour
@@ -118,6 +131,13 @@ export const RATE_LIMITS = {
     max: 40,
     window: 3600, // 1 hour
     message: "Too many calls, please try again later",
+  },
+
+  // Inviting to a call, and agreeing on a time
+  CALL_PLANS: {
+    max: 40,
+    window: 3600, // 1 hour
+    message: "That was a lot of changes. Try again in a while.",
   },
 
   // Calling the same match again and again

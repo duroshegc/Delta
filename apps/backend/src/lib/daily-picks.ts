@@ -98,7 +98,7 @@ async function knownPairs(db: Db, ids: ObjectId[], now: Date) {
   };
   for (let i = 0; i < ids.length; i += 100) {
     const some = { $in: ids.slice(i, i + 100) };
-    const [likes, passes, matches, blocks, picks] = await Promise.all([
+    const [likes, passes, matches, blocks, picks, people] = await Promise.all([
       db.collection<Like>(COLLECTIONS.LIKES).find({ fromUserId: some }).sort({ createdAt: -1 })
         .project<Pick<Like, "fromUserId" | "toUserId" | "status">>({ fromUserId: 1, toUserId: 1, status: 1 }).toArray(),
       db.collection<Pass>(COLLECTIONS.PASSES).find({ fromUserId: some })
@@ -110,6 +110,8 @@ async function knownPairs(db: Db, ids: ObjectId[], now: Date) {
       db.collection<DailyPick>(COLLECTIONS.DAILY_PICKS)
         .find({ member: some, createdAt: { $gte: new Date(now.getTime() - PICK_TTL_SECONDS * 1000) } })
         .project<Pick<DailyPick, "member" | "other">>({ member: 1, other: 1 }).toArray(),
+      db.collection(COLLECTIONS.KNOWN_PEOPLE).find({ userId: some })
+        .project<{ userId: ObjectId; members: ObjectId[] }>({ userId: 1, members: 1 }).toArray(),
     ]);
     for (const { fromUserId, toUserId, status } of likes) {
       add(fromUserId, toUserId);
@@ -120,6 +122,7 @@ async function knownPairs(db: Db, ids: ObjectId[], now: Date) {
     for (const { participants: [a, b] } of matches) add(a!, b!);
     for (const { blockerUserId, blockedUserId } of blocks) add(blockerUserId, blockedUserId);
     for (const { member, other } of picks) add(member, other);
+    for (const { userId, members } of people) for (const other of members) add(userId, other);
   }
   return { known, liked };
 }

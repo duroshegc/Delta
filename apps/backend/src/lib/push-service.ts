@@ -19,13 +19,14 @@ const SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const TOKEN_MS = 50 * 60 * 1000;
 const MAX_DEVICES = 10;
 
-export type PushKind = "matches" | "messages" | "liveMatch" | "powerHour" | "account";
+export type PushKind = "matches" | "messages" | "liveMatch" | "powerHour" | "callPlan" | "account";
 
 /** Android channels, made in MainActivity.kt. Calls and messages pop up on the screen. */
 const CHANNELS: Record<PushKind, string> = {
   liveMatch: "calls",
   messages: "messages",
   matches: "messages",
+  callPlan: "messages",
   powerHour: "updates",
   account: "updates",
 };
@@ -124,7 +125,8 @@ export class PushService {
     const wanted = user?.preferences?.notifications as
       | Partial<UserPreferences["notifications"]>
       | undefined;
-    return wanted?.push !== false && wanted?.[kind] !== false;
+    // Invitations to calls go with the calls in Settings.
+    return wanted?.push !== false && wanted?.[kind === "callPlan" ? "liveMatch" : kind] !== false;
   }
 
   /** Returns how many phones it went to. */

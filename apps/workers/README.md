@@ -5,9 +5,9 @@ directly and shares no code with the API.
 
 | Job | How often | What it does |
 | --- | --- | --- |
-| `expireTickets` | 5 s | Ends live-call searches after two minutes and gives the delts back |
+| `expireTickets` | 5 s | Ends hellos that nobody answered and gives the delts back |
 | `timeOutCalls` | 5 s | Ends calls someone never joined, refunds both people, closes the room |
-| `releaseReservations` | 5 s | Safety net: returns delts whose search or call vanished halfway |
+| `releaseReservations` | 5 s | Safety net: returns delts whose hello or call vanished halfway |
 | `weeklyAllowance` | 1 min | Adds 10 free delts a week to each wallet, never past 30 free ones. Bought delts do not count |
 
 New members get their first 30 delts from the API when they sign up. Wallets from before the

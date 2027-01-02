@@ -12,6 +12,8 @@ import type {
   ReportSeverity,
   TrustScore,
 } from "../types/safety";
+import { dropPlans } from "./drop-plans";
+import { KnownPeopleService } from "./known-people";
 import { isProfileComplete } from "./profile-service";
 import { AuthorizationError, ConflictError, NotFoundError, ValidationError } from "../utils/errors";
 
@@ -118,6 +120,7 @@ export class SafetyService {
       updatedAt: now,
     } as ModerationCase);
     const moderationCase = (await this.cases.findOne({ _id: caseResult.insertedId }))!;
+    await dropPlans(this.db, input.reporterUserId, input.reportedUserId);
     const trustScore = await this.recalculateTrustScore(input.reportedUserId);
     if (context.conversationId) {
       await this.reviewChatMedia(context.conversationId, input.reportedUserId, now);
@@ -166,6 +169,7 @@ export class SafetyService {
       createdAt: now,
       updatedAt: now,
     } as Block);
+    await dropPlans(this.db, input.blockerUserId, input.blockedUserId);
     await this.recalculateTrustScore(input.blockedUserId);
 
     return (await this.blocks.findOne({ _id: result.insertedId }))!;
@@ -197,7 +201,8 @@ export class SafetyService {
    * served or the phone rang. Never say so: it tells someone they were reported.
    */
   async areKeptApart(userA: ObjectId, userB: ObjectId): Promise<boolean> {
-    const [blocked, reported] = await Promise.all([
+    const [known, blocked, reported] = await Promise.all([
+      new KnownPeopleService(this.db).areKnown(userA, userB),
       this.blocks.findOne({ $or: [
         { blockerUserId: userA, blockedUserId: userB },
         { blockerUserId: userB, blockedUserId: userA },
@@ -207,7 +212,7 @@ export class SafetyService {
         { reporterUserId: userB, reportedUserId: userA },
       ] }, { projection: { _id: 1 } }),
     ]);
-    return Boolean(blocked || reported);
+    return Boolean(known || blocked || reported);
   }
 
   async assertCanMatch(userA: ObjectId, userB: ObjectId): Promise<void> {
@@ -236,15 +241,16 @@ export class SafetyService {
     }
   }
 
-  /** Keep a reported pair apart in both discovery and live searches, in either direction. */
+  /** Keep a reported pair apart in both discovery and live calls, in either direction. */
   async pairingExclusions(userId: ObjectId): Promise<ObjectId[]> {
-    const [blocked, reports] = await Promise.all([
+    const [known, blocked, reports] = await Promise.all([
+      new KnownPeopleService(this.db).of(userId),
       this.getBlockedUserIds(userId),
       this.reports.find({ $or: [{ reporterUserId: userId }, { reportedUserId: userId }] })
         .project<Pick<Report, "reporterUserId" | "reportedUserId">>({ reporterUserId: 1, reportedUserId: 1 })
         .toArray(),
     ]);
-    const excluded = new Map(blocked.map((id) => [String(id), id]));
+    const excluded = new Map([...known, ...blocked].map((id) => [String(id), id]));
     for (const { reporterUserId, reportedUserId } of reports) {
       const other = reporterUserId.equals(userId) ? reportedUserId : reporterUserId;
       excluded.set(String(other), other);

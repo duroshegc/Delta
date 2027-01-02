@@ -26,10 +26,9 @@ import { PLANS, type Subscription, type SubscriptionPayment } from "../types/sub
 import { TRAVEL_COST } from "./travel";
 import { PERK_PRICES } from "./discovery-perks";
 import {
-  EXTRA_RANDOM_COST,
-  FREE_RANDOM_CALLS,
-  FREE_RANDOM_CALLS_FIRST_DAY,
-  LIVE_MATCH_COST,
+  FREE_CALLS,
+  FREE_CALLS_FIRST_DAY,
+  HELLO_COST,
 } from "./live-match-service";
 
 /** Rates are taken from this many of the latest records, which keeps them quick. */
@@ -553,7 +552,7 @@ export class InsightsService {
 
   private async rightNow() {
     const waiting = { moderationStatus: { $in: ["pending", "flagged", "under_review"] } };
-    const [searching, calls, photosWaiting, selfiesWaiting, openAppeals, possibleScams] = await Promise.all([
+    const [searching, calls, photosWaiting, selfiesWaiting, openAppeals, possibleScams, callChecks] = await Promise.all([
       this.count(COLLECTIONS.LIVE_MATCH_TICKETS, {
         status: "searching",
         expiresAt: { $gt: this.now },
@@ -567,8 +566,9 @@ export class InsightsService {
       this.count(COLLECTIONS.MEDIA, { ...waiting, mediaType: { $in: ["verification_selfie", "verification_video"] } }),
       this.count(COLLECTIONS.APPEALS, { status: "open" }),
       this.count(COLLECTIONS.SCAM_RISKS, { open: true }),
+      this.count(COLLECTIONS.CALL_CHECKS, { status: "open" }),
     ]);
-    return { searching, calls, photosWaiting, selfiesWaiting, openAppeals, possibleScams };
+    return { searching, calls, photosWaiting, selfiesWaiting, openAppeals, possibleScams, callChecks };
   }
 }
 
@@ -576,11 +576,11 @@ export class InsightsService {
 export function getSettings() {
   return {
     likes: { weekday: WEEKDAY_LIKES, weekend: WEEKEND_LIKES },
-    delts: { welcome: WELCOME_DELTS, weekly: 10, weeklyUpTo: 30, interestCall: LIVE_MATCH_COST },
+    delts: { welcome: WELCOME_DELTS, weekly: 10, weeklyUpTo: 30 },
     calls: {
-      freeFirstDay: FREE_RANDOM_CALLS_FIRST_DAY,
-      freeDaily: FREE_RANDOM_CALLS,
-      extraRandom: EXTRA_RANDOM_COST,
+      freeFirstDay: FREE_CALLS_FIRST_DAY,
+      freeDaily: FREE_CALLS,
+      extra: HELLO_COST,
       powerHour: env.POWER_HOUR === "off" ? null : `${env.POWER_HOUR} ${env.POWER_HOUR_TIMEZONE}`,
     },
     perks: { ...PERK_PRICES, travel: TRAVEL_COST },

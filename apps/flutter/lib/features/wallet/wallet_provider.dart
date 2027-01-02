@@ -6,8 +6,8 @@ import '../../core/api/api_client.dart';
 import '../../core/providers.dart';
 import '../auth/auth_provider.dart';
 
-// Keep in sync with LIVE_MATCH_COST on the server.
-const interestCallCost = 10;
+// Keep in sync with HELLO_COST on the server.
+const callCost = 10;
 
 // Keep in sync with PLANS on the server.
 const _planIds = {'com.delta.plus.monthly', 'com.delta.pro.monthly', 'delta_plus', 'delta_pro'};
@@ -71,7 +71,7 @@ class WalletBalance {
   /// Below zero when a store refunded delts that were already spent.
   final int balance;
   final MemberPlan? plan;
-  int get callsLeft => balance < 0 ? 0 : balance ~/ interestCallCost;
+  int get callsLeft => balance < 0 ? 0 : balance ~/ callCost;
 
   /// When the next weekly delts arrive.
   final DateTime? nextAllowanceAt;
@@ -89,7 +89,7 @@ class TokenPackage {
   final String id;
   final int delts;
   final int bonusDelts;
-  int get callsIncluded => (delts + bonusDelts) ~/ interestCallCost;
+  int get callsIncluded => (delts + bonusDelts) ~/ callCost;
   final int priceUsdCents;
 
   /// What the App Store or Google Play calls it.

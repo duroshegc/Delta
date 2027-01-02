@@ -8,17 +8,17 @@ export const metadata: Metadata = {
 const free = [
   ["Messages and calls with your matches", "Always"],
   ["Likes", "20 a day, 30 at the weekend, 5 until you are verified"],
-  ["Surprise calls", "5 a day, 10 on your first day"],
-  ["Answering a surprise call", "Always, when you choose to be open to them"],
+  ["Calls with someone new", "5 a day, 10 on your first day"],
+  ["Answering when someone says hello", "Always"],
+  ["Calls you plan together for later", "Always"],
   ["Every call in Power Hour", "One hour a day"],
 ];
 
 const paid = [
   ["Undo a pass", "2", ""],
   ["Super Like", "3", ""],
-  ["One more surprise call", "3", ""],
   ["10 more likes", "5", ""],
-  ["Call with filters and shared interests", "10", "only when both people join"],
+  ["One more call with someone new", "10", "only when both people join"],
   ["See who liked you", "10", "for 24 hours"],
   ["Advanced filters", "10", "for 7 days"],
   ["Boost", "15", "for 30 minutes"],

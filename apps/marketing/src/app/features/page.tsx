@@ -9,7 +9,8 @@ export const metadata: Metadata = {
 
 const features = [
   ["rose", "Discover", "Profiles that give you something to say", "Photos, interests, languages and answers to small questions. Filter by age, distance and what people are looking for. Like, pass, or send a Super Like so that they notice you."],
-  ["violet", "Call", "Live video with one other person", "Choose the interests you want to talk about, and Delta finds someone who shares them. If you like each other, both tap Add. If not, skip, and nobody has to explain."],
+  ["violet", "Call", "Live video with one other person", "See who is ready to talk, with their photos, age and interests, and say hello to the one you like. The call starts when they say hello back. If you get along, both tap Add."],
+  ["violet", "Later", "Find a time that suits you both", "They are not around right now? Invite them to a call and agree on a time. Delta reminds you both, and the call starts once you have both said hello."],
   ["rose", "Chat", "Matches who already know your voice", "Once you match, messages and video calls are free for as long as you both like. Block and report are always one tap away."],
   ["violet", "Power Hour", "An hour a day when calls are free", "More people are around at the same time, so you wait less. We can remind you before it starts, or leave you in peace."],
   ["gold", "Travel Mode", "Meet people before you land", "Set your next city and appear there as visiting. Your real location stays as it was."],

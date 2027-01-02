@@ -1,10 +1,11 @@
 import 'package:delta_flutter/core/utils/formatters.dart';
 import 'package:delta_flutter/features/auth/auth_provider.dart';
 import 'package:delta_flutter/features/live_match/call_layer.dart';
+import 'package:delta_flutter/features/live_match/call_permissions.dart';
 import 'package:delta_flutter/features/live_match/incoming_call.dart';
 import 'package:delta_flutter/features/live_match/live_match_api.dart';
 import 'package:delta_flutter/features/live_match/ringtone.dart';
-import 'package:delta_flutter/features/live_match/surprise_calls.dart';
+import 'package:delta_flutter/features/live_match/ready_to_talk.dart';
 import 'package:delta_flutter/features/matches_chat/matches_provider.dart';
 import 'package:delta_flutter/features/matches_chat/screens/chat_screen.dart';
 import 'package:delta_flutter/features/profile/profile_models.dart';
@@ -46,14 +47,17 @@ class _FakeLive implements LiveMatchApi {
       openUntil = minutes == 0 ? null : DateTime.now().add(Duration(minutes: minutes));
 
   @override
-  Future<LiveSession> answerSurprise(String ticketId) async {
+  Future<LiveSession> answerHello(String ticketId) async {
     ringing = null;
     return LiveSession(
       sessionId: 'from-$ticketId', roomName: 'r', status: 'created', participants: const ['them']);
   }
 
   @override
-  Future<void> declineSurprise(String ticketId) async => declined.add(ticketId);
+  Future<LiveKitTokenResult> join(String sessionId) => createLiveKitToken(sessionId);
+
+  @override
+  Future<void> declineHello(String ticketId) async => declined.add(ticketId);
 
   @override
   Future<void> leave(String sessionId) async => left.add(sessionId);
@@ -101,6 +105,12 @@ void main() {
 
   setUpAll(() async {
     GoogleFonts.config.allowRuntimeFetching = false;
+    // No camera in tests. Asked once per run, so get it over with.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('FlutterWebRTC.Method'),
+      (_) async => throw PlatformException(code: 'denied'),
+    );
+    await askForCallPermissions();
   });
 
   late _FakeRingtone ringtone;
@@ -118,7 +128,7 @@ void main() {
             return const Scaffold(body: Text('meeting'));
           },
         ),
-        GoRoute(path: '/card', builder: (_, _) => const Scaffold(body: SurpriseCallsCard())),
+        GoRoute(path: '/card', builder: (_, _) => const Scaffold(body: ReadyCard())),
       ],
     );
     await tester.pumpWidget(
@@ -148,25 +158,27 @@ void main() {
     return live;
   }
 
-  testWidgets('a surprise call shows nobody, and answering goes to the room', (tester) async {
+  const ben = LivePerson(
+    userId: 'them', name: 'Ben', age: 31, photos: ['https://photos.test/1', 'https://photos.test/2'],
+    city: 'Austin', country: 'US', interests: ['Pottery'],
+  );
+
+  testWidgets('a hello shows who it is, and saying it back goes to the room', (tester) async {
     final opened = <Object?>[];
     final live = _FakeLive()
-      ..ringing = const IncomingCall.surprise(
-        't1',
-        hint: CallerHint(age: 31, city: 'Austin', country: 'US', interests: ['Pottery']),
-      )
+      ..ringing = IncomingCall.hello('t1', ben)
       ..openUntil = DateTime.now().add(const Duration(minutes: 30));
     await ring(tester, opened, fake: live);
     expect(live.ready, isTrue);
-    expect(find.text('Surprise call'), findsOneWidget);
-    expect(find.text('Not now'), findsOneWidget);
-    expect(find.text('31 years old · Austin, US'), findsOneWidget);
+    expect(find.text('Ben, 31'), findsOneWidget);
+    expect(find.bySemanticsLabel('Photo 1 of 2 of Ben'), findsOneWidget);
+    expect(find.text('Austin, US'), findsOneWidget);
     expect(find.text('Likes Pottery'), findsOneWidget);
     expect(ringtone.playing, isTrue);
-    await tester.tap(find.byIcon(Icons.videocam_rounded));
+    await tester.tap(find.byIcon(Icons.waving_hand_rounded));
     await tester.pumpAndSettle();
     expect(find.text('meeting'), findsOneWidget);
-    expect(find.text('Surprise call'), findsNothing);
+    expect(find.text('Ben, 31'), findsNothing);
     final room = opened.first! as Map<String, dynamic>;
     expect((room['sessionId'], room['partnerId']), ('from-t1', 'them'));
     // In a call now, so the server hears that they are not free.
@@ -175,43 +187,40 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Not now closes a surprise call without ending anything', (tester) async {
-    final live = _FakeLive()..ringing = const IncomingCall.surprise('t1');
+  testWidgets('Not now closes a hello without ending anything', (tester) async {
+    final live = _FakeLive()..ringing = IncomingCall.hello('t1', ben);
     await ring(tester, [], fake: live);
-    await tester.tap(find.byIcon(Icons.call_end));
+    expect(find.text('Not now'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();
-    expect(find.text('Surprise call'), findsNothing);
+    expect(find.text('Ben, 31'), findsNothing);
     expect(ringtone.playing, isFalse);
     expect(live.declined, ['t1']);
     expect(live.left, isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('being open to surprise calls is off until chosen, and can be stopped', (tester) async {
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      const MethodChannel('FlutterWebRTC.Method'),
-      (_) async => throw PlatformException(code: 'denied'),
-    );
+  testWidgets('nobody is ready to talk until they say so, and can be stopped', (tester) async {
     final live = _FakeLive()..ringing = null;
     await ring(tester, [], fake: live);
     final container = ProviderScope.containerOf(tester.element(find.text('home')));
     container.read(appRouterProvider).go('/card');
     await tester.pumpAndSettle();
-    expect(find.text('Open to surprise calls?'), findsOneWidget);
+    expect(find.text('Ready to talk?'), findsOneWidget);
     await tester.tap(find.text('1 hour'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Open to calls until'), findsOneWidget);
-    // The server switched it off, as after a missed call.
+    expect(find.textContaining('Ready until'), findsOneWidget);
+    // The server switched it off, as after a missed hello.
     live.openUntil = null;
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
-    expect(find.text('Open to surprise calls?'), findsOneWidget);
+    expect(find.text('Ready to talk?'), findsOneWidget);
     await tester.tap(find.text('30 minutes'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Stop'));
     await tester.pumpAndSettle();
     expect(live.openUntil, isNull);
-    expect(find.text('Open to surprise calls?'), findsOneWidget);
+    expect(find.text('Ready to talk?'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

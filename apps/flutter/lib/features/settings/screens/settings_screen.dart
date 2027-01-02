@@ -24,6 +24,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _showDistance = true;
   bool _bestPhotoFirst = true;
+  bool _callInvites = true;
   bool _matches = true;
   bool _messages = true;
   bool _calls = true;
@@ -48,6 +49,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         setState(() {
           _showDistance = prefs.showDistance;
           _bestPhotoFirst = prefs.bestPhotoFirst;
+          _callInvites = prefs.callInvites;
           _matches = prefs.matches;
           _messages = prefs.messages;
           _calls = prefs.calls;
@@ -250,6 +252,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   () => _bestPhotoFirst = !v,
                 );
               }, hint: 'On your card, others first see the photo that gets you the most likes.'),
+              _toggle('Invitations to calls', _callInvites, (v) {
+                _updatePref(
+                  {'privacy': {'callInvites': v}},
+                  () => _callInvites = v,
+                  () => _callInvites = !v,
+                );
+              }, hint: 'People you have not matched with can invite you to a video call later.'),
+              _navRow('Hide me from people I know', () => context.push('/profile/known-people')),
               _navRow('Blocked users', () => context.push('/profile/blocked')),
               if (Env.hasFirebase) ...[
                 _toggle(
@@ -285,7 +295,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ]),
             const SizedBox(height: AppSpacing.md),
             Center(
-              child: Text('Delta v1.0.0', style: AppTypography.caption),
+              child: Text('Delta v1.0.1', style: AppTypography.caption),
             ),
           ],
         ),

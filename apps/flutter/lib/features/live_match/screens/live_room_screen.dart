@@ -23,6 +23,7 @@ import '../../wallet/wallet_provider.dart';
 import '../call_allowance.dart';
 import '../call_pip.dart';
 import '../call_stage.dart';
+import '../camera_check.dart';
 import '../live_match_api.dart';
 import '../ongoing_call.dart';
 
@@ -33,7 +34,6 @@ class LiveRoomScreen extends ConsumerStatefulWidget {
     required this.token,
     required this.serverUrl,
     this.partnerId,
-    this.search = const LiveSearch.random(),
     this.direct,
   });
 
@@ -41,9 +41,6 @@ class LiveRoomScreen extends ConsumerStatefulWidget {
   final String token;
   final String serverUrl;
   final String? partnerId;
-
-  /// What led here, so the next call can be of the same kind.
-  final LiveSearch search;
 
   /// Set when this is a call to a match, made from their chat. There is nobody
   /// to add or skip then, and it ends back in the chat.
@@ -89,8 +86,18 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
   /// The call in a small window over other apps.
   late final CallPip _pip;
   bool _small = false;
+
+  /// While they read about the camera check.
+  bool _asking = false;
   bool _cameraPaused = false;
   (bool, String?, String)? _pipTold;
+
+  /// Looks for nudity on your own camera, once it is on.
+  late final _cameraCheck = CameraCheck(
+    capture: _ownPicture,
+    model: ref.read(cameraModelProvider),
+    send: (look) => _api.sendCameraCheck(widget.sessionId, look.score, look.picture),
+  );
 
   @override
   void initState() {
@@ -117,6 +124,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
       ..onChanged = null
       ..onClosed = null
       ..allow(false);
+    _cameraCheck.stop();
     _ringing?.cancel();
     _connectionPoll?.cancel();
     _listener?.dispose();
@@ -168,16 +176,37 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     _noticePartner(room);
     // A denied permission should not end the call; the user can still see and
     // hear their partner and turn the device on later.
-    final cameraOn = await _tryEnable(() => room.localParticipant?.setCameraEnabled(true));
     final micOn = await _tryEnable(() => room.localParticipant?.setMicrophoneEnabled(true));
     if (!mounted) {
       await room.disconnect();
       return;
     }
-    setState(() {
-      _cameraEnabled = cameraOn;
-      _micEnabled = micOn;
-    });
+    setState(() => _micEnabled = micOn);
+    // They hear each other while the question about the camera is open.
+    if (!await _mayShow() || _room != room) return;
+    final cameraOn = await _tryEnable(() => room.localParticipant?.setCameraEnabled(true));
+    if (!mounted) {
+      await room.disconnect();
+      return;
+    }
+    setState(() => _cameraEnabled = cameraOn);
+    _cameraCheck.start();
+  }
+
+  /// Whether your camera may go on. Asks the first time.
+  Future<bool> _mayShow() async {
+    if (_asking) return false;
+    _asking = true;
+    final agreed = await askForCamera(context, ref);
+    _asking = false;
+    return agreed && mounted && !_ended && !_leaving;
+  }
+
+  /// Null while your camera is off.
+  Future<Uint8List?> _ownPicture() async {
+    final me = _room?.localParticipant;
+    final track = me == null || _ended || _leaving ? null : _track(me);
+    return track == null ? null : capturePicture(track.mediaStreamTrack.id!, 'local');
   }
 
   Future<void> _onPip(bool on, bool camera) async {
@@ -258,6 +287,8 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
 
   Future<void> _toggleCamera() async {
     final next = !_cameraEnabled;
+    if (next && !await _mayShow()) return;
+    _cameraCheck.start();
     setState(() => _cameraEnabled = next);
     try {
       await _room?.localParticipant?.setCameraEnabled(next);
@@ -293,6 +324,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
   }
 
   void _showEnded() {
+    if (_asking) Navigator.of(context).popUntil((route) => route is! PopupRoute);
     if (widget.direct != null) return _backToChat(gaveUp: !_met);
     // Nobody came, so there is nothing to decide.
     if (!_met) return context.go('/live');
@@ -329,7 +361,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
 
   /// Hangs up for both people.
   Future<void> _hangUp() async {
-    // The server also hears it from LiveKit, but a new search has to wait for it.
+    // The server also hears it from LiveKit, but a new call has to wait for it.
     final told = _api.leave(widget.sessionId).then((_) {}, onError: (_) {});
     // Slow while the camera is still starting. dispose() finishes the job.
     final disconnected = (_room?.disconnect() ?? Future.value())
@@ -405,25 +437,6 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     } catch (_) {
       if (mounted) context.go('/matches');
     }
-  }
-
-  /// Passes on this person. Free calls go straight to the next one; others cost
-  /// delts, so those ask first.
-  Future<void> _skip() async {
-    final keep = _choice == _Choice.add || _knewEachOther || !_met;
-    if (!keep && !await _decide(_Choice.skip)) return;
-    if (!mounted) return;
-    if (widget.search.agreedCost == 0) {
-      await _searchAgain(widget.search);
-    } else {
-      await _end();
-    }
-  }
-
-  Future<void> _searchAgain(LiveSearch search) async {
-    setState(() => _deciding = _leaving = true);
-    await _hangUp();
-    if (mounted) context.pushReplacement('/live/searching', extra: search);
   }
 
   Future<void> _report() async {
@@ -570,7 +583,18 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                 )
               : null,
           notice: live && _met && widget.direct == null ? _addButton() : null,
-          controls: CallControls([
+          controls: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (live && _cameraEnabled)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Text(
+                    'Your camera is checked for nudity',
+                    style: AppTypography.caption.copyWith(color: AppColors.white),
+                  ),
+                ),
+              CallControls([
             if (_error != null)
               CallControl(icon: Icons.close_rounded, label: 'Close', onTap: _close)
             else ...[
@@ -591,12 +615,6 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                 label: 'Flip',
                 onTap: live && _cameraEnabled ? _flipCamera : null,
               ),
-              if (live && widget.direct == null)
-                CallControl(
-                  icon: Icons.skip_next_rounded,
-                  label: 'Next',
-                  onTap: _deciding ? null : _skip,
-                ),
               CallControl(
                 icon: Icons.call_end_rounded,
                 label: 'End',
@@ -604,7 +622,9 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                 onTap: _end,
               ),
             ],
-          ]),
+              ]),
+            ],
+          ),
         ),
       ),
     );
@@ -656,11 +676,6 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
   }
 
   Widget _afterCall() {
-    final search = widget.search;
-    final cost = ref.watch(callAllowanceProvider).value?.cost(random: search.isRandom) ??
-        (search.isRandom ? search.agreedCost : interestCallCost);
-    final balance = ref.watch(walletProvider).balance?.balance;
-    final short = balance != null && balance < cost;
     final partner = _partner;
     final name = _name ?? 'them';
     final (title, message) = switch (_choice) {
@@ -714,17 +729,10 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                       _quietButton('Skip', () => _decide(_Choice.skip)),
                     ] else ...[
                       PrimaryButton(
-                        title: short
-                            ? 'Top up for another call'
-                            : cost == 0
-                                ? 'Meet someone else'
-                                : 'Meet someone else, $cost delts',
+                        title: "See who's here",
                         tone: ButtonTone.live,
-                        loading: _deciding,
-                        onPressed: short ? () => context.push('/live/packages') : () => _searchAgain(search.at(cost)),
+                        onPressed: () => context.go('/live'),
                       ),
-                      const SizedBox(height: AppSpacing.md),
-                      _quietButton('Done', () => context.go('/live')),
                     ],
                     if (widget.partnerId != null) ...[
                       const SizedBox(height: AppSpacing.md),

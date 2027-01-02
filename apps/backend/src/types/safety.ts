@@ -88,6 +88,25 @@ export interface MemberPhone {
   lastSeenAt: Date;
 }
 
+/** A picture that a phone took of its own camera on a call, as it may show nudity. See lib/call-checks.ts */
+export interface CallCheck {
+  _id: ObjectId;
+  sessionId: string;
+  /** Whose camera it was */
+  userId: ObjectId;
+  /** How sure the phone was, from 0 to 1 */
+  score: number;
+  status: "open" | "nudity" | "clear";
+  /** Gone once it was decided */
+  fileId?: string;
+  mimeType: string;
+  size: number;
+  decidedBy?: ObjectId;
+  decidedAt?: Date;
+  reportId?: ObjectId;
+  createdAt: Date;
+}
+
 export interface Block {
   _id: ObjectId;
   blockerUserId: ObjectId;

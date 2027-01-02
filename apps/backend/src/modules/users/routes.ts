@@ -14,6 +14,7 @@ import {
 import { resendConfirmation, revokeAllUserSessions } from "../../lib/auth-service";
 import { PushService } from "../../lib/push-service";
 import { AccountService } from "../../lib/account-service";
+import { CallPlanService } from "../../lib/call-plans";
 import { LiveMatchService } from "../../lib/live-match-service";
 import { sendEmailChangeEmail } from "../../lib/email";
 import { deleteFile } from "../../lib/storage";
@@ -478,6 +479,8 @@ export const userRoutes = new Elysia({ prefix: "/users" })
             showDistance: t.Optional(t.Boolean()),
             bestPhotoFirst: t.Optional(t.Boolean()),
             allowProfileViews: t.Optional(t.Boolean()),
+            callInvites: t.Optional(t.Boolean()),
+            callCheckAgreed: t.Optional(t.Literal(true)),
           }),
         ),
         notifications: t.Optional(
@@ -531,6 +534,7 @@ export const userRoutes = new Elysia({ prefix: "/users" })
       const db = getDatabase();
       const userId = new ObjectId(user.userId);
       await new LiveMatchService(db).stopSearching(userId);
+      await new CallPlanService(db).leaveAll(userId);
       await new AccountService(db).pause(userId);
       await revokeAllUserSessions(user.userId);
       logger.info({ userId: user.userId }, "Member takes a break");

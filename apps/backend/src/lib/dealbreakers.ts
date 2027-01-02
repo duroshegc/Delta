@@ -39,7 +39,7 @@ export function discoveryParty(profile: Profile, now = new Date()): Party {
   };
 }
 
-/** Random calls do not ask for the location, so they use the last one shared, for a week. */
+/** Calls do not ask for the location, so they use the last one shared, for a week. */
 const LAST_PLACE_MS = 7 * DAY_MS;
 export function callParty(
   profile: Preferences & Pick<Profile, "dateOfBirth" | "location" | "locationUpdatedAt">, now = new Date(),

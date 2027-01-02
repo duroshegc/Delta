@@ -346,6 +346,10 @@ function applyUpdate(doc: Document, update: Document, isInsert: boolean): void {
     if (parent) delete parent[last];
   }
 
+  for (const [key, value] of Object.entries(update.$pull ?? {})) {
+    setPath(doc, key, (getPath(doc, key) ?? []).filter((item: any) => !equals(item, value)));
+  }
+
   if (update.$addToSet) {
     for (const [key, value] of Object.entries(update.$addToSet)) {
       const values = getPath(doc, key) || [];

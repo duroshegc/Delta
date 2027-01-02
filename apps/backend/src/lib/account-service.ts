@@ -11,9 +11,12 @@ import type { Profile } from "../types/profile";
 import type { Conversation } from "../types/chat";
 import type { Media } from "../types/media";
 import type { Report } from "../types/safety";
+import { CallCheckService } from "./call-checks";
 import { keepAccount, keepIfReported } from "./evidence";
 import { ConflictError, NotFoundError } from "../utils/errors";
 import { requireRealEmail } from "./email-guard";
+import { CallPlanService } from "./call-plans";
+import { KnownPeopleService } from "./known-people";
 
 const CONFIRM_EMAIL_MS = 24 * 60 * 60 * 1000;
 
@@ -90,6 +93,7 @@ export class AccountService {
       { _id: user._id },
       { $set: { email: request.newEmail, emailVerified: true, updatedAt: new Date() } },
     );
+    await new KnownPeopleService(this.db).setEmail(user._id, request.newEmail);
     await tokens.deleteMany({ userId: user._id });
     return { oldEmail: user.email, newEmail: request.newEmail };
   }
@@ -186,7 +190,12 @@ export class AccountService {
       await db.collection(COLLECTIONS.CONVERSATIONS).deleteOne({ _id: conversation._id });
     }
 
+    // Whoever had agreed on a call with them should not wait for it.
+    await new CallPlanService(db).leaveAll(userId);
     await Promise.all([
+      db.collection(COLLECTIONS.CALL_PLANS).deleteMany({ participants: userId }),
+      new KnownPeopleService(db).erase(userId),
+      new CallCheckService(db, deleteFile).erase(userId),
       db.collection(COLLECTIONS.PROFILES).deleteOne({ userId }),
       db.collection(COLLECTIONS.MATCHES).deleteMany({ participants: userId }),
       db.collection(COLLECTIONS.LIKES).deleteMany({ $or: [{ fromUserId: userId }, { toUserId: userId }] }),
