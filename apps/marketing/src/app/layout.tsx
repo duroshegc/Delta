@@ -11,7 +11,7 @@ const display = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-displa
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: "Delta | Meet someone who gets you",
-  description: "A dating app that starts with what you both love, and lets you say hello face to face on a private video call.",
+  description: "A dating app where you choose who you talk to. See who shares what you love, say hello, and meet on a private video call when they say hello back.",
   openGraph: { siteName: "Delta", type: "website" },
   twitter: { card: "summary_large_image" },
 };

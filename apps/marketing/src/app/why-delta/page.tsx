@@ -6,7 +6,7 @@ import { CTA } from "@/lib/site";
 const about = {
   path: "/why-delta",
   title: "We can reach anyone, and we don’t know who lives next door",
-  description: "Why feeds, swiping and live streams leave people lonely, and why Delta starts with a conversation between two people.",
+  description: "Why feeds, swiping and live streams leave people lonely, and why Delta starts with two people who choose each other, and a conversation.",
   published: "2027-01-01",
 };
 
